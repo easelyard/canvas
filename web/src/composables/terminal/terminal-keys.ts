@@ -1,6 +1,6 @@
 import { inputKind } from '../../../../shared/log-line.ts'
-import { log, logging } from '../../utils/diagnostics/log.ts'
-import { clipboardBorrowingFocus } from '../../utils/clipboard.ts'
+import { log, logging } from '../../utils/log.ts'
+import { clipboardBorrowingFocus } from '../clipboard.ts'
 import { encodeFocus, encodePaste } from '../../utils/terminal/terminal-encoder.ts'
 import {
   hasModifiers,

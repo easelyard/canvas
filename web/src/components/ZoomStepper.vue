@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
-import { zoomIn, zoomOut, type ZoomRange } from '../utils/zoom/zoom-steps'
+import { zoomIn, zoomOut, type ZoomRange } from '../utils/zoom-steps'
 
 // The one control that sets a scale: − [value] +, the value resetting to its default.
 const props = defineProps<{

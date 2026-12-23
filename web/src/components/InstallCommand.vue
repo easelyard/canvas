@@ -5,7 +5,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { activeInstance, sameOriginBase } from '../composables/instances/instances'
-import { copyText } from '../utils/clipboard'
+import { copyText } from '../composables/clipboard'
 
 const props = defineProps<{ pairingUrl?: string }>()
 const { t } = useI18n()

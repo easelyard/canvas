@@ -2,11 +2,11 @@ import { computed, reactive, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ContentFontSettings, GlobalSettings } from '../../../../shared/settings.ts'
 import {
-  FONT_CATALOG,
   buildFontPresentation,
   ensureContentFont,
   measureTerminalCell,
 } from '../../utils/settings/fonts.ts'
+import { FONT_CATALOG } from '../../utils/settings/font-catalog.ts'
 import { api, apiContext, requireCurrentApi } from '../../api/api.ts'
 
 /**

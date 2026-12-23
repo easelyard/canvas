@@ -17,7 +17,7 @@ import { notify } from '../../notify.ts'
 import { useReducedMotion } from '../../reduced-motion.ts'
 import { addWindows } from '../../workspace/dialogs.ts'
 import type { MembershipTarget } from '../../workspace/membership-actions.ts'
-import { usePresence } from '../../workspace/presence.ts'
+import { usePresence } from '../../devices/presence.ts'
 import { usePreferencePruning } from '../../workspace/preference-pruning.ts'
 import type SettingsDialog from '../../../components/settings/SettingsDialog.vue'
 import { useCardRemovalUndo } from '../card-removal-undo.ts'
@@ -35,7 +35,7 @@ import {
   createFeatureHeader,
   provideFeatureHeader,
   type FeatureHeaderController,
-} from '../../workspace/feature-header.ts'
+} from '../../feature/feature-header.ts'
 import { useCanvasCamera, type CanvasCamera } from './camera.ts'
 import { useCardActions, type CardActions } from './cards.ts'
 import { useCardFocus, type CardFocus } from './focus.ts'

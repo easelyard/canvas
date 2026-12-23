@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
-import { copyText } from '../../utils/clipboard'
+import { copyText } from '../../composables/clipboard'
 
 const props = defineProps<{ link: string; name: string; base: string; username: string }>()
 const { t } = useI18n()

@@ -6,7 +6,7 @@ import {
   type TerminalWindow,
 } from '../../utils/terminal/terminal-channels.ts'
 import type { TerminalView } from '../../utils/terminal/terminal-view.ts'
-import { log } from '../../utils/diagnostics/log.ts'
+import { log } from '../../utils/log.ts'
 
 /** One socket per signed-in instance. It lives from its first channel to its last. */
 const sockets = new Map<string, TerminalChannels>()

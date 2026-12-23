@@ -1,6 +1,6 @@
 import type { TerminalRef } from '../../../../shared/ids.ts'
 import { shallowRef, watch } from 'vue'
-import { log } from '../../utils/diagnostics/log.ts'
+import { log } from '../../utils/log.ts'
 import { sameCompletion, type CompletionToken } from '../../../../shared/completion.ts'
 import {
   samePane,

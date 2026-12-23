@@ -3,7 +3,7 @@ import { TerminalView } from '../../utils/terminal/terminal-view.ts'
 import { CellMirror } from '../../../../shared/cell-wire.ts'
 import { isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
-import { TerminalClipboard } from '../../utils/clipboard.ts'
+import { TerminalClipboard } from '../clipboard.ts'
 import { emptyModifiers } from '../../utils/terminal/terminal-input.ts'
 import { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
 import {

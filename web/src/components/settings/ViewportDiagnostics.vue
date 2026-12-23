@@ -6,7 +6,7 @@ import UPopover from '@nuxt/ui/components/Popover.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UFieldGroup from '@nuxt/ui/components/FieldGroup.vue'
 import type { GlobalSettings } from '../../../../shared/settings'
-import { copyText } from '../../utils/clipboard'
+import { copyText } from '../../composables/clipboard'
 import { collectViewportDiagnostics } from '../../composables/settings/viewport-diagnostics'
 import {
   viewportFit,

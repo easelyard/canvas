@@ -5,7 +5,7 @@ import UAlert from '@nuxt/ui/components/Alert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UModal from '../CanvasModal.vue'
 import type { useRecordingControl } from '../../composables/terminal/recording-control'
-import { useSubmit } from '../../composables/use-submit'
+import { useSubmit } from '../../composables/submit'
 import { clock } from '../../utils/duration'
 import { formatBytes } from '../../utils/files/bytes'
 

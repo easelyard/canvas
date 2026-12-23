@@ -8,7 +8,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UForm from '@nuxt/ui/components/Form.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
-import { useSubmit } from '../composables/use-submit'
+import { useSubmit } from '../composables/submit'
 import type { ActionRequest } from '../composables/workspace/dialogs'
 
 // A confirmation, optionally with one name field, and optionally a second way to go on. It runs

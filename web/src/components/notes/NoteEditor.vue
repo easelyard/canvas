@@ -69,7 +69,7 @@ import {
   readNoteClipboard,
   NOTE_CLIPBOARD_TYPE,
 } from '../../utils/notes/note-clipboard'
-import { beginCopyFeedback } from '../../utils/copy-feedback'
+import { beginCopyFeedback } from '../../composables/copy-feedback'
 import { notify } from '../../composables/notify'
 import type { Attachment } from '../../api/types'
 import NoteSection from './NoteSection.vue'

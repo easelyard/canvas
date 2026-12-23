@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { directoryRequest, dismissDirectory } from '../../composables/terminal/directories'
-import { copyText } from '../../utils/clipboard'
+import { copyText } from '../../composables/clipboard'
 
 const { t } = useI18n()
 

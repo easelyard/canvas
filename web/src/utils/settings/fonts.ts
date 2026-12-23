@@ -1,10 +1,9 @@
 import type { ContentFontSettings, TerminalCell } from '../../../../shared/settings.ts'
 import { fontChain, quoteFamily } from './font-catalog.ts'
 import { createFontLoader } from './font-loading.ts'
-import { measureCellFont } from '../../composables/terminal/cell-font.ts'
+import { measureCellFont } from '../terminal/cell-font.ts'
 import { t } from '../../plugins/i18n.ts'
 
-export { FONT_CATALOG } from './font-catalog.ts'
 export interface FontPresentation {
   family: string
   features: string

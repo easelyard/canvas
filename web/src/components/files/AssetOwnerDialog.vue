@@ -9,7 +9,7 @@ import WindowPickerTree from '../workspace/WindowPickerTree.vue'
 import type { AssetView } from '../../../../shared/assets'
 import { assetLabel, updateAsset } from '../../composables/files/assets'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { useSubmit } from '../../composables/use-submit'
+import { useSubmit } from '../../composables/submit'
 
 // Which Runtime or window an Asset belongs to, chosen in the shared window tree.
 const props = defineProps<{ asset: AssetView }>()

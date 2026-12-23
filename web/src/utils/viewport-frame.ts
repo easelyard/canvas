@@ -1,4 +1,4 @@
-import { viewportPolicy, type InteractiveWidget } from '../composables/developer-mode.ts'
+import type { InteractiveWidget } from '../composables/developer-mode.ts'
 
 export interface ViewportFrame {
   width: number
@@ -22,8 +22,8 @@ interface VisualFrame {
 }
 export function viewportFrame(
   layout: { width: number; height: number },
-  visual?: VisualFrame | null,
-  policy: InteractiveWidget = 'resizes-content',
+  visual: VisualFrame | null | undefined,
+  policy: InteractiveWidget,
 ): ViewportFrame {
   if (policy !== 'resizes-visual') return { ...layout, top: 0, left: 0 }
   const positive = (value: number | undefined, fallback: number) =>
@@ -52,11 +52,7 @@ export function viewportProbe(): HTMLElement {
   }
   return probe
 }
-export function readViewportFrame(): ViewportFrame {
+export function readViewportFrame(policy: InteractiveWidget): ViewportFrame {
   const { width, height } = viewportProbe().getBoundingClientRect()
-  return viewportFrame(
-    { width, height },
-    window.visualViewport,
-    viewportPolicy.value.interactiveWidget,
-  )
+  return viewportFrame({ width, height }, window.visualViewport, policy)
 }

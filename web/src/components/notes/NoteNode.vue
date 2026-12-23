@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import AutomationBanner from '../workspace/AutomationBanner.vue'
-import { useAutomationEdit } from '../../composables/workspace/automation'
+import AutomationBanner from '../automation/AutomationBanner.vue'
+import { useAutomationEdit } from '../../composables/automation/automation'
 import { vCardControl } from '../../composables/canvas/card-control'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'

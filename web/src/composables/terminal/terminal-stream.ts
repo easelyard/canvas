@@ -9,7 +9,7 @@ import { disconnectDownloads, receiveDownload } from '../files/downloads.ts'
 import { receiveWindowState, removeWindowStates } from './window-states.ts'
 import { receiveDirectory } from './directories.ts'
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
-import { log, logging } from '../../utils/diagnostics/log.ts'
+import { log, logging } from '../../utils/log.ts'
 import { openTerminalConnection, terminalAccess } from './terminal-connection.ts'
 import {
   liveTerminalMetadata,

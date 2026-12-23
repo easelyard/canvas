@@ -8,7 +8,7 @@ import {
   segment,
 } from '../../api/api.ts'
 import { reportDownloadError } from '../files/downloads.ts'
-import { loadCanvasFile } from '../../utils/files/file-transfer.ts'
+import { loadCanvasFile } from '../files/file-transfer.ts'
 import { attachmentToken } from '../../utils/notes/note-document.ts'
 import type { NoteRange } from '../../utils/notes/note-editing.ts'
 import {

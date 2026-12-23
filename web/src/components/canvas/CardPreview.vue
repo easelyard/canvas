@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import { PreviewTap } from '../../utils/preview-tap'
+import { PreviewTap } from '../../utils/canvas/preview-tap'
 
 defineProps<{ label: string }>()
 const emit = defineEmits<{ open: [] }>()

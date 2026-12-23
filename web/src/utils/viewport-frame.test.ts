@@ -8,7 +8,7 @@ const visual = { width: 384, height: 535, offsetTop: 36, offsetLeft: 0 }
 test('the visual viewport frames the page only under the policy that resizes it', () => {
   const whole = { ...layout, top: 0, left: 0 }
   // The other two policies already took the keyboard off the layout height.
-  assert.deepEqual(viewportFrame(layout, visual), whole)
+  assert.deepEqual(viewportFrame(layout, visual, 'resizes-content'), whole)
   assert.deepEqual(viewportFrame(layout, visual, 'overlays-content'), whole)
   assert.deepEqual(viewportFrame(layout, visual, 'resizes-visual'), {
     width: 384,

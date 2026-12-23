@@ -11,8 +11,8 @@ import {
   PAGE_GESTURE_IDLE_MS,
   type PageDirection,
 } from '../../utils/canvas/overview-paging.ts'
-import { clampZoom, type ZoomRange } from '../../utils/zoom/zoom-steps.ts'
-import { WheelOwner } from '../../utils/wheel-owner.ts'
+import { clampZoom, type ZoomRange } from '../../utils/zoom-steps.ts'
+import { WheelOwner } from '../../utils/canvas/wheel-owner.ts'
 
 type Viewport = { x: number; y: number; zoom: number }
 export function useCanvasNavigation(options: {

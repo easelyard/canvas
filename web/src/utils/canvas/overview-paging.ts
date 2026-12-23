@@ -1,4 +1,4 @@
-import { clampZoom } from '../zoom/zoom-steps.ts'
+import { clampZoom } from '../zoom-steps.ts'
 import type { CanvasViewport } from '../../composables/mobile-layout.ts'
 import { canvasZoomLimits } from '../../../../shared/canvas-zoom.ts'
 

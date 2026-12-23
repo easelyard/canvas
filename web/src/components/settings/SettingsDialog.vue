@@ -73,7 +73,7 @@ import {
   refreshDiagnosticLogStatus,
 } from '../../composables/diagnostic-log'
 import { buildLabel } from '../../../../shared/build-info'
-import { copyText } from '../../utils/clipboard'
+import { copyText } from '../../composables/clipboard'
 
 const { t, n, d } = useI18n()
 const scope = ref('local')

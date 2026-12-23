@@ -6,11 +6,8 @@ import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
 import type { NoteInsertion } from '../composables/notes/note-uploads.ts'
 import { insertNoteContent, NOTE_LIMIT } from '../utils/notes/note-document.ts'
-import {
-  createKeepaliveCopies,
-  guardPageExit,
-  pendingWrites,
-} from '../composables/pending-writes.ts'
+import { guardPageExit, pendingWrites } from '../composables/pending-writes.ts'
+import { createKeepaliveCopies } from '../utils/keepalive.ts'
 import { createLayoutSaves, type LayoutPatch } from '../utils/canvas/layout-saves.ts'
 import { createPendingEdits, mergeNoteEdits, type NoteEdit } from '../utils/canvas/pending-edits.ts'
 import type { Canvas, NotePatch, NoteCanvasNode } from '../api/types.ts'

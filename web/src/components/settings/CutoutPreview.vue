@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
-import { terminalHeaderOrder, terminalHeaderTrailing } from '../terminal/terminal-header'
+import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/terminal/terminal-header'
 
 // The header of a maximized terminal on this phone, with the camera's column as the display
 // settings give it: the real header and the real actions, so what it shows is what a card shows.

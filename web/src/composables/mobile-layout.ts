@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { clampZoom, type ZoomRange } from '../utils/zoom/zoom-steps.ts'
+import { clampZoom, type ZoomRange } from '../utils/zoom-steps.ts'
 import { createSharedComposable, useMediaQuery, useLocalStorage } from '@vueuse/core'
 
 export type InputMode = 'auto' | 'touch' | 'keyboard'

@@ -24,7 +24,7 @@ import {
   isBadgeOwnerChange,
   syncNotificationFocus,
   updateNotificationBadge,
-} from '../../utils/notifications/notification-effects'
+} from '../../composables/notifications/effects'
 import {
   notificationSoundEnabled,
   refreshNotificationPermission,
@@ -32,7 +32,8 @@ import {
 } from '../../composables/notifications/notification-settings'
 import { windowLabel } from '../../utils/workspace/window-title'
 import { toastAction } from '../../composables/notify'
-import { agentNotificationAllowed, useDnd } from '../../composables/workspace/dnd'
+import { useDnd } from '../../composables/workspace/dnd'
+import { agentNotificationAllowed } from '../../utils/workspace/dnd'
 import { canvasHref } from '../../utils/canvas/canvas-location'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useViewStore } from '../../stores/view'

@@ -46,10 +46,11 @@ export function canvasFrame(surface: HTMLElement | undefined): CanvasFrame | und
 
 /** Keep the app inside the visible viewport, including a persistently open keyboard. */
 export function useMobileViewport(mobile: Ref<boolean>) {
-  const measured = ref(readViewportFrame())
+  const read = () => readViewportFrame(viewportPolicy.value.interactiveWidget)
+  const measured = ref(read())
   const viewport = computed(() => logicalViewportFrame(measured.value, uiZoom.value))
   const update = () => {
-    const next = readViewportFrame(),
+    const next = read(),
       previous = measured.value
     if (
       next.width !== previous.width ||

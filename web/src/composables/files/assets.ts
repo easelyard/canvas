@@ -15,7 +15,7 @@ import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-pa
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 import { useViewStore } from '../../stores/view.ts'
 import { useWindowPlace, type WindowPlace } from '../workspace/window-place.ts'
-import { usePageSize, usePagedList } from '../paged-list.ts'
+import { usePageSize, usePagedList } from '../feature/paged-list.ts'
 import { downloadMedia } from '../files/media.ts'
 import { notify, toastAction } from '../notify.ts'
 

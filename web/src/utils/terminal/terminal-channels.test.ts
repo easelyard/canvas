@@ -2,7 +2,7 @@ import test, { afterEach, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { RETIRE_MS, TerminalChannels, type ConnectionEvents } from './terminal-channels.ts'
 import { TerminalView } from './terminal-view.ts'
-import { setLogSink } from '../diagnostics/log.ts'
+import { setLogSink } from '../log.ts'
 
 // The fixture's clock stands still, so no test here may run on real timers.
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))

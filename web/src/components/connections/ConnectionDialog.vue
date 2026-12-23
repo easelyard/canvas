@@ -1,0 +1,715 @@
+<script setup lang="ts">
+import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import UModal from '../CanvasModal.vue'
+import UAlert from '@nuxt/ui/components/Alert.vue'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UCollapsible from '@nuxt/ui/components/Collapsible.vue'
+import UForm from '@nuxt/ui/components/Form.vue'
+import UFormField from '@nuxt/ui/components/FormField.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
+import UInput from '@nuxt/ui/components/Input.vue'
+import USeparator from '@nuxt/ui/components/Separator.vue'
+import InstallCommand from '../InstallCommand.vue'
+import SegmentedControl from '../SegmentedControl.vue'
+import CliSettingsFields from '../settings/CliSettingsFields.vue'
+import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
+import { settingsSeparator } from '../../utils/settings/settings-field'
+import { api, apiContext, isCurrentApi, segment, uuid } from '../../api/api'
+import { notify } from '../../composables/notify'
+import { useSubmit } from '../../composables/submit'
+import { useWorkspaceStore } from '../../stores/workspace'
+import { confirmAction, pairingLink } from '../../composables/workspace/dialogs'
+import { copyText } from '../../composables/clipboard'
+import { connectionIdentity } from '../../../../shared/connection-endpoint'
+import {
+  connectionNameError,
+  runtimeDraftError,
+  runtimeNameError,
+  sessionError,
+  socketError,
+  type RuntimeDraft,
+  type RuntimeDraftProblem,
+} from '../../utils/connections/runtime-draft'
+import {
+  runtimeKind,
+  runtimeMeta,
+  runtimeVersion,
+} from '../../utils/connections/connection-display'
+import type { Connection, Runtime, RuntimeSnapshot } from '../../api/types'
+
+// A Connection identifies the machine; its Runtime entries select the terminal services there.
+const props = defineProps<{
+  connection?: Connection
+  addRuntimeOnOpen?: boolean
+  runtimeId?: string
+  pairingUrl?: string
+}>()
+const emit = defineEmits<{ close: [saved: boolean] }>()
+const { t } = useI18n()
+const workspace = useWorkspaceStore()
+const formId = useId()
+const pairingUrl = ref(props.pairingUrl ?? '')
+const existing = props.connection
+const draft = reactive<Connection>({
+  id: '',
+  name: '',
+  transport: 'local',
+  target: '',
+  sshIdentityFile: '',
+  sshKnownHostsFile: '',
+  ...existing,
+  cli: { ...existing?.cli },
+})
+/** One runtime row as the editor holds it, saved or not. */
+type RuntimeRow = RuntimeDraft & { key: string; id?: string }
+const draftRuntimes = ref<RuntimeRow[]>(
+  existing
+    ? workspace.runtimes
+        .filter((runtime) => runtime.connectionId === existing.id)
+        .map(({ id, name, runtime, herdrSession, herdrSocket }) => ({
+          key: id,
+          id,
+          name,
+          runtime,
+          herdrSession,
+          herdrSocket,
+        }))
+    : [],
+)
+// Compare to the draft as opened, so editing one row cannot overwrite a sibling's newer settings.
+const savedRuntimes = new Map(
+  draftRuntimes.value.map((row) => [row.id!, JSON.stringify(runtimeBody(row))]),
+)
+let pendingPairingUrl = ''
+const runtimeProbeConfig = (runtimes: readonly RuntimeDraft[]) =>
+  runtimes.map(({ runtime, herdrSession, herdrSocket }) => ({
+    runtime,
+    herdrSession: herdrSession || '',
+    herdrSocket: herdrSocket || '',
+  }))
+const savedKey = existing
+  ? JSON.stringify({
+      connection: connectionIdentity(existing),
+      runtimes: runtimeProbeConfig(draftRuntimes.value),
+    })
+  : ''
+const draftKey = computed(() =>
+  JSON.stringify({
+    connection: connectionIdentity(draft),
+    runtimes: runtimeProbeConfig(draftRuntimes.value),
+  }),
+)
+/** An existing connection whose form was not edited can report what its runtimes answer. */
+const unchanged = computed(() => !!existing && draftKey.value === savedKey)
+const { busy, error, run } = useSubmit()
+
+// The probe answers per runtime, so its versions and failures land on their own rows; the footer
+// keeps one fixed slot that counts the answers and never joins versions into a sentence.
+type ProbeAnswer = Pick<RuntimeSnapshot, 'id' | 'status' | 'serverVersion' | 'readAt' | 'error'>
+const PROBE_DELAY_MS = 500
+const retries = ref(0)
+const probe = ref<'pending' | 'failed' | ProbeAnswer[]>()
+watch(
+  [draftKey, retries],
+  (_values, _previous, onCleanup) => {
+    probe.value = undefined
+    if (!existing || existing.transport === 'connect' || !unchanged.value) return
+    const controller = new AbortController(),
+      context = apiContext()
+    probe.value = 'pending'
+    const timer = setTimeout(async () => {
+      const current = () => !controller.signal.aborted && isCurrentApi(context)
+      try {
+        const result = await api<{ runtimes: ProbeAnswer[] }>(
+          `/api/connections/${segment(existing.id)}/probe`,
+          { method: 'POST', signal: controller.signal },
+          context,
+        )
+        if (current()) probe.value = result.runtimes
+      } catch {
+        if (current()) probe.value = 'failed'
+      }
+    }, PROBE_DELAY_MS)
+    onCleanup(() => {
+      clearTimeout(timer)
+      controller.abort()
+    })
+  },
+  { immediate: true },
+)
+
+// Validate all rows before writing and focus the first invalid field.
+const attempted = ref(false)
+const touched = reactive(new Set<string>())
+const shows = (key: string) => attempted.value || touched.has(key)
+const touch = (key: string) => touched.add(key)
+const connectionNameMessage = computed(() => {
+  if (!shows('connectionName')) return undefined
+  const message = connectionNameError(draft.name)
+  return message ? t(message) : undefined
+})
+const targetMessage = computed(() =>
+  draft.transport === 'ssh' && shows('target') && !draft.target?.trim()
+    ? t('app.sshRequired')
+    : undefined,
+)
+function runtimeMessage(runtime: RuntimeRow, field: 'runtimeName' | 'session' | 'socket') {
+  if (!shows(`${runtime.key}:${field}`)) return undefined
+  const message =
+    field === 'runtimeName'
+      ? runtimeNameError(runtime.name)
+      : field === 'session'
+        ? sessionError(runtime.herdrSession)
+        : socketError(runtime.herdrSocket, runtime.runtime)
+  return message ? t(message) : undefined
+}
+/** Just what the editor needs from a UInput: the native input it holds. */
+interface InputField {
+  inputRef: HTMLInputElement | null
+}
+const connectionNameInput = ref<InputField>()
+const targetInput = ref<InputField>()
+const rowElements = new Map<string, HTMLElement>()
+const nameInputs = new Map<string, InputField>()
+const sessionInputs = new Map<string, InputField>()
+const socketInputs = new Map<string, InputField>()
+function bindElement(element: unknown, key: string) {
+  if (element instanceof HTMLElement) rowElements.set(key, element)
+  else rowElements.delete(key)
+}
+function bindInput(map: Map<string, InputField>, element: unknown, key: string) {
+  if (element) map.set(key, element as InputField)
+  else map.delete(key)
+}
+function revealProblem(problem: RuntimeDraftProblem) {
+  if (problem.runtime === undefined) {
+    const input = problem.field === 'connectionName' ? connectionNameInput : targetInput
+    void nextTick(() => {
+      input.value?.inputRef?.focus()
+      input.value?.inputRef?.scrollIntoView({ block: 'nearest' })
+    })
+    return
+  }
+  const runtime = draftRuntimes.value[problem.runtime]
+  if (!runtime) return
+  void nextTick(() => {
+    rowElements.get(runtime.key)?.scrollIntoView({ block: 'nearest' })
+    const inputs =
+      problem.field === 'runtimeName'
+        ? nameInputs
+        : problem.field === 'session'
+          ? sessionInputs
+          : socketInputs
+    inputs.get(runtime.key)?.inputRef?.focus()
+  })
+}
+
+const runtimeDefaults = { hc: 'Core', herdr: 'herdr' } as const
+function addRuntime() {
+  const runtime: RuntimeRow = { key: uuid(), name: runtimeDefaults.hc, runtime: 'hc' }
+  draftRuntimes.value.push(runtime)
+  void nextTick(() => {
+    const input = nameInputs.get(runtime.key)?.inputRef
+    input?.focus()
+    input?.select()
+  })
+}
+if (props.addRuntimeOnOpen) addRuntime()
+function focusRuntime(event: Event) {
+  const key =
+    props.runtimeId ?? (props.addRuntimeOnOpen ? draftRuntimes.value.at(-1)?.key : undefined)
+  if (!key) return
+  const input = nameInputs.get(key)?.inputRef
+  if (!input) return
+  event.preventDefault()
+  rowElements.get(key)?.scrollIntoView({ block: 'nearest' })
+  input.focus()
+  input.select()
+}
+/** A type change renames a row that still carries its kind's default name, and only then. */
+function setRuntimeType(runtime: RuntimeRow, value: Runtime['runtime']) {
+  if (runtime.runtime === value) return
+  if (runtime.name.trim() === runtimeDefaults[runtime.runtime])
+    runtime.name = runtimeDefaults[value]
+  runtime.runtime = value
+}
+function runtimeWindows(runtime: RuntimeRow) {
+  if (!runtime.id) return 0
+  return (
+    workspace.topology
+      .find((item) => item.id === runtime.id)
+      ?.spaces.reduce((count, space) => count + space.terminals.length, 0) ?? 0
+  )
+}
+function removeRuntime(runtime: RuntimeRow) {
+  draftRuntimes.value = draftRuntimes.value.filter((item) => item.key !== runtime.key)
+}
+function requestRemoveRuntime(runtime: RuntimeRow) {
+  if (!runtime.id || !runtimeWindows(runtime)) {
+    removeRuntime(runtime)
+    return
+  }
+  void confirmAction({
+    title: t('app.removeNamed', { name: runtime.name.trim() || t('app.runtimeName') }),
+    description: t('app.removeRuntimeDescription'),
+    danger: true,
+    button: t('app.removeRuntime'),
+    submit: async () => removeRuntime(runtime),
+  })
+}
+
+// A later listing supersedes the probe, even when the probe was slow to return.
+function rowHealth(runtime: RuntimeRow) {
+  const { id, key } = runtime
+  // New rows keep their draft key through save and close. A partial save can leave them here.
+  if (!id || (key !== id && !error.value)) return
+  const listing = workspace.listedTopology.find((item) => item.id === id)
+  const answer = Array.isArray(probe.value) && probe.value.find((item) => item.id === id)
+  const current = !answer || (listing && listing.readAt > answer.readAt) ? listing : answer
+  if (!current) return { state: 'connecting', text: t('app.checkingConnection') }
+  if (current.status === 'disconnected')
+    return { state: 'disconnected', text: t('app.connectionDisconnected') }
+  if (current.status !== 'online' || current.error)
+    return {
+      state: 'failed',
+      text: t('app.connectionFailed'),
+      title: current.error || listing?.error,
+    }
+  return {
+    state: 'online',
+    text: runtimeVersion(current.serverVersion),
+    title: current.serverVersion?.trim() || t('app.connectionVersionMissing'),
+  }
+}
+const runtimeRows = computed(() =>
+  draftRuntimes.value.map((runtime) => ({
+    runtime,
+    meta: runtimeMeta(runtime),
+    health: rowHealth(runtime),
+  })),
+)
+const probeStatus = computed(() => {
+  if (probe.value === 'pending') return { text: t('app.checkingConnection') }
+  if (probe.value === 'failed')
+    return { text: t('app.connectionProbeFailed'), error: true, retry: true }
+  if (!probe.value?.length) return
+  const rows = runtimeRows.value
+  if (!rows.length) return
+  const answered = rows.filter(({ health }) => health?.state === 'online').length
+  if (answered === rows.length) return
+  if (answered) return { text: t('app.connectionProbePartial', { answered, total: rows.length }) }
+  if (rows.every(({ health }) => health?.state === 'disconnected'))
+    return { text: t('app.connectionDisconnected'), retry: true }
+  return { text: t('app.connectionProbeFailed'), error: true, retry: true }
+})
+
+function runtimeBody(runtime: RuntimeRow) {
+  return {
+    name: runtime.name.trim(),
+    runtime: runtime.runtime,
+    herdrSession: runtime.herdrSession?.trim() || '',
+    herdrSocket: runtime.herdrSocket?.trim() || '',
+  }
+}
+/** Save waits for a valid draft; submit still blocks Enter and stale form states. */
+const problem = computed(() => runtimeDraftError(draft, draftRuntimes.value))
+
+async function submit() {
+  if (busy.value || pairingUrl.value) return
+  if (problem.value) {
+    attempted.value = true
+    revealProblem(problem.value)
+    return
+  }
+  const done = await run(async () => {
+    const { id, ...values } = draft
+    const ssh = draft.transport === 'ssh'
+    const connectionBody = {
+      ...values,
+      name: draft.name.trim(),
+      target: ssh ? (draft.target?.trim() ?? '') : '',
+      sshIdentityFile: ssh ? (draft.sshIdentityFile?.trim() ?? '') : '',
+      sshKnownHostsFile: ssh ? (draft.sshKnownHostsFile?.trim() ?? '') : '',
+    }
+    const context = apiContext()
+    const saved = await api<Connection & { code?: string }>(
+      id ? `/api/connections/${segment(id)}` : '/api/connections',
+      { method: id ? 'PATCH' : 'POST', body: JSON.stringify(connectionBody) },
+      context,
+    )
+    draft.id = saved.id
+    // Pairing codes are issued only once. Keep the URL through retries of a later runtime write.
+    if (saved.transport !== 'connect') pendingPairingUrl = ''
+    else if (saved.code) pendingPairingUrl = pairingLink(context.base, saved.code)
+    for (const row of draftRuntimes.value) {
+      const body = JSON.stringify(runtimeBody(row))
+      if (row.id && savedRuntimes.get(row.id) === body) continue
+      const runtime = await api<Runtime>(
+        row.id
+          ? `/api/runtimes/${segment(row.id)}`
+          : `/api/connections/${segment(saved.id)}/runtimes`,
+        { method: row.id ? 'PATCH' : 'POST', body },
+        context,
+      )
+      row.id = runtime.id
+      savedRuntimes.set(runtime.id, body)
+    }
+    const remainingIds = new Set(
+      draftRuntimes.value.flatMap((runtime) => (runtime.id ? [runtime.id] : [])),
+    )
+    for (const runtimeId of savedRuntimes.keys())
+      if (!remainingIds.has(runtimeId)) {
+        await api(`/api/runtimes/${segment(runtimeId)}`, { method: 'DELETE' }, context)
+        savedRuntimes.delete(runtimeId)
+      }
+    await workspace.reload()
+    pairingUrl.value = pendingPairingUrl
+  })
+  if (!done) return
+  notify.success(t('app.connectionSaved'))
+  if (!pairingUrl.value) emit('close', true)
+}
+const transports = computed(() =>
+  (
+    [
+      { label: t('app.local'), value: 'local', icon: 'i-lucide-server' },
+      { label: t('app.remoteSsh'), value: 'ssh', icon: 'i-lucide-globe' },
+      { label: t('app.canvasConnect'), value: 'connect', icon: 'i-lucide-radio' },
+    ] as const
+  ).map((item) => ({ ...item, disabled: busy.value })),
+)
+const runtimeTypes = computed(() =>
+  (
+    [
+      { value: 'hc', label: runtimeKind('hc') },
+      { value: 'herdr', label: runtimeKind('herdr') },
+    ] as const
+  ).map((item) => ({ ...item, disabled: busy.value })),
+)
+provideSegmentedFit()
+</script>
+
+<template>
+  <UModal
+    :title="
+      pairingUrl
+        ? t('app.connectionPairing')
+        : t(existing ? 'app.editConnection' : 'app.addConnection')
+    "
+    :content="{ onOpenAutoFocus: focusRuntime }"
+    :dismissible="!busy"
+    :close="{ disabled: busy }"
+    :ui="{ content: 'connection-modal [--dialog-width:30rem]' }"
+  >
+    <template #body>
+      <div v-if="pairingUrl" class="flex flex-col gap-2" role="status">
+        <p>{{ t('app.connectionPairingDescription') }}</p>
+        <div class="flex min-w-0 gap-2">
+          <UInput
+            :model-value="pairingUrl"
+            :aria-label="t('app.pairingUrl')"
+            readonly
+            class="min-w-0 flex-1"
+          />
+          <UButton
+            icon="i-lucide-copy"
+            color="neutral"
+            variant="outline"
+            :aria-label="t('app.copyPairingUrl')"
+            :title="t('app.copyPairingUrl')"
+            @click="copyText(pairingUrl)"
+          />
+        </div>
+      </div>
+      <UForm v-else :id="formId" :disabled="busy" class="flex flex-col gap-4" @submit="submit">
+        <UFormField :label="t('app.connectionName')" required :error="!!connectionNameMessage">
+          <UInput
+            ref="connectionNameInput"
+            v-model="draft.name"
+            name="connectionName"
+            :placeholder="t('app.connectionNamePlaceholder')"
+            maxlength="100"
+            class="w-full"
+            @blur="touch('connectionName')"
+          />
+          <template #error>
+            <span role="alert">{{ connectionNameMessage }}</span>
+          </template>
+        </UFormField>
+        <SegmentedControl
+          v-model="draft.transport"
+          :items="transports"
+          :label="t('app.connections')"
+          class="w-full"
+        />
+        <UFormField
+          v-if="draft.transport === 'ssh'"
+          :label="t('app.sshAddress')"
+          required
+          :error="!!targetMessage"
+        >
+          <UInput
+            ref="targetInput"
+            v-model="draft.target"
+            name="target"
+            placeholder="ssh://user@hostname:22"
+            maxlength="500"
+            class="w-full"
+            @blur="touch('target')"
+          />
+          <template #error>
+            <span role="alert">{{ targetMessage }}</span>
+          </template>
+        </UFormField>
+        <UCollapsible
+          v-if="draft.transport === 'ssh'"
+          :unmount-on-hide="false"
+          :disabled="busy"
+          class="flex flex-col gap-4"
+        >
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            trailing-icon="i-lucide-chevron-down"
+            class="group self-start"
+            :disabled="busy"
+            :ui="{
+              trailingIcon:
+                'group-data-[state=open]:rotate-180 transition-transform motion-reduce:transition-none',
+            }"
+          >
+            {{ t('app.advanced') }}
+          </UButton>
+          <template #content>
+            <div class="flex flex-col gap-4">
+              <UFormField :label="t('app.sshIdentity')" :hint="t('app.optional')">
+                <UInput
+                  v-model="draft.sshIdentityFile"
+                  name="sshIdentityFile"
+                  placeholder="/path/to/id_ed25519"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField :label="t('app.sshKnownHosts')" :hint="t('app.optional')">
+                <UInput
+                  v-model="draft.sshKnownHostsFile"
+                  name="sshKnownHostsFile"
+                  placeholder="/path/to/known_hosts"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </template>
+        </UCollapsible>
+
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <strong class="min-w-0 flex-1 text-sm font-medium">{{ t('app.runtimes') }}</strong>
+            <UButton
+              v-if="runtimeRows.length"
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              :disabled="busy"
+              :title="t('app.addRuntime')"
+              :aria-label="t('app.addRuntime')"
+              @click="addRuntime"
+            />
+          </div>
+          <UButton
+            v-if="!runtimeRows.length"
+            block
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="ghost"
+            class="min-h-12 border border-dashed border-accented text-muted"
+            :disabled="busy"
+            @click="addRuntime"
+          >
+            {{ t('app.addRuntime') }}
+          </UButton>
+          <div
+            v-for="{ runtime, meta, health } in runtimeRows"
+            :key="runtime.key"
+            :ref="(element) => bindElement(element, runtime.key)"
+            class="runtime-draft"
+          >
+            <div class="flex items-center gap-2">
+              <div class="flex min-w-0 flex-1 items-center gap-2 text-left">
+                <UIcon name="i-lucide-server" class="size-4 shrink-0 text-dimmed" />
+                <span class="flex min-w-0 flex-col">
+                  <span
+                    class="truncate text-sm font-medium"
+                    :class="{ 'text-muted': !runtime.name.trim() }"
+                  >
+                    {{ runtime.name.trim() || t('app.runtimeName') }}
+                  </span>
+                  <span class="truncate text-xs text-dimmed" :title="meta">{{ meta }}</span>
+                </span>
+              </div>
+              <span
+                v-if="health"
+                class="max-w-[40%] truncate text-xs"
+                :class="health.state === 'failed' ? 'text-error' : 'text-muted'"
+                :title="health.title || health.text"
+              >
+                {{ health.text }}
+              </span>
+              <UButton
+                icon="i-lucide-trash"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                :disabled="busy"
+                :title="t('app.removeRuntime')"
+                :aria-label="t('app.removeRuntime')"
+                @click="requestRemoveRuntime(runtime)"
+              />
+            </div>
+            <SegmentedControl
+              :model-value="runtime.runtime"
+              :items="runtimeTypes"
+              :label="t('app.runtimeType')"
+              class="w-full"
+              @update:model-value="(value) => setRuntimeType(runtime, value as Runtime['runtime'])"
+            />
+            <UFormField
+              :label="t('app.runtimeName')"
+              required
+              :error="!!runtimeMessage(runtime, 'runtimeName')"
+            >
+              <UInput
+                :ref="(element) => bindInput(nameInputs, element, runtime.key)"
+                v-model="runtime.name"
+                name="runtimeName"
+                maxlength="100"
+                class="w-full"
+                @blur="touch(`${runtime.key}:runtimeName`)"
+              />
+              <template #error>
+                <span role="alert">{{ runtimeMessage(runtime, 'runtimeName') }}</span>
+              </template>
+            </UFormField>
+            <div class="runtime-fields">
+              <UFormField :label="t('app.session')" :error="!!runtimeMessage(runtime, 'session')">
+                <UInput
+                  :ref="(element) => bindInput(sessionInputs, element, runtime.key)"
+                  v-model="runtime.herdrSession"
+                  name="herdrSession"
+                  maxlength="64"
+                  class="w-full"
+                  @blur="touch(`${runtime.key}:session`)"
+                />
+                <template #error>
+                  <span role="alert">{{ runtimeMessage(runtime, 'session') }}</span>
+                </template>
+              </UFormField>
+              <UFormField :label="t('app.socketPath')" :error="!!runtimeMessage(runtime, 'socket')">
+                <UInput
+                  :ref="(element) => bindInput(socketInputs, element, runtime.key)"
+                  v-model="runtime.herdrSocket"
+                  name="herdrSocket"
+                  maxlength="1000"
+                  :placeholder="
+                    runtime.runtime === 'hc' ? '/path/to/core.sock' : '/path/to/herdr.sock'
+                  "
+                  class="w-full"
+                  @blur="touch(`${runtime.key}:socket`)"
+                />
+                <template #error>
+                  <span role="alert">{{ runtimeMessage(runtime, 'socket') }}</span>
+                </template>
+              </UFormField>
+            </div>
+          </div>
+        </div>
+
+        <template v-if="workspace.settings?.cli">
+          <USeparator :label="t('settings.cli')" :ui="settingsSeparator" />
+          <div class="grid gap-3">
+            <CliSettingsFields v-model="draft.cli!" :defaults="workspace.settings.cli" />
+          </div>
+        </template>
+        <UAlert
+          v-if="error"
+          color="error"
+          variant="subtle"
+          :title="error"
+          role="alert"
+          class="[overflow-wrap:anywhere]"
+        />
+      </UForm>
+    </template>
+    <template #footer>
+      <div
+        v-if="!pairingUrl"
+        class="connection-probe-status flex min-w-0 flex-1 items-center gap-1.5 text-xs"
+        :class="probeStatus?.error ? 'text-error' : 'text-muted'"
+        role="status"
+      >
+        <UIcon
+          v-if="probe === 'pending'"
+          name="i-lucide-loader-circle"
+          class="size-3.5 shrink-0 motion-safe:animate-spin"
+        />
+        <span class="truncate">{{ probeStatus?.text }}</span>
+        <UButton
+          v-if="probeStatus?.retry"
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          :disabled="busy"
+          :aria-label="t('common.retry')"
+          :title="t('common.retry')"
+          @click="retries++"
+        />
+      </div>
+      <InstallCommand v-if="pairingUrl" :pairing-url="pairingUrl" />
+      <UButton v-if="pairingUrl" @click="emit('close', true)">
+        {{ t('app.pairingDone') }}
+      </UButton>
+      <UButton
+        v-else
+        color="neutral"
+        variant="outline"
+        :disabled="busy"
+        @click="emit('close', false)"
+      >
+        {{ t('common.cancel') }}
+      </UButton>
+      <UButton
+        v-if="!pairingUrl"
+        type="submit"
+        :form="formId"
+        :loading="busy"
+        :disabled="busy || !!problem"
+      >
+        {{ t('common.save') }}
+      </UButton>
+    </template>
+  </UModal>
+</template>
+
+<style scoped>
+.runtime-draft :deep([role='tablist']) {
+  background: var(--ui-bg-accented);
+}
+.runtime-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: calc(var(--ui-radius) * 1.5);
+  background: var(--ui-bg-muted);
+}
+.runtime-fields {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}
+</style>

@@ -22,11 +22,17 @@ Single-account terminal canvas for existing herdr windows.
 - Run `npm run check` (format, lint, types, unused code, tests) and `npm run build` before delivery.
 - Format with Prettier (`npm run format`); never hand-compress code onto long lines.
 - Frontend layout, under `web/src`, by kind as in a Nuxt app: `pages` (routed), `components`,
-  `composables` (anything reactive or stateful), `utils` (pure helpers), `stores` (Pinia),
-  `plugins` (router, i18n, PWA), `api`, `locales`, `assets` and `types`. Inside `components`,
-  `composables` and `utils`, one subfolder per domain (`canvas`, `terminal`, `notes`, `files`,
-  `workspace`, `instances`, `notifications`, `settings`); domain-free modules sit at the top.
-  `composables/canvas/scene` holds one module per canvas concern, joined by `createCanvasScene`.
+  `composables` (reactive or shared state), `utils` (everything else; a util imports at most types from
+  `composables` and `stores`), `stores` (Pinia), `plugins` (router, i18n, PWA), `api`, `locales`,
+  `assets` and `types`. Inside `components`, `composables` and `utils`, one subfolder per domain;
+  domain-free modules sit at the top:
+  - `canvas`: the stage, its header, cards' shared shell, layout, camera. `composables/canvas/scene`
+    holds one module per canvas concern, joined by `createCanvasScene`.
+  - `terminal`, `notes`, `files`: one card kind each, with its dialogs. `files` includes Assets.
+  - `feature`: what every Feature page is built from (page, header entries, paged list, empty and
+    failed states). `automation` and `devices` are Features; `connections` is the machines panel.
+  - `workspace`: the sidebar, window picker and window actions, canvas membership and background.
+  - `instances`: sign-in, accounts and instance links. `notifications`, `settings`.
 - Build UI from stock Nuxt UI components and `i-lucide-*` icons. Write a custom widget only where
   none fits (the terminal, the canvas graph, the mobile key deck).
 - Raise notices through `composables/notify`; every notice dismisses itself.

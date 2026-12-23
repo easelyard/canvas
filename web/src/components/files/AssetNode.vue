@@ -34,7 +34,7 @@ import { useContentZoom } from '../../composables/canvas/content-zoom'
 import { useTimeFormat } from '../../composables/time-format'
 import { isMarkdownFile } from '../../utils/notes/markdown'
 import { activeInstance } from '../../composables/instances/instances'
-import { copyCanvasFile } from '../../utils/files/file-transfer'
+import { copyCanvasFile } from '../../composables/files/file-transfer'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
 import { cardRows, levelFiles } from '../../utils/files/asset-tree'
@@ -55,7 +55,7 @@ import { presentSite, reportDownloadError } from '../../composables/files/downlo
 import { downloadMedia } from '../../composables/files/media'
 import { notify } from '../../composables/notify'
 import { editAssetDetails, editAssetOwner } from '../../composables/workspace/dialogs'
-import { copyAssetPull } from '../../utils/files/asset-transfer'
+import { copyAssetPull } from '../../composables/files/asset-transfer'
 import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
 
 const { t, n } = useI18n()

@@ -5,7 +5,7 @@ import {
   TouchpadGesture,
   type TouchpadButton,
   type TouchpadControl,
-} from '../../utils/touchpad-gesture.ts'
+} from '../../utils/terminal/touchpad-gesture.ts'
 
 interface TouchpadOptions {
   active(): boolean

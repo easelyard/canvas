@@ -29,8 +29,8 @@ import {
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import ActionDialog from '../ActionDialog.vue'
-import DeviceSettings from '../settings/DeviceSettings.vue'
-import { device } from '../../composables/workspace/device'
+import DeviceSettings from '../devices/DeviceSettings.vue'
+import { device } from '../../composables/devices/device'
 
 const props = defineProps<{
   beforeChange?: () => Promise<boolean>

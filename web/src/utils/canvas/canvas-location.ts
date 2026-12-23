@@ -2,7 +2,7 @@ import type { CanvasViewport } from '../../composables/mobile-layout.ts'
 import { idSource, isId } from '../../../../shared/ids.ts'
 import { isBrowserInstance } from '../instances/instance-id.ts'
 import { canvasZoomLimits } from '../../../../shared/canvas-zoom.ts'
-import { clampZoom } from '../zoom/zoom-steps.ts'
+import { clampZoom } from '../zoom-steps.ts'
 import { retainPage, type OverviewPage } from './overview-paging.ts'
 import { isSystemCanvas, systemCanvases } from '../../../../shared/system-canvases.ts'
 

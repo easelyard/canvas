@@ -60,24 +60,24 @@ export const router = createRouter({
         {
           name: 'assets',
           path: 'assets',
-          component: () => import('../components/files/AssetTimeline.vue'),
+          component: () => import('../pages/AssetsPage.vue'),
         },
         {
           name: 'notes',
           path: `notes/:focus(${idSource('note')})?`,
-          component: () => import('../components/notes/NotesPage.vue'),
+          component: () => import('../pages/NotesPage.vue'),
           props: detail,
         },
         {
           name: 'devices',
           path: `devices/:focus(${idSource('device')})?`,
-          component: () => import('../components/workspace/DevicesPage.vue'),
+          component: () => import('../pages/DevicesPage.vue'),
           props: detail,
         },
         {
           name: 'automation',
           path: `automation/:focus(${idSource('session')})?/:objectId?`,
-          component: () => import('../components/workspace/AutomationPage.vue'),
+          component: () => import('../pages/AutomationPage.vue'),
           props: (route) => ({ ...detail(route), objectId: route.params.objectId }),
         },
       ],

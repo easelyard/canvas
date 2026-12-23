@@ -3,9 +3,7 @@
 import { computed } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { activeInstanceId } from '../instances/instances.ts'
-import { type DndState, type DndStore } from '../../utils/workspace/dnd.ts'
-
-export * from '../../utils/workspace/dnd.ts'
+import type { DndState, DndStore } from '../../utils/workspace/dnd.ts'
 
 const empty = (): DndState => ({ windows: {}, canvases: {} })
 const stored = useLocalStorage<DndStore>('canvas:dnd', {}, { deep: true })

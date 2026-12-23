@@ -13,7 +13,7 @@ import {
   type AssetView,
 } from '../../../../shared/assets'
 import { assetLabel, updateAsset } from '../../composables/files/assets'
-import { useSubmit } from '../../composables/use-submit'
+import { useSubmit } from '../../composables/submit'
 
 // What an Asset is called, and what it says about itself: the title every card, list and download
 // says, and the words under it. A terminal names one with -n and describes it with -d; this is the

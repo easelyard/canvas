@@ -1,4 +1,4 @@
-import { copyText } from '../../utils/clipboard.ts'
+import { copyText } from '../clipboard.ts'
 import {
   clipboardText,
   noteClipboard,

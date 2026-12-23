@@ -9,7 +9,7 @@ import {
   type LogEvent,
   type LogFields,
 } from '../../../shared/log-line.ts'
-import { batchesToDrop, logFileName, serverBuild, setLogSink } from '../utils/diagnostics/log.ts'
+import { batchesToDrop, logFileName, serverBuild, setLogSink } from '../utils/log.ts'
 import { developerMode, viewportPolicy } from './developer-mode.ts'
 
 // The diagnostic log of this browser: what the page did and when, kept in IndexedDB so that it

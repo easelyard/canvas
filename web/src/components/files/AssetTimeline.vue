@@ -13,11 +13,11 @@ import type {
   ProvenanceKind,
 } from '../../../../shared/assets'
 import { assetCardSize, provenanceKinds } from '../../../../shared/assets'
-import FeatureEmpty from '../FeatureEmpty.vue'
-import FeatureFailure from '../FeatureFailure.vue'
-import FeaturePage from '../FeaturePage.vue'
-import FeatureSkeleton from '../FeatureSkeleton.vue'
-import FeaturePager from '../FeaturePager.vue'
+import FeatureEmpty from '../feature/FeatureEmpty.vue'
+import FeatureFailure from '../feature/FeatureFailure.vue'
+import FeaturePage from '../feature/FeaturePage.vue'
+import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
+import FeaturePager from '../feature/FeaturePager.vue'
 import UploadProgress from '../UploadProgress.vue'
 import AssetFileTree from './AssetFileTree.vue'
 import AssetPlace from './AssetPlace.vue'
@@ -50,14 +50,14 @@ import {
   editAssetDetails,
   editAssetOwner,
 } from '../../composables/workspace/dialogs'
-import { copyAssetPull } from '../../utils/files/asset-transfer'
+import { copyAssetPull } from '../../composables/files/asset-transfer'
 import { readAssetSources } from '../../utils/files/asset-sources'
 import { uploadAsset } from '../../utils/files/asset-upload'
 import { provenanceIcons } from '../../utils/files/provenance'
 import { apiContext } from '../../api/api'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useTimeFormat } from '../../composables/time-format'
-import { useFeatureHeader } from '../../composables/workspace/feature-header'
+import { useFeatureHeader } from '../../composables/feature/feature-header'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { placeBelow } from '../../utils/workspace/canvas-membership'
 
@@ -551,7 +551,6 @@ useFeatureHeader(() =>
           >
             <UButton
               class="feature-row-menu"
-              @keydown.enter.space.down="readAsset(asset)"
               :active="rowOpenId === asset.id"
               icon="i-lucide-ellipsis"
               color="neutral"
@@ -559,6 +558,7 @@ useFeatureHeader(() =>
               :size="touch ? 'md' : 'xs'"
               :aria-label="t('common.more')"
               :title="t('common.more')"
+              @keydown.enter.space.down="readAsset(asset)"
             />
           </UDropdownMenu>
         </div>

@@ -3,7 +3,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import { computed } from 'vue'
 import { useTimeout } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { copyText } from '../utils/clipboard'
+import { copyText } from '../composables/clipboard'
 
 // A record's id, shown as it is and copied by a click: quiet until hovered, and a check says the
 // copy landed before it fades back. The click never reaches a row that leads somewhere else.

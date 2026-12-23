@@ -1,7 +1,7 @@
 import { cssColour, terminalThemes, type TerminalMode } from '../../../../shared/terminal-theme.ts'
 import { uuid } from '../../api/api.ts'
 import { showsCover, tallEnough } from '../../utils/terminal/resize-cover.ts'
-import { log, logging } from '../../utils/diagnostics/log.ts'
+import { log, logging } from '../../utils/log.ts'
 import {
   fitTerminalGrid,
   placeFrame,
@@ -9,7 +9,7 @@ import {
   type TerminalGrid,
 } from '../../utils/terminal/terminal-geometry.ts'
 import { normalizeContentZoom } from '../canvas/content-zoom.ts'
-import type { CellFontOptions } from './cell-font.ts'
+import type { CellFontOptions } from '../../utils/terminal/cell-font.ts'
 import { online, paused, sessions, setState, type Session } from './terminal-session.ts'
 
 // A view is a scaled projection of the shared native window, not its size owner. Only a

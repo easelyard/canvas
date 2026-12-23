@@ -2,19 +2,19 @@ import { sectionText } from '../../../../shared/sections.ts'
 import { apiContext, isCurrentApi, segment, uuid } from '../../api/api.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 import { t } from '../../plugins/i18n.ts'
-import { loadCanvasFile } from '../../utils/files/file-transfer.ts'
+import { loadCanvasFile } from '../files/file-transfer.ts'
 import {
   loadNoteClipboard,
   readNoteClipboard,
   terminalNoteClipboard,
   type NoteClipboard,
 } from '../../utils/notes/note-clipboard.ts'
-import { previewWindowFile } from '../../utils/terminal/content-scan.ts'
+import { openWindowFile } from '../../utils/terminal/content-scan.ts'
 import { captureRichPaste } from '../../utils/terminal/rich-paste.ts'
-import { CANVAS_ASSET_TYPE, readAssetPull } from '../../utils/files/asset-transfer.ts'
+import { CANVAS_ASSET_TYPE, readAssetPull } from '../files/asset-transfer.ts'
 import { clipboardFormat } from '../../utils/clipboard-formats.ts'
 import { activateTerminalLink } from '../../utils/terminal/terminal-links.ts'
-import { reportDownloadError } from '../files/downloads.ts'
+import { presentDownload, reportDownloadError } from '../files/downloads.ts'
 import { previewRichPaste } from './rich-paste-dialog.ts'
 import { focusTerminal, operable, pasteText } from './terminal-keys.ts'
 import { paused, setState, type Session } from './terminal-session.ts'
@@ -149,11 +149,12 @@ export function openTerminalLink(session: Session, uri: string) {
     },
     openFile: (path) => {
       if (session.fileLink) return
-      const opening = (session.fileLink = previewWindowFile(
+      const opening = (session.fileLink = openWindowFile(
         windowPath(session.target),
         path,
         apiContext(),
       )
+        .then((file) => presentDownload(file))
         .catch(reportDownloadError)
         .finally(() => {
           if (session.fileLink === opening) session.fileLink = undefined

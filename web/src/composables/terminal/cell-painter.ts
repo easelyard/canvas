@@ -31,7 +31,12 @@ import {
   type CellTheme,
 } from '../../utils/terminal/cell-style.ts'
 import { selectedSpan, type CellRange } from '../../utils/terminal/cell-selection.ts'
-import { layoutRatio, measureCellFont, type CellFont, type CellFontOptions } from './cell-font.ts'
+import {
+  layoutRatio,
+  measureCellFont,
+  type CellFont,
+  type CellFontOptions,
+} from '../../utils/terminal/cell-font.ts'
 import {
   CORE_CELL,
   type TerminalGraphics,

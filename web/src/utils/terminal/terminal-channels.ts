@@ -1,6 +1,6 @@
 import { inputKind, logIdentifier, logType } from '../../../../shared/log-line.ts'
 import type { LogId } from '../../../../shared/log-line.ts'
-import { log, logging, sawServer } from '../diagnostics/log.ts'
+import { log, logging, sawServer } from '../log.ts'
 import { LinkWatch, Outbox, type Stamp } from './link-watch.ts'
 import type { TerminalView } from './terminal-view.ts'
 
