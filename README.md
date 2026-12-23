@@ -39,7 +39,9 @@ Open <http://127.0.0.1:3010>. On first start, Canvas creates a single account
 named `canvas` and prints the path to a private file containing `initialPassword`.
 Sign in and change the password from the account menu. Anyone with access to
 this account can operate your terminals. Keep the server on loopback until you
-have secured remote access.
+have secured remote access. The
+[configuration guide](https://canvas.easelyard.com/en/deployment/configuration/)
+lists the settings, such as the address, the port and the data directory.
 
 To see your first terminal, start a herdr session and add a local machine in
 **Connections**. You can also connect a remote machine over SSH.
@@ -60,10 +62,12 @@ npm run build
 npm start
 ```
 
-For hot reload, run `npm run server:dev` and `npm run dev` in separate terminals.
-Run `npm run check` before submitting changes. For isolated native integration
-tests, set `CANVAS_TEST_CORE_BINARY` or `CANVAS_TEST_HERDR_SERVER_BINARY`
-to the corresponding executable.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains development, tests and how the code is
+organised. [CHANGELOG.md](CHANGELOG.md) lists what each release changes.
+
+To host the frontend apart from a server, build it with
+`VITE_CANVAS_BUILTIN_SERVER=false`. It then has no server of its own, and you add
+your instances in the browser.
 
 To enable optional website previews for Assets, deploy
 [Easelyard Whiteboard](https://github.com/easelyard/whiteboard) and set
