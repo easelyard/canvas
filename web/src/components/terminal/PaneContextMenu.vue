@@ -1,42 +1,28 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, toRef, useId, watch, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
-import UButton from '@nuxt/ui/components/Button.vue'
-import UInput from '@nuxt/ui/components/Input.vue'
-import UFormField from '@nuxt/ui/components/FormField.vue'
+import PaneActionDialog from './PaneActionDialog.vue'
 import { notify } from '../../composables/notify'
-import { workingDirectoryAction } from '../../composables/workspace/window-actions'
-import UModal from '../CanvasModal.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { apiContext, isCurrentApi } from '../../api/api'
-import { transferError } from '../../api/transfer-error'
+import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
+import { workingDirectoryAction } from '../../composables/workspace/window-actions'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 
-const props = defineProps<{
-  terminalId: string
-  host?: HTMLElement
-  enabled: boolean
-  allowsMenu(): boolean
-  lookup(x: number, y: number, signal: AbortSignal): Promise<PaneContext | null>
-  action(pane: PaneContext, command: PaneAction): Promise<void>
-}>()
-const { t } = useI18n(),
-  form = useId()
+const props = defineProps<{ terminalId: string; host: HTMLElement; terminal: TerminalHandle }>()
+const { t } = useI18n()
 const open = ref(false),
   loading = ref(false),
   busy = ref(false)
-const pane = shallowRef<PaneContext>(),
-  menu = shallowRef<HTMLElement>()
-const point = ref({ x: 0, y: 0 }),
-  name = ref(''),
-  error = ref('')
-const dialog = shallowRef<{ kind: 'rename' | 'close'; pane: PaneContext }>()
+/** The pane the menu was opened on. */
+const pane = shallowRef<PaneContext>()
+const dialog = ref<'rename' | 'close'>()
+const point = ref({ x: 0, y: 0 })
+const menu = shallowRef<HTMLElement>()
 const dismiss = usePointerDismiss(open, menu)
 let request: AbortController | undefined
 let mounted = true
-let revision = 0
 
 async function locate() {
   request?.abort()
@@ -44,7 +30,7 @@ async function locate() {
   pane.value = undefined
   loading.value = true
   try {
-    const target = await props.lookup(point.value.x, point.value.y, current.signal)
+    const target = await props.terminal.paneContext(point.value.x, point.value.y, current.signal)
     if (current.signal.aborted) return
     if (target) pane.value = target
     else open.value = false
@@ -55,122 +41,78 @@ async function locate() {
   }
 }
 function show(event: MouseEvent) {
-  if (!props.enabled) return
   event.preventDefault()
   event.stopImmediatePropagation()
-  if (!props.allowsMenu()) return
-  if (busy.value) return
+  if (!props.terminal.allowsContextMenu() || busy.value) return
   point.value = { x: event.clientX, y: event.clientY }
   open.value = true
   void locate()
 }
-useEventListener(toRef(props, 'host'), 'contextmenu', show, { capture: true })
+useEventListener(() => props.host, 'contextmenu', show, { capture: true })
 watch(open, (value) => {
   if (!value) request?.abort()
-})
-watch([() => props.enabled, () => props.host], ([enabled, host], [, previousHost]) => {
-  if (!enabled || host !== previousHost) {
-    revision++
-    open.value = false
-    dialog.value = undefined
-  }
 })
 onBeforeUnmount(() => {
   mounted = false
   request?.abort()
 })
 
-function edit(kind: 'rename' | 'close') {
+async function perform(command: PaneAction) {
   if (!pane.value || busy.value) return
-  dialog.value = { kind, pane: { ...pane.value } }
-  name.value = pane.value.name
-  error.value = ''
-}
-async function perform(target: PaneContext, command: PaneAction) {
-  if (busy.value) return
-  const context = apiContext(),
-    currentDialog = dialog.value,
-    currentRevision = revision
-  const current = () =>
-    mounted &&
-    props.enabled &&
-    revision === currentRevision &&
-    isCurrentApi(context) &&
-    dialog.value === currentDialog
   busy.value = true
-  error.value = ''
   try {
-    await props.action(target, command)
-    if (current()) dialog.value = undefined
+    await props.terminal.paneAction(pane.value, command)
   } catch (reason) {
-    if (!current()) return
-    // A refusal the server names by its code is said in the reader's language.
-    const message =
-      reason instanceof Error ? transferError(reason.message) : t('terminal.paneMenu.failed')
-    if (dialog.value) error.value = message
-    else notify.error(message)
+    if (mounted) notify.error(reason)
   } finally {
-    if (mounted) busy.value = false
+    busy.value = false
   }
 }
-function submit() {
-  if (dialog.value)
-    void perform(
-      dialog.value.pane,
-      dialog.value.kind === 'rename' ? { action: 'rename', name: name.value } : { action: 'close' },
-    )
-}
-const items = computed<ContextMenuItem[]>(() =>
-  loading.value || busy.value
-    ? [{ label: t('common.loading'), icon: 'i-lucide-loader-circle', disabled: true }]
-    : !pane.value
-      ? [
-          { label: t('terminal.paneMenu.unavailable'), disabled: true },
-          {
-            label: t('common.retry'),
-            icon: 'i-lucide-refresh-cw',
-            onSelect: (event) => {
-              event.preventDefault()
-              void locate()
-            },
-          },
-        ]
-      : [
-          workingDirectoryAction(props.terminalId, pane.value),
-          {
-            label: t('terminal.paneMenu.rename'),
-            icon: 'i-lucide-pencil',
-            onSelect: () => edit('rename'),
-          },
-          {
-            label: t('terminal.paneMenu.splitRight'),
-            icon: 'i-lucide-columns-2',
-            onSelect: () => {
-              if (pane.value) void perform(pane.value, { action: 'split-right' })
-            },
-          },
-          {
-            label: t('terminal.paneMenu.splitDown'),
-            icon: 'i-lucide-rows-2',
-            onSelect: () => {
-              if (pane.value) void perform(pane.value, { action: 'split-down' })
-            },
-          },
-          {
-            label: t('terminal.paneMenu.zoom'),
-            icon: 'i-lucide-maximize',
-            onSelect: () => {
-              if (pane.value) void perform(pane.value, { action: 'zoom' })
-            },
-          },
-          {
-            label: t('terminal.paneMenu.close'),
-            icon: 'i-lucide-x',
-            color: 'error',
-            onSelect: () => edit('close'),
-          },
-        ],
-)
+const items = computed<ContextMenuItem[]>(() => {
+  if (loading.value || busy.value)
+    return [{ label: t('common.loading'), icon: 'i-lucide-loader-circle', disabled: true }]
+  if (!pane.value)
+    return [
+      { label: t('terminal.paneMenu.unavailable'), disabled: true },
+      {
+        label: t('common.retry'),
+        icon: 'i-lucide-refresh-cw',
+        onSelect: (event) => {
+          event.preventDefault()
+          void locate()
+        },
+      },
+    ]
+  return [
+    workingDirectoryAction(props.terminalId, pane.value),
+    {
+      label: t('terminal.paneMenu.rename'),
+      icon: 'i-lucide-pencil',
+      onSelect: () => (dialog.value = 'rename'),
+    },
+    {
+      label: t('terminal.paneMenu.splitRight'),
+      icon: 'i-lucide-columns-2',
+      onSelect: () => perform({ action: 'split-right' }),
+    },
+    {
+      label: t('terminal.paneMenu.splitDown'),
+      icon: 'i-lucide-rows-2',
+      onSelect: () => perform({ action: 'split-down' }),
+    },
+    {
+      label: t('terminal.paneMenu.zoom'),
+      icon: 'i-lucide-maximize',
+      onSelect: () => perform({ action: 'zoom' }),
+    },
+    {
+      label: t('terminal.paneMenu.close'),
+      icon: 'i-lucide-x',
+      color: 'error',
+      onSelect: () => (dialog.value = 'close'),
+    },
+  ]
+})
 const content = computed(() => ({
   reference: { getBoundingClientRect: () => new DOMRect(point.value.x, point.value.y, 0, 0) },
   ...dismiss,
@@ -186,64 +128,13 @@ const content = computed(() => ({
     :items="items"
     :modal="false"
     :content="content"
-    :ui="{ content: 'pane-context-menu' }"
+    :ui="{ content: 'pane-context-menu w-48 max-w-[calc(var(--ui-viewport-width)-1rem)]' }"
   />
-  <UModal
-    v-if="dialog"
-    :open="true"
-    :title="t(dialog?.kind === 'rename' ? 'terminal.paneMenu.rename' : 'terminal.paneMenu.close')"
-    :dismissible="!busy"
-    :close="{ disabled: busy }"
-    :ui="{ content: 'pane-dialog [--dialog-width:23.75rem]' }"
-    @update:open="
-      (value) => {
-        if (!value && !busy) dialog = undefined
-      }
-    "
-  >
-    <template #body>
-      <form :id="form" @submit.prevent="submit">
-        <UFormField v-if="dialog?.kind === 'rename'" :label="t('terminal.paneMenu.name')">
-          <UInput v-model="name" autofocus maxlength="200" class="w-full" :disabled="busy" />
-        </UFormField>
-        <p v-else>{{ t('terminal.paneMenu.closeConfirm') }}</p>
-        <p v-if="error" class="pane-action-error" role="alert">{{ error }}</p>
-      </form>
-    </template>
-    <template #footer>
-      <div class="pane-dialog-actions">
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="dialog = undefined">
-          {{ t('common.cancel') }}
-        </UButton>
-        <UButton
-          type="submit"
-          :form="form"
-          :color="dialog?.kind === 'close' ? 'error' : 'primary'"
-          :loading="busy"
-        >
-          {{ t(dialog?.kind === 'close' ? 'common.close' : 'common.save') }}
-        </UButton>
-      </div>
-    </template>
-  </UModal>
+  <PaneActionDialog
+    v-if="dialog && pane"
+    :action="dialog"
+    :pane="pane"
+    :terminal="terminal"
+    @close="dialog = undefined"
+  />
 </template>
-
-<style>
-.pane-context-menu {
-  width: 12rem;
-  max-width: calc(var(--ui-viewport-width) - 1rem);
-}
-.pane-dialog p {
-  font-size: var(--text-base);
-}
-.pane-action-error {
-  color: var(--ui-error);
-  margin-top: 0.75rem;
-}
-.pane-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  width: 100%;
-}
-</style>

@@ -15,6 +15,7 @@ import {
   saveComposer,
   useComposer,
 } from '../../composables/terminal/composers'
+import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 import { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
 import { notify } from '../../composables/notify'
 
@@ -26,14 +27,12 @@ const props = defineProps<{
   error?: string
   readOnly: boolean
   sending: boolean
-  holdKeyboard?: () => ((returned: boolean) => void) | undefined
-  holdInput?: () => (() => void) | undefined
+  terminal?: TerminalHandle
 }>()
 const emit = defineEmits<{
   close: []
   send: [composer: string, version: number, offset: number, files: string[]]
   edited: []
-  keyboard: [editor?: HTMLElement]
 }>()
 const { t } = useI18n()
 const composer = useComposer(() => props.target)
@@ -48,14 +47,17 @@ const ready = computed(
 // a tap on the editor asks for it again after it was refused.
 function claimKeyboard() {
   const element = editor.value?.element()
-  if (!props.readOnly && props.mobile && element) emit('keyboard', element)
+  if (!props.readOnly && props.mobile && element)
+    props.terminal?.composerKeyboard(element, () => emit('close'))
 }
+/** The file picker borrows the foreground, not the open keyboard. */
+const holdKeyboard = () => props.terminal?.holdKeyboardForPicker()
 async function send(offset: number) {
   if (!ready.value) return
   const content = composer.value.content,
     selected = sectionAt(content, offset)
   if (!composerHasContent(selected.text)) return
-  const release = props.holdInput?.()
+  const release = props.terminal?.holdInput()
   busy.value = true
   try {
     const view = await flushComposer(props.target)
@@ -83,7 +85,7 @@ watch(
 watch(
   () => props.readOnly,
   (held) => {
-    if (held && props.mobile) emit('keyboard')
+    if (held && props.mobile) props.terminal?.composerKeyboard()
   },
 )
 function keydown(event: KeyboardEvent) {
@@ -135,7 +137,7 @@ defineExpose({
         :send="send"
         :can-send="ready"
         placeholder=""
-        :hold-keyboard="holdKeyboard"
+        :hold-keyboard="mobile ? holdKeyboard : undefined"
         :insert-attachment="(value) => insertComposerAttachment(target, value)"
         @change="
           (value) => {

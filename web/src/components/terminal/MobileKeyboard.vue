@@ -5,7 +5,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useEventListener, useRafFn } from '@vueuse/core'
 import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
-import type { TouchpadControl } from '../../utils/terminal/touchpad-gesture'
+import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
+import type { TerminalStatus } from '../../composables/terminal/terminal-session'
 import CanvasGlyph from '../CanvasGlyph.vue'
 import UModal from '../CanvasModal.vue'
 import ToolTransition from '../ToolTransition.vue'
@@ -22,45 +23,32 @@ interface Keycap {
   span?: number
 }
 const props = defineProps<{
-  sessionKey: string
-  disabled?: boolean
-  keyboardMode: 'system' | 'builtin'
-  keyboardOpen: boolean
-  /** The composer owns input: helper keys and the keyboard switch stay in place, disabled. */
-  composing?: boolean
-  /** Show the tools and the built-in keys under the helper row. */
-  deck?: boolean
-  modifiers: TerminalModifiers
-  touchMode: TouchMode
-  readText(signal: AbortSignal): Promise<string>
-  copyText(text?: string): Promise<boolean>
-  prepareFiles(): { complete(files: File[]): void; dispose(): void } | undefined
+  /** Absent while it starts: the keyboard is there before, so the terminal opens at its size. */
+  terminal?: TerminalHandle
+  status: TerminalStatus
+  disabled: boolean
 }>()
-const emit = defineEmits<{
-  key: [key: string, modifiers?: Partial<TerminalModifiers>]
-  modifiers: [value: TerminalModifiers]
-  mode: [value: TouchMode]
-  composer: []
-  reading: [active: boolean]
-  pointer: [action: TouchpadControl]
-  switchKeyboard: []
-}>()
+const emit = defineEmits<{ composer: [] }>()
+/** The composer owns input: helper keys and the keyboard switch stay in place, disabled. */
+const composing = computed(() => props.status.keyboardComposer)
+// The composer's editor must mount within the tap that opens it, so the IME moves in that gesture.
+void import('./TerminalComposer.vue')
 const switchLabel = computed(() =>
   t(
-    props.keyboardMode === 'system'
+    props.status.keyboardMode === 'system'
       ? 'terminal.keyboard.switchToBuiltin'
       : 'terminal.keyboard.switchToSystem',
   ),
 )
 // Disabled buttons still receive pointer events; presses check this as well.
-const inactive = computed(() => props.disabled || props.composing)
+const inactive = computed(() => props.disabled || composing.value)
 const caps = ref(false)
 const sheet = ref<'select'>()
 const snapshot = ref('')
 const loadingText = ref(false),
   textFailed = ref(false)
 let textRequest: AbortController | undefined
-let pendingFiles: ReturnType<typeof props.prepareFiles>
+let pendingFiles: ReturnType<TerminalHandle['prepareFiles']>
 const selected = ref(false)
 const textArea = ref<HTMLTextAreaElement>()
 const fileInput = ref<HTMLInputElement>()
@@ -219,7 +207,7 @@ const pointerScroll = useRafFn(
     }
     // Deflection controls velocity, not distance travelled. Avoid catch-up after a stalled frame.
     const scale = (((Math.min(distance - 6, 74) * 4) / distance) * Math.min(delta, 100)) / 1000
-    if (scale) emit('pointer', { type: 'scroll', x: x * scale, y: y * scale })
+    if (scale) props.terminal?.touchpadControl({ type: 'scroll', x: x * scale, y: y * scale })
   },
   { immediate: false },
 )
@@ -228,8 +216,10 @@ function releasePointer(cancelled = false) {
   const press = pointerPress.value
   if (!press) return
   pointerPress.value = undefined
-  if (press.button === 'left') emit('pointer', { type: 'left', pressed: false, cancelled })
-  else if (!cancelled && !press.moved) emit('pointer', { type: 'click', button: 'middle' })
+  if (press.button === 'left')
+    props.terminal?.touchpadControl({ type: 'left', pressed: false, cancelled })
+  else if (!cancelled && !press.moved)
+    props.terminal?.touchpadControl({ type: 'click', button: 'middle' })
   if (press.target.hasPointerCapture(press.id)) press.target.releasePointerCapture(press.id)
 }
 function pointerDown(event: PointerEvent, button: 'left' | 'middle') {
@@ -248,7 +238,7 @@ function pointerDown(event: PointerEvent, button: 'left' | 'middle') {
     moved: false,
   }
   target.setPointerCapture(event.pointerId)
-  if (button === 'left') emit('pointer', { type: 'left', pressed: true })
+  if (button === 'left') props.terminal?.touchpadControl({ type: 'left', pressed: true })
 }
 function pointerMove(event: PointerEvent) {
   const press = pointerPress.value
@@ -266,7 +256,7 @@ function pointerUp(event: PointerEvent, cancelled = false) {
   if (pointerPress.value?.id === event.pointerId) releasePointer(cancelled)
 }
 const activeModifiers = computed(() => {
-  const value = { ...props.modifiers }
+  const value = { ...props.status.modifiers }
   for (const press of modifierPresses.value.values()) value[press.key] = press.value
   return value
 })
@@ -276,7 +266,7 @@ function releaseModifier(id: number, cancelled = false) {
   modifierPresses.value.delete(id)
   if (press.target.hasPointerCapture(id)) press.target.releasePointerCapture(id)
   if (cancelled && !press.used)
-    emit('modifiers', { ...props.modifiers, [press.key]: press.previous })
+    props.terminal?.setModifiers({ ...props.status.modifiers, [press.key]: press.previous })
   return true
 }
 function cancelPress(event?: Event) {
@@ -318,11 +308,14 @@ function send(key: string, modifiers?: Partial<TerminalModifiers>) {
   }
   const modifier = modifierKeys[key]
   if (modifier) {
-    emit('modifiers', { ...props.modifiers, [modifier]: !props.modifiers[modifier] })
+    props.terminal?.setModifiers({
+      ...props.status.modifiers,
+      [modifier]: !props.status.modifiers[modifier],
+    })
     return
   }
   for (const press of modifierPresses.value.values()) press.used = true
-  emit('key', key, modifiers)
+  props.terminal?.sendKey(key, modifiers)
 }
 function press(event: PointerEvent, key: string) {
   if (event.button !== 0 || inactive.value) return
@@ -341,7 +334,7 @@ function press(event: PointerEvent, key: string) {
       target,
     })
     target.setPointerCapture(event.pointerId)
-    emit('modifiers', { ...props.modifiers, [modifier]: !previous })
+    props.terminal?.setModifiers({ ...props.status.modifiers, [modifier]: !previous })
     return
   }
   if (!event.isPrimary && !modifierPresses.value.size) return
@@ -420,11 +413,11 @@ function keyboardClick(event: MouseEvent, key: string) {
 }
 function switchKeyboard() {
   cancelPress()
-  emit('switchKeyboard')
+  props.terminal?.switchKeyboard()
 }
 function chooseMode(mode: TouchMode) {
   releasePointer(true)
-  emit('mode', mode)
+  props.terminal?.setTouchMode(mode)
 }
 function closeSheet() {
   if (!sheet.value) return
@@ -432,8 +425,8 @@ function closeSheet() {
   textRequest = undefined
   sheet.value = undefined
   selected.value = false
-  emit('mode', previousMode === 'select' ? 'scroll' : previousMode)
-  emit('reading', false)
+  props.terminal?.setTouchMode(previousMode === 'select' ? 'scroll' : previousMode)
+  props.terminal?.suspendKeyboard(false)
 }
 async function loadText() {
   textRequest?.abort()
@@ -443,7 +436,7 @@ async function loadText() {
   loadingText.value = true
   textFailed.value = false
   try {
-    const text = await props.readText(request.signal)
+    const text = (await props.terminal?.readText(request.signal)) ?? ''
     if (request.signal.aborted) return
     snapshot.value = text
   } catch {
@@ -458,9 +451,9 @@ async function loadText() {
 }
 function openSelection() {
   stopRepeat()
-  previousMode = props.touchMode
-  emit('reading', true)
-  emit('mode', 'select')
+  previousMode = props.status.touchMode
+  props.terminal?.suspendKeyboard(true)
+  props.terminal?.setTouchMode('select')
   textRequest?.abort()
   textRequest = undefined
   snapshot.value = ''
@@ -480,11 +473,11 @@ async function copy(all: boolean) {
     ? snapshot.value
     : area?.value.slice(area.selectionStart, area.selectionEnd) || ''
   if (!text) return
-  await props.copyText(text)
+  await props.terminal?.copyText(text)
 }
 function pickFiles() {
   pendingFiles?.dispose()
-  pendingFiles = props.prepareFiles()
+  pendingFiles = props.terminal?.prepareFiles()
   if (!pendingFiles) return
   fileInput.value?.click()
 }
@@ -506,41 +499,29 @@ function escape() {
   else send('Escape')
   stopRepeat()
 }
-function reset(clearFileSelection = true) {
+function reset() {
   cancelPress()
   caps.value = false
-  if (clearFileSelection) {
-    pendingFiles?.dispose()
-    pendingFiles = undefined
-  }
-  emit('reading', false)
   closeSheet()
-  emit('modifiers', { shift: false, ctrl: false, alt: false, meta: false })
+  props.terminal?.setModifiers({ shift: false, ctrl: false, alt: false, meta: false })
 }
 function visibilityChanged() {
   if (document.hidden) cancelPress()
 }
 watch(
-  () => props.sessionKey,
-  () => reset(),
-)
-watch(
   () => props.disabled,
   (disabled) => {
-    if (disabled) reset(false)
+    if (disabled) reset()
   },
 )
 watch(
-  () => props.touchMode,
+  () => props.status.touchMode,
   () => releasePointer(true),
 )
-watch(
-  () => [props.keyboardOpen, props.keyboardMode],
-  () => {
-    cancelPress()
-    if (!props.keyboardOpen) closeSheet()
-  },
-)
+watch([() => props.status.keyboardRequested, () => props.status.keyboardMode], () => {
+  cancelPress()
+  if (!props.status.keyboardRequested) closeSheet()
+})
 useEventListener(window, 'blur', cancelPress)
 useEventListener(document, 'visibilitychange', visibilityChanged)
 onBeforeUnmount(() => {
@@ -583,13 +564,13 @@ onBeforeUnmount(() => {
         :disabled="inactive"
         :aria-label="switchLabel"
         :title="switchLabel"
-        :aria-pressed="keyboardMode === 'builtin'"
+        :aria-pressed="status.keyboardMode === 'builtin'"
         :class="{
           active:
-            (keyboardOpen && keyboardMode === 'builtin') ||
-            modifiers.shift ||
-            modifiers.alt ||
-            modifiers.meta,
+            (status.keyboardRequested && status.keyboardMode === 'builtin') ||
+            status.modifiers.shift ||
+            status.modifiers.alt ||
+            status.modifiers.meta,
         }"
         @pointerdown.prevent
         @click="switchKeyboard"
@@ -598,7 +579,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="deck"
+      v-if="status.keyboardDeck"
       class="mobile-key-dock"
       role="region"
       :aria-label="t('terminal.keyboard.builtin')"
@@ -644,7 +625,7 @@ onBeforeUnmount(() => {
             <UIcon name="i-lucide-copy" class="size-5" />
           </button>
           <button
-            v-if="touchMode === 'touchpad'"
+            v-if="status.touchMode === 'touchpad'"
             key="left"
             type="button"
             class="mobile-mouse-button"
@@ -658,14 +639,14 @@ onBeforeUnmount(() => {
             @lostpointercapture="pointerUp($event, true)"
             @click="
               (event) => {
-                if (event.detail === 0) emit('pointer', { type: 'click', button: 'left' })
+                if (event.detail === 0) terminal?.touchpadControl({ type: 'click', button: 'left' })
               }
             "
           >
             <UIcon name="i-lucide-mouse-left" class="size-5" />
           </button>
           <button
-            v-if="touchMode === 'touchpad'"
+            v-if="status.touchMode === 'touchpad'"
             key="middle"
             type="button"
             class="mobile-mouse-button"
@@ -680,28 +661,29 @@ onBeforeUnmount(() => {
             @lostpointercapture="pointerUp($event, true)"
             @click="
               (event) => {
-                if (event.detail === 0) emit('pointer', { type: 'click', button: 'middle' })
+                if (event.detail === 0)
+                  terminal?.touchpadControl({ type: 'click', button: 'middle' })
               }
             "
           >
             <CanvasGlyph name="mouse-middle" :size="18" />
           </button>
           <button
-            v-if="touchMode === 'touchpad'"
+            v-if="status.touchMode === 'touchpad'"
             key="right"
             type="button"
             :disabled="disabled"
             :aria-label="t('terminal.keyboard.mouseRight')"
             :title="t('terminal.keyboard.mouseRight')"
             @pointerdown.prevent
-            @click="emit('pointer', { type: 'click', button: 'right' })"
+            @click="terminal?.touchpadControl({ type: 'click', button: 'right' })"
           >
             <UIcon name="i-lucide-mouse-right" class="size-5" />
           </button>
           <button
             key="scroll"
             type="button"
-            :aria-pressed="touchMode === 'scroll'"
+            :aria-pressed="status.touchMode === 'scroll'"
             :aria-label="t('terminal.keyboard.touchScroll')"
             :title="t('terminal.keyboard.touchScroll')"
             @pointerdown.prevent
@@ -713,7 +695,7 @@ onBeforeUnmount(() => {
             key="mouse"
             type="button"
             :disabled="disabled"
-            :aria-pressed="touchMode === 'mouse'"
+            :aria-pressed="status.touchMode === 'mouse'"
             :aria-label="t('terminal.keyboard.touchMouse')"
             :title="t('terminal.keyboard.touchMouse')"
             @pointerdown.prevent
@@ -725,7 +707,7 @@ onBeforeUnmount(() => {
             key="touchpad"
             type="button"
             :disabled="disabled"
-            :aria-pressed="touchMode === 'touchpad'"
+            :aria-pressed="status.touchMode === 'touchpad'"
             :aria-label="t('terminal.keyboard.touchpad')"
             :title="t('terminal.keyboard.touchpad')"
             @pointerdown.prevent

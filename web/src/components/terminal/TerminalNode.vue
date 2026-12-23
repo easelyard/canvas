@@ -36,9 +36,6 @@ import { useMountedTerminal } from '../../composables/terminal/mounted-terminal'
 import { useRequestedPane } from '../../composables/terminal/requested-pane'
 import { useTerminalCover } from '../../composables/terminal/terminal-cover'
 import '../../assets/css/terminal-grid.css'
-import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
-import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
-import type { TouchpadControl } from '../../utils/terminal/touchpad-gesture'
 import { useDocumentFocus } from '../../composables/document-focus'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
 import TerminalSettingsDialog from './TerminalSettingsDialog.vue'
@@ -48,7 +45,6 @@ import PaneContextMenu from './PaneContextMenu.vue'
 import AutomationBanner from '../automation/AutomationBanner.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useWindowActions } from '../../composables/workspace/window-actions'
-import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import type { TerminalData } from '../../api/types'
 import RecordButton from './RecordButton.vue'
@@ -397,23 +393,10 @@ const canRecord = computed(() => !closed.value && !mobilePreview.value)
 const composerLabel = computed(() =>
   composerDraft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
 )
-// The text-selection sheet borrows the IME; the mobile composer editor owns it until it closes.
-const selecting = ref(false)
-watch(selecting, (value) => terminal.value?.suspendKeyboard(value))
 function openComposer() {
   if (composerOpen.value || !canCompose.value) return
   closeAssets()
   composerOpen.value = true
-}
-// A late claim from a collapsing composer is ignored.
-function holdKeyboardForPicker() {
-  return terminal.value?.holdKeyboardForPicker()
-}
-function holdInput() {
-  return terminal.value?.holdInput()
-}
-function composerKeyboard(editor?: HTMLElement) {
-  if (!editor || composerOpen.value) terminal.value?.composerKeyboard(editor, closeComposer)
 }
 function closeComposer(focusTerminal = false) {
   if (!composerOpen.value) return
@@ -439,57 +422,10 @@ function sendComposer(id: string, version: number, offset: number, files: string
 watch(canCompose, (value) => {
   if (!value) closeComposer()
 })
-// A loaded editor mounts within the opening tap, so the IME moves to it in the same gesture.
-watch(
-  mobileFocus,
-  (value) => {
-    if (value) void loadComposer()
-  },
-  { immediate: true },
-)
 function toggleKeyboard() {
   if (status.value.keyboardRequested) terminal.value?.blur()
   else if (composerOpen.value) composerPanel.value?.claimKeyboard()
   else terminal.value?.focus({ keyboard: true })
-}
-function switchKeyboard() {
-  terminal.value?.switchKeyboard()
-}
-function readText(signal: AbortSignal) {
-  return terminal.value?.readText(signal) ?? Promise.reject(new Error(t('terminal.unavailable')))
-}
-function paneContext(x: number, y: number, signal: AbortSignal) {
-  return terminal.value?.paneContext(x, y, signal) ?? Promise.resolve(null)
-}
-function paneAction(pane: PaneContext, command: PaneAction) {
-  return (
-    terminal.value?.paneAction(pane, command) ??
-    Promise.reject(new Error(t('terminal.unavailable')))
-  )
-}
-function allowsContextMenu() {
-  return terminal.value?.allowsContextMenu() ?? true
-}
-function copyText(text?: string) {
-  return terminal.value?.copySelection(text) ?? Promise.resolve(false)
-}
-function reading(active: boolean) {
-  selecting.value = active
-}
-function mobileKey(key: string, modifiers?: Partial<TerminalModifiers>) {
-  terminal.value?.sendKey(key, modifiers)
-}
-function mobileModifiers(value: TerminalModifiers) {
-  terminal.value?.setModifiers(value)
-}
-function mobileMode(mode: TerminalTouchMode) {
-  terminal.value?.setTouchMode(mode)
-}
-function mobilePointer(action: TouchpadControl) {
-  terminal.value?.touchpadControl(action)
-}
-function prepareFiles() {
-  return terminal.value?.prepareFiles()
 }
 // The window's own actions are the ones its row in Connections offers (useWindowActions); the card
 // adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
@@ -885,34 +821,32 @@ function keepKeyboard(event: PointerEvent) {
           ref="composerPanel"
           :keyboard-open="status.keyboardRequested"
           :target="composerTarget()"
+          :terminal="terminal"
           :can-send="canSendComposer"
           :mobile="data.mobile"
-          :hold-keyboard="data.mobile ? holdKeyboardForPicker : undefined"
-          :hold-input="holdInput"
           :error="composerError"
           :sending="composerSending"
           :read-only="takenOver"
           @close="closeComposer(true)"
           @send="sendComposer"
           @edited="composerError = ''"
-          @keyboard="composerKeyboard"
         />
       </Transition>
       <PaneContextMenu
-        :terminal-id="data.terminalId"
-        :host="host"
-        :enabled="
-          !appShowing &&
+        v-if="
+          terminal &&
+          host &&
+          connected &&
           kept &&
+          !appShowing &&
           !mobilePreview &&
           !closed &&
           !elsewhere &&
-          !status.transitioning &&
-          connected
+          !status.transitioning
         "
-        :allows-menu="allowsContextMenu"
-        :lookup="paneContext"
-        :action="paneAction"
+        :terminal-id="data.terminalId"
+        :host="host"
+        :terminal="terminal"
       />
       <TerminalSettingsDialog
         v-if="settingsOpen"
@@ -1031,24 +965,10 @@ function keepKeyboard(event: PointerEvent) {
     </div>
     <MobileKeyboard
       v-if="mobileFocus && !appShowing"
-      :session-key="data.terminalId"
+      :terminal="terminal"
+      :status="status"
       :disabled="!data.available || !connected || elsewhere || takenOver"
-      :modifiers="status.modifiers"
-      :touch-mode="status.touchMode"
-      :keyboard-mode="status.keyboardMode || 'system'"
-      :keyboard-open="status.keyboardRequested"
-      :composing="!!status.keyboardComposer"
-      :deck="!!status.keyboardDeck"
-      :read-text="readText"
-      :copy-text="copyText"
-      :prepare-files="prepareFiles"
-      @switch-keyboard="switchKeyboard"
-      @key="mobileKey"
-      @modifiers="mobileModifiers"
-      @mode="mobileMode"
-      @pointer="mobilePointer"
       @composer="openComposer"
-      @reading="reading"
     />
   </CanvasCard>
 </template>

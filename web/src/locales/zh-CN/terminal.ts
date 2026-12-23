@@ -103,7 +103,6 @@ export default {
     close: '关闭窗格',
     name: '窗格名称',
     closeConfirm: '关闭此窗格及其中运行的进程？',
-    failed: '窗格操作失败',
     unavailable: '窗格不可用',
   },
   status: {

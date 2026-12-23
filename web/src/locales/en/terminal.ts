@@ -103,7 +103,6 @@ export default {
     close: 'Close pane',
     name: 'Pane name',
     closeConfirm: 'Close this pane and its running process?',
-    failed: 'Pane action failed',
     unavailable: 'Pane unavailable',
   },
   status: {

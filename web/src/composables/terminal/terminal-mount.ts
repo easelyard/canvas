@@ -1,6 +1,7 @@
 import { log } from '../../utils/log.ts'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context.ts'
 import { api, apiContext, isCurrentApi } from '../../api/api.ts'
+import { transferError } from '../../api/transfer-error.ts'
 import { t } from '../../plugins/i18n.ts'
 import { encodeMouse } from '../../utils/terminal/terminal-encoder.ts'
 import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
@@ -10,6 +11,7 @@ import { readWindowText } from '../../utils/terminal/content-scan.ts'
 import { sameTerminalGrid, type TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import { bindFileInput } from '../../utils/terminal/uploads.ts'
 import type { TouchpadControl } from '../../utils/terminal/touchpad-gesture.ts'
+import { errorMessage } from '../notify.ts'
 import { createSession } from './terminal-create.ts'
 import { acceptsFile, receivePaste, windowPath } from './terminal-files.ts'
 import { bindKeyboard } from './terminal-keyboard.ts'
@@ -230,14 +232,19 @@ export function mountTerminal(
     },
     async paneAction(pane: PaneContext, command: PaneAction) {
       if (!usable()) throw new Error(t('terminal.unavailable'))
-      await api(
-        `${windowPath(target)}/pane-action`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ pane: { paneId: pane.paneId, bootId: pane.bootId }, command }),
-        },
-        context,
-      )
+      try {
+        await api(
+          `${windowPath(target)}/pane-action`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ pane: { paneId: pane.paneId, bootId: pane.bootId }, command }),
+          },
+          context,
+        )
+      } catch (reason) {
+        // A refusal the server names by its code is said in the reader's language.
+        throw new Error(transferError(errorMessage(reason)))
+      }
     },
     focus(options: { keyboard?: boolean } = {}) {
       if (mine()) focusTerminal(session, options.keyboard)
@@ -322,7 +329,7 @@ export function mountTerminal(
     readText(signal: AbortSignal) {
       return readWindowText(windowPath(target), () => shownScreen(target), context, signal)
     },
-    copySelection(text = session.selection.text) {
+    copyText(text: string) {
       return session.clipboard.copyText(text)
     },
     setTouchMode(mode: TerminalTouchMode) {

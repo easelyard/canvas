@@ -14,7 +14,7 @@ import { windowAutomation } from './window-automation.ts'
 import type { CellPainter } from './cell-painter.ts'
 import type { bindDesktopInput } from './desktop-input.ts'
 import type { bindMobileInput } from './mobile-input.ts'
-import type { bindMobileKeyboard } from './mobile-keyboard.ts'
+import type { bindMobileKeyboard, MobileKeyboardMode } from './mobile-keyboard.ts'
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import type { LogId } from '../../../../shared/log-line.ts'
 import { log, logging } from '../../utils/log.ts'
@@ -43,9 +43,11 @@ export type TerminalStatus = {
   modifiers: TerminalModifiers
   touchMode: TerminalTouchMode
   keyboardRequested: boolean
-  keyboardMode?: 'system' | 'builtin'
-  keyboardDeck?: boolean
-  keyboardComposer?: boolean
+  keyboardMode: MobileKeyboardMode
+  /** The built-in keys are on screen. */
+  keyboardDeck: boolean
+  /** The composer's editor has the keyboard. */
+  keyboardComposer: boolean
   retryAttempt?: number
   /** The link may be stuck: the card says so and takes no input until it is clear. */
   linkDoubt?: boolean
@@ -55,6 +57,9 @@ export const initialStatus = (): TerminalStatus => ({
   modifiers: emptyModifiers(),
   touchMode: 'scroll',
   keyboardRequested: false,
+  keyboardMode: 'system',
+  keyboardDeck: false,
+  keyboardComposer: false,
 })
 /** The layout and the focused pane's readable turn. */
 export interface CompletionFrame {
