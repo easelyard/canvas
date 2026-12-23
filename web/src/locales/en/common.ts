@@ -6,6 +6,7 @@ export default {
   zoomOut: 'Zoom out',
   resetZoom: 'Reset zoom',
   cancel: 'Cancel',
+  confirm: 'Confirm',
   close: 'Close',
   save: 'Save',
   create: 'Create',

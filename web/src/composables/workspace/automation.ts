@@ -106,7 +106,7 @@ function confirmUnsafe(submit: () => Promise<unknown>) {
   return confirmAction({
     title: t('automation.unsafe'),
     description: t('automation.risk'),
-    button: t('automation.preset.unsafe'),
+    button: t('common.confirm'),
     danger: true,
     remember: {
       label: t('automation.noWarning'),

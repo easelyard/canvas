@@ -6,6 +6,7 @@ export default {
   zoomOut: '缩小字号',
   resetZoom: '重置缩放',
   cancel: '取消',
+  confirm: '确认',
   close: '关闭',
   save: '保存',
   create: '创建',

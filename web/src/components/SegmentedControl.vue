@@ -6,6 +6,7 @@ import USelect from '@nuxt/ui/components/Select.vue'
 import { useSegmentedFit } from '../composables/settings/segmented-fit'
 
 // A choice among a few fixed options, all in view. A set that can grow is a USelect instead.
+// Focus alone chooses nothing: a dialog that asks about a choice gives focus back as it closes.
 // When its dialog is too narrow for every segmented row, it shows as a drop-down (segmented-fit).
 const props = defineProps<{
   items: { value: T; label: string; icon?: string; disabled?: boolean }[]
@@ -85,6 +86,7 @@ function choose(value: T) {
         :model-value="model"
         :items="tabs"
         :content="false"
+        activation-mode="manual"
         color="neutral"
         variant="pill"
         size="sm"
