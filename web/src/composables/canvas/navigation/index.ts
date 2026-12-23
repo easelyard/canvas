@@ -11,7 +11,6 @@ import { useWheelNavigation } from './wheel.ts'
 
 /** How a wheel, a mouse and fingers move the view. The camera decides where it may go. */
 export function useCanvasNavigation(scene: CanvasScene) {
-  const { shell } = scene
   const page = usePageGesture(scene)
   const pan = useModifierPan(scene)
   useEventListener(
@@ -33,7 +32,7 @@ export function useCanvasNavigation(scene: CanvasScene) {
       scene.route.canvasId,
       () => scene.paging.active.value,
       () => gesturesBlocked(scene),
-      () => shell.mobile,
+      () => scene.shell.mobile,
       () => scene.view.panModifier,
     ],
     () => {
@@ -44,12 +43,6 @@ export function useCanvasNavigation(scene: CanvasScene) {
       else page.end()
     },
     { flush: 'sync' },
-  )
-  watch(
-    () => shell.mobile,
-    () => {
-      if (!scene.layout.editing.value) touch.cancel()
-    },
   )
 
   function interacted() {
