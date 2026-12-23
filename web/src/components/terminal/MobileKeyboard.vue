@@ -1,27 +1,16 @@
 <script setup lang="ts">
-import { vCardControl } from '../../composables/canvas/card-control'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useEventListener, useRafFn } from '@vueuse/core'
-import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
-import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
+import { vCardControl } from '../../composables/canvas/card-control'
+import { useKeyPresses } from '../../composables/terminal/key-presses'
 import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
+import { helperKeys } from '../../utils/terminal/key-deck'
 import CanvasGlyph from '../CanvasGlyph.vue'
-import UModal from '../CanvasModal.vue'
-import ToolTransition from '../ToolTransition.vue'
-import UButton from '@nuxt/ui/components/Button.vue'
-import UIcon from '@nuxt/ui/components/Icon.vue'
+import MobileKeyActions from './MobileKeyActions.vue'
+import MobileKeyDeck from './MobileKeyDeck.vue'
+import TerminalTextSheet from './TerminalTextSheet.vue'
 
-const { t } = useI18n()
-
-type TouchMode = TerminalTouchMode
-interface Keycap {
-  key: string
-  label: string
-  symbol?: string
-  span?: number
-}
 const props = defineProps<{
   /** Absent while it starts: the keyboard is there before, so the terminal opens at its size. */
   terminal?: TerminalHandle
@@ -29,10 +18,20 @@ const props = defineProps<{
   disabled: boolean
 }>()
 const emit = defineEmits<{ composer: [] }>()
-/** The composer owns input: helper keys and the keyboard switch stay in place, disabled. */
-const composing = computed(() => props.status.keyboardComposer)
+const { t } = useI18n()
 // The composer's editor must mount within the tap that opens it, so the IME moves in that gesture.
 void import('./TerminalComposer.vue')
+
+/** The composer owns input: helper keys and the keyboard switch stay in place, disabled. */
+const composing = computed(() => props.status.keyboardComposer)
+const inactive = computed(() => props.disabled || composing.value)
+const keys = computed(helperKeys)
+const presses = useKeyPresses({
+  enabled: () => !inactive.value,
+  modifiers: () => props.status.modifiers,
+  setModifiers: (value) => props.terminal?.setModifiers(value),
+  send: (key, modifiers) => props.terminal?.sendKey(key, modifiers),
+})
 const switchLabel = computed(() =>
   t(
     props.status.keyboardMode === 'system'
@@ -40,500 +39,54 @@ const switchLabel = computed(() =>
       : 'terminal.keyboard.switchToSystem',
   ),
 )
-// Disabled buttons still receive pointer events; presses check this as well.
-const inactive = computed(() => props.disabled || composing.value)
-const caps = ref(false)
-const sheet = ref<'select'>()
-const snapshot = ref('')
-const loadingText = ref(false),
-  textFailed = ref(false)
-let textRequest: AbortController | undefined
-let pendingFiles: ReturnType<TerminalHandle['prepareFiles']>
-const selected = ref(false)
-const textArea = ref<HTMLTextAreaElement>()
-const fileInput = ref<HTMLInputElement>()
-let held:
-  | {
-      pointer: number
-      target: HTMLElement
-      key: string
-      modifiers: TerminalModifiers
-      x: number
-      y: number
-      deferred: boolean
-      sent: boolean
-    }
-  | undefined
-let repeatDelay: ReturnType<typeof setTimeout> | undefined
-let repeatTimer: ReturnType<typeof setInterval> | undefined
-let previousMode: TouchMode = 'scroll'
-const arrows = computed<Keycap[]>(() => [
-  { key: 'ArrowLeft', label: t('terminal.keyboard.arrowLeft'), symbol: '←' },
-  { key: 'ArrowDown', label: t('terminal.keyboard.arrowDown'), symbol: '↓' },
-  { key: 'ArrowUp', label: t('terminal.keyboard.arrowUp'), symbol: '↑' },
-  { key: 'ArrowRight', label: t('terminal.keyboard.arrowRight'), symbol: '→' },
-])
-const keys = computed<Keycap[]>(() => [
-  { key: 'Escape', label: 'Esc' },
-  { key: 'Tab', label: 'Tab' },
-  { key: 'Control', label: 'Ctrl' },
-  ...arrows.value,
-])
-const modifierKeys: Record<string, keyof TerminalModifiers> = {
-  Shift: 'shift',
-  ShiftRight: 'shift',
-  Control: 'ctrl',
-  ControlRight: 'ctrl',
-  Alt: 'alt',
-  AltRight: 'alt',
-  Meta: 'meta',
-}
-const shiftedSymbols: Record<string, string> = {
-  '`': '~',
-  '1': '!',
-  '2': '@',
-  '3': '#',
-  '4': '$',
-  '5': '%',
-  '6': '^',
-  '7': '&',
-  '8': '*',
-  '9': '(',
-  '0': ')',
-  '-': '_',
-  '=': '+',
-  '[': '{',
-  ']': '}',
-  '\\': '|',
-  ';': ':',
-  "'": '"',
-  ',': '<',
-  '.': '>',
-  '/': '?',
-}
-const characters = (text: string): Keycap[] =>
-  [...text].map((key) => ({ key, label: /[a-z]/.test(key) ? key.toUpperCase() : key }))
-const deckRows = computed(() => [
-  {
-    name: t('terminal.keyboard.functions'),
-    class: 'mobile-key-functions',
-    keys: Array.from({ length: 12 }, (_, index) => ({
-      key: `F${index + 1}`,
-      label: `F${index + 1}`,
-    })) as Keycap[],
-  },
-  {
-    name: t('terminal.keyboard.numbers'),
-    class: 'mobile-key-standard',
-    keys: [...characters('`1234567890-='), { key: 'Backspace', label: 'Backspace', symbol: '⌫' }],
-  },
-  {
-    name: 'QWERTY',
-    class: 'mobile-key-standard',
-    keys: [{ key: 'Tab', label: 'Tab', symbol: '⇥' }, ...characters('qwertyuiop[]\\')],
-  },
-  {
-    name: 'ASDF',
-    class: 'mobile-key-standard',
-    keys: [
-      { key: 'CapsLock', label: 'Caps Lock', symbol: 'Caps' },
-      ...characters("asdfghjkl;'"),
-      { key: 'Enter', label: 'Enter', symbol: '↵', span: 2 },
-    ],
-  },
-  {
-    name: 'ZXCV',
-    class: 'mobile-key-standard',
-    keys: [
-      { key: 'Shift', label: 'Shift', symbol: '⇧', span: 2 },
-      ...characters('zxcvbnm,./'),
-      { key: 'ShiftRight', label: t('terminal.keyboard.rightShift'), symbol: '⇧', span: 2 },
-    ],
-  },
-  {
-    name: t('terminal.keyboard.modifiers'),
-    class: 'mobile-key-standard mobile-key-bottom',
-    keys: [
-      { key: 'Control', label: 'Ctrl' },
-      { key: 'Meta', label: 'Meta', symbol: '⊞' },
-      { key: 'Alt', label: 'Alt' },
-      { key: ' ', label: 'Space', symbol: '', span: 3 },
-      { key: 'AltRight', label: t('terminal.keyboard.rightAlt'), symbol: 'Alt' },
-      { key: 'ControlRight', label: t('terminal.keyboard.rightCtrl'), symbol: 'Ctrl' },
-      { key: 'PageUp', label: 'Page Up', symbol: 'Pg↑' },
-      { key: 'PageDown', label: 'Page Down', symbol: 'Pg↓' },
-      { key: 'Home', label: 'Home', symbol: '↤' },
-      { key: 'End', label: 'End', symbol: '↦' },
-      { key: 'Insert', label: 'Insert', symbol: 'Ins' },
-      { key: 'Delete', label: 'Delete', symbol: 'Del' },
-    ],
-  },
-])
-const modifierPresses = ref(
-  new Map<
-    number,
-    {
-      key: keyof TerminalModifiers
-      previous: boolean
-      value: boolean
-      used: boolean
-      target: HTMLElement
-    }
-  >(),
-)
-const pointerPress = ref<{
-  id: number
-  target: HTMLElement
-  button: 'left' | 'middle'
-  x: number
-  y: number
-  startX: number
-  startY: number
-  moved: boolean
-}>()
-const pointerScroll = useRafFn(
-  ({ delta }) => {
-    const press = pointerPress.value
-    if (!press || press.button !== 'middle' || props.disabled) {
-      pointerScroll.pause()
-      return
-    }
-    const x = press.x - press.startX,
-      y = press.y - press.startY,
-      distance = Math.hypot(x, y)
-    if (distance <= 6) {
-      pointerScroll.pause()
-      return
-    }
-    // Deflection controls velocity, not distance travelled. Avoid catch-up after a stalled frame.
-    const scale = (((Math.min(distance - 6, 74) * 4) / distance) * Math.min(delta, 100)) / 1000
-    if (scale) props.terminal?.touchpadControl({ type: 'scroll', x: x * scale, y: y * scale })
-  },
-  { immediate: false },
-)
-function releasePointer(cancelled = false) {
-  pointerScroll.pause()
-  const press = pointerPress.value
-  if (!press) return
-  pointerPress.value = undefined
-  if (press.button === 'left')
-    props.terminal?.touchpadControl({ type: 'left', pressed: false, cancelled })
-  else if (!cancelled && !press.moved)
-    props.terminal?.touchpadControl({ type: 'click', button: 'middle' })
-  if (press.target.hasPointerCapture(press.id)) press.target.releasePointerCapture(press.id)
-}
-function pointerDown(event: PointerEvent, button: 'left' | 'middle') {
-  if (event.button !== 0) return
-  event.preventDefault()
-  if (props.disabled || pointerPress.value) return
-  const target = event.currentTarget as HTMLElement
-  pointerPress.value = {
-    id: event.pointerId,
-    target,
-    button,
-    x: event.clientX,
-    y: event.clientY,
-    startX: event.clientX,
-    startY: event.clientY,
-    moved: false,
-  }
-  target.setPointerCapture(event.pointerId)
-  if (button === 'left') props.terminal?.touchpadControl({ type: 'left', pressed: true })
-}
-function pointerMove(event: PointerEvent) {
-  const press = pointerPress.value
-  if (!press || press.id !== event.pointerId || press.button !== 'middle') return
-  press.x = event.clientX
-  press.y = event.clientY
-  if (Math.hypot(press.x - press.startX, press.y - press.startY) <= 6) {
-    pointerScroll.pause()
-    return
-  }
-  press.moved = true
-  pointerScroll.resume()
-}
-function pointerUp(event: PointerEvent, cancelled = false) {
-  if (pointerPress.value?.id === event.pointerId) releasePointer(cancelled)
-}
-const activeModifiers = computed(() => {
-  const value = { ...props.status.modifiers }
-  for (const press of modifierPresses.value.values()) value[press.key] = press.value
-  return value
-})
-function releaseModifier(id: number, cancelled = false) {
-  const press = modifierPresses.value.get(id)
-  if (!press) return false
-  modifierPresses.value.delete(id)
-  if (press.target.hasPointerCapture(id)) press.target.releasePointerCapture(id)
-  if (cancelled && !press.used)
-    props.terminal?.setModifiers({ ...props.status.modifiers, [press.key]: press.previous })
-  return true
-}
-function cancelPress(event?: Event) {
-  if (!(event instanceof PointerEvent) || event.pointerId === pointerPress.value?.id)
-    releasePointer(true)
-  if (event instanceof PointerEvent) {
-    releaseModifier(event.pointerId, true)
-    if (held?.pointer === event.pointerId) stopRepeat()
-  } else {
-    for (const id of [...modifierPresses.value.keys()]) releaseModifier(id, true)
-    stopRepeat()
-  }
-}
-
-function keyLabel(key: Keycap) {
-  if (key.symbol !== undefined) return key.symbol
-  if (/^[a-z]$/.test(key.key))
-    return caps.value !== !!activeModifiers.value.shift ? key.key.toUpperCase() : key.key
-  return activeModifiers.value.shift ? shiftedSymbols[key.key] || key.label : key.label
-}
-function keyPressed(key: string) {
-  if (key === 'CapsLock') return caps.value
-  const modifier = modifierKeys[key]
-  return modifier ? activeModifiers.value[modifier] : undefined
-}
-function stopRepeat() {
-  clearTimeout(repeatDelay)
-  clearInterval(repeatTimer)
-  const press = held
-  held = undefined
-  if (press?.target.hasPointerCapture(press.pointer))
-    press.target.releasePointerCapture(press.pointer)
-}
-function send(key: string, modifiers?: Partial<TerminalModifiers>) {
-  if (inactive.value) return
-  if (key === 'CapsLock') {
-    caps.value = !caps.value
-    return
-  }
-  const modifier = modifierKeys[key]
-  if (modifier) {
-    props.terminal?.setModifiers({
-      ...props.status.modifiers,
-      [modifier]: !props.status.modifiers[modifier],
-    })
-    return
-  }
-  for (const press of modifierPresses.value.values()) press.used = true
-  props.terminal?.sendKey(key, modifiers)
-}
-function press(event: PointerEvent, key: string) {
-  if (event.button !== 0 || inactive.value) return
-  event.preventDefault()
-  event.stopPropagation()
-  stopRepeat()
-  const target = event.currentTarget as HTMLElement
-  const modifier = modifierKeys[key]
-  if (modifier) {
-    const previous = activeModifiers.value[modifier]
-    modifierPresses.value.set(event.pointerId, {
-      key: modifier,
-      previous,
-      value: !previous,
-      used: false,
-      target,
-    })
-    target.setPointerCapture(event.pointerId)
-    props.terminal?.setModifiers({ ...props.status.modifiers, [modifier]: !previous })
-    return
-  }
-  if (!event.isPrimary && !modifierPresses.value.size) return
-  const chord = { ...activeModifiers.value }
-  // A touch may become a scroll. Commit only on release or a stationary hold.
-  const deferred = event.pointerType === 'touch'
-  const value = caps.value && /^[a-z]$/.test(key) ? key.toUpperCase() : key
-  held = {
-    pointer: event.pointerId,
-    target,
-    key: value,
-    modifiers: chord,
-    x: event.clientX,
-    y: event.clientY,
-    deferred,
-    sent: !deferred,
-  }
-  target.setPointerCapture(event.pointerId)
-  if (!deferred) send(value, chord)
-  if (!(
-    key.length === 1 ||
-    key.startsWith('Arrow') ||
-    ['Backspace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'].includes(key)
-  ))
-    return
-  repeatDelay = setTimeout(() => {
-    if (!held) return
-    if (!held.sent) {
-      held.sent = true
-      send(held.key, held.modifiers)
-    }
-    repeatTimer = setInterval(() => {
-      if (held) send(held.key, held.modifiers)
-    }, 80)
-  }, 400)
-}
-function movePress(event: PointerEvent) {
-  const modifier = modifierPresses.value.get(event.pointerId)
-  if (modifier) {
-    const box = modifier.target.getBoundingClientRect()
-    if (
-      event.clientX < box.left ||
-      event.clientX > box.right ||
-      event.clientY < box.top ||
-      event.clientY > box.bottom
-    )
-      releaseModifier(event.pointerId, true)
-    return
-  }
-  if (!held || event.pointerId !== held.pointer) return
-  const bounds = held.target.getBoundingClientRect()
-  if (
-    event.clientX < bounds.left ||
-    event.clientX > bounds.right ||
-    event.clientY < bounds.top ||
-    event.clientY > bounds.bottom ||
-    (held.deferred && Math.hypot(event.clientX - held.x, event.clientY - held.y) > 6)
-  )
-    stopRepeat()
-}
-function releasePress(event: PointerEvent) {
-  if (releaseModifier(event.pointerId)) return
-  const press = held
-  if (!press || press.pointer !== event.pointerId) return
-  if (
-    press.deferred &&
-    !press.sent &&
-    Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 6
-  )
-    send(press.key, press.modifiers)
-  stopRepeat()
-}
-function keyboardClick(event: MouseEvent, key: string) {
-  if (event.detail === 0)
-    send(caps.value && /^[a-z]$/.test(key) ? key.toUpperCase() : key, { ...activeModifiers.value })
-}
 function switchKeyboard() {
-  cancelPress()
+  presses.cancel()
   props.terminal?.switchKeyboard()
 }
-function chooseMode(mode: TouchMode) {
-  releasePointer(true)
-  props.terminal?.setTouchMode(mode)
+
+const selectingText = ref(false)
+function selectText() {
+  presses.cancel()
+  selectingText.value = true
 }
-function closeSheet() {
-  if (!sheet.value) return
-  textRequest?.abort()
-  textRequest = undefined
-  sheet.value = undefined
-  selected.value = false
-  props.terminal?.setTouchMode(previousMode === 'select' ? 'scroll' : previousMode)
-  props.terminal?.suspendKeyboard(false)
-}
-async function loadText() {
-  textRequest?.abort()
-  const request = (textRequest = new AbortController())
-  snapshot.value = ''
-  selected.value = false
-  loadingText.value = true
-  textFailed.value = false
-  try {
-    const text = (await props.terminal?.readText(request.signal)) ?? ''
-    if (request.signal.aborted) return
-    snapshot.value = text
-  } catch {
-    if (!request.signal.aborted) textFailed.value = true
-  } finally {
-    if (textRequest === request) {
-      loadingText.value = false
-      await nextTick()
-      if (!request.signal.aborted) textArea.value?.focus({ preventScroll: true })
-    }
-  }
-}
-function openSelection() {
-  stopRepeat()
-  previousMode = props.status.touchMode
-  props.terminal?.suspendKeyboard(true)
-  props.terminal?.setTouchMode('select')
-  textRequest?.abort()
-  textRequest = undefined
-  snapshot.value = ''
-  loadingText.value = false
-  textFailed.value = false
-  selected.value = false
-  sheet.value = 'select'
-  void loadText()
-}
-function updateSelection() {
-  const area = textArea.value
-  selected.value = !!area && area.selectionStart !== area.selectionEnd
-}
-async function copy(all: boolean) {
-  const area = textArea.value
-  const text = all
-    ? snapshot.value
-    : area?.value.slice(area.selectionStart, area.selectionEnd) || ''
-  if (!text) return
-  await props.terminal?.copyText(text)
-}
+
+// The picker outlives the keys: the keyboard may close while the system shows it.
+const fileInput = ref<HTMLInputElement>()
+let picked: ReturnType<TerminalHandle['prepareFiles']>
 function pickFiles() {
-  pendingFiles?.dispose()
-  pendingFiles = props.terminal?.prepareFiles()
-  if (!pendingFiles) return
-  fileInput.value?.click()
+  picked?.dispose()
+  picked = props.terminal?.prepareFiles()
+  if (picked) fileInput.value?.click()
 }
-function filesChanged(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = [...(input.files || [])]
+function filesPicked() {
+  const input = fileInput.value!
+  picked?.complete([...(input.files ?? [])])
+  picked = undefined
   input.value = ''
-  const accept = pendingFiles
-  pendingFiles = undefined
-  accept?.complete(files)
 }
-function filesCancelled() {
-  const accept = pendingFiles
-  pendingFiles = undefined
-  accept?.complete([])
-}
-function escape() {
-  if (sheet.value) closeSheet()
-  else send('Escape')
-  stopRepeat()
-}
-function reset() {
-  cancelPress()
-  caps.value = false
-  closeSheet()
-  props.terminal?.setModifiers({ shift: false, ctrl: false, alt: false, meta: false })
-}
-function visibilityChanged() {
-  if (document.hidden) cancelPress()
-}
+onBeforeUnmount(() => picked?.dispose())
+
 watch(
   () => props.disabled,
   (disabled) => {
-    if (disabled) reset()
+    if (!disabled) return
+    presses.reset()
+    selectingText.value = false
+    props.terminal?.setModifiers({})
   },
 )
-watch(
-  () => props.status.touchMode,
-  () => releasePointer(true),
-)
 watch([() => props.status.keyboardRequested, () => props.status.keyboardMode], () => {
-  cancelPress()
-  if (!props.status.keyboardRequested) closeSheet()
-})
-useEventListener(window, 'blur', cancelPress)
-useEventListener(document, 'visibilitychange', visibilityChanged)
-onBeforeUnmount(() => {
-  textRequest?.abort()
-  pendingFiles?.dispose()
-  pendingFiles = undefined
-  cancelPress()
+  presses.cancel()
+  if (!props.status.keyboardRequested) selectingText.value = false
 })
 </script>
 
 <template>
-  <section v-card-control class="mobile-keyboard" @keydown.esc.stop.prevent="escape">
+  <section
+    v-card-control
+    class="mobile-keyboard"
+    @keydown.esc.stop.prevent="presses.send('Escape')"
+  >
     <div
       class="mobile-key-row"
       role="toolbar"
@@ -548,16 +101,11 @@ onBeforeUnmount(() => {
         type="button"
         :disabled="inactive"
         :aria-label="key.label"
-        :aria-pressed="keyPressed(key.key)"
+        :aria-pressed="presses.pressed(key.key)"
         :class="{ 'arrow-key': key.symbol }"
-        @pointerdown="press($event, key.key)"
-        @pointermove="movePress"
-        @pointerup="releasePress"
-        @pointercancel="cancelPress"
-        @lostpointercapture="cancelPress"
-        @click="keyboardClick($event, key.key)"
+        v-on="presses.on(key.key)"
       >
-        {{ key.symbol || key.label }}
+        {{ presses.face(key) }}
       </button>
       <button
         type="button"
@@ -584,277 +132,31 @@ onBeforeUnmount(() => {
       role="region"
       :aria-label="t('terminal.keyboard.builtin')"
     >
-      <div
-        class="mobile-key-actions"
-        role="toolbar"
-        :aria-label="t('terminal.keyboard.actions')"
-        @contextmenu.prevent
-      >
-        <ToolTransition>
-          <button
-            key="file"
-            type="button"
-            :disabled="disabled"
-            :aria-label="t('terminal.upload.file')"
-            :title="t('terminal.upload.file')"
-            @pointerdown.prevent
-            @click="pickFiles"
-          >
-            <UIcon name="i-lucide-file" class="size-5" />
-          </button>
-          <button
-            key="composer"
-            type="button"
-            :disabled="disabled"
-            :aria-pressed="composing"
-            :aria-label="t('terminal.composer.title')"
-            :title="t('terminal.composer.title')"
-            @pointerdown.prevent
-            @click="emit('composer')"
-          >
-            <UIcon name="i-lucide-square-pen" class="size-5" />
-          </button>
-          <button
-            key="copy"
-            type="button"
-            :aria-label="t('terminal.keyboard.selectText')"
-            :title="t('terminal.keyboard.selectText')"
-            @pointerdown.prevent
-            @click="openSelection"
-          >
-            <UIcon name="i-lucide-copy" class="size-5" />
-          </button>
-          <button
-            v-if="status.touchMode === 'touchpad'"
-            key="left"
-            type="button"
-            class="mobile-mouse-button"
-            :disabled="disabled"
-            :aria-label="t('terminal.keyboard.mouseLeft')"
-            :title="t('terminal.keyboard.mouseLeft')"
-            :aria-pressed="pointerPress?.button === 'left'"
-            @pointerdown="pointerDown($event, 'left')"
-            @pointerup="pointerUp($event)"
-            @pointercancel="pointerUp($event, true)"
-            @lostpointercapture="pointerUp($event, true)"
-            @click="
-              (event) => {
-                if (event.detail === 0) terminal?.touchpadControl({ type: 'click', button: 'left' })
-              }
-            "
-          >
-            <UIcon name="i-lucide-mouse-left" class="size-5" />
-          </button>
-          <button
-            v-if="status.touchMode === 'touchpad'"
-            key="middle"
-            type="button"
-            class="mobile-mouse-button"
-            :disabled="disabled"
-            :aria-label="t('terminal.keyboard.mouseMiddle')"
-            :title="t('terminal.keyboard.mouseMiddle')"
-            :aria-pressed="pointerPress?.button === 'middle'"
-            @pointerdown="pointerDown($event, 'middle')"
-            @pointermove="pointerMove"
-            @pointerup="pointerUp($event)"
-            @pointercancel="pointerUp($event, true)"
-            @lostpointercapture="pointerUp($event, true)"
-            @click="
-              (event) => {
-                if (event.detail === 0)
-                  terminal?.touchpadControl({ type: 'click', button: 'middle' })
-              }
-            "
-          >
-            <CanvasGlyph name="mouse-middle" :size="18" />
-          </button>
-          <button
-            v-if="status.touchMode === 'touchpad'"
-            key="right"
-            type="button"
-            :disabled="disabled"
-            :aria-label="t('terminal.keyboard.mouseRight')"
-            :title="t('terminal.keyboard.mouseRight')"
-            @pointerdown.prevent
-            @click="terminal?.touchpadControl({ type: 'click', button: 'right' })"
-          >
-            <UIcon name="i-lucide-mouse-right" class="size-5" />
-          </button>
-          <button
-            key="scroll"
-            type="button"
-            :aria-pressed="status.touchMode === 'scroll'"
-            :aria-label="t('terminal.keyboard.touchScroll')"
-            :title="t('terminal.keyboard.touchScroll')"
-            @pointerdown.prevent
-            @click="chooseMode('scroll')"
-          >
-            <UIcon name="i-lucide-move-vertical" class="size-5" />
-          </button>
-          <button
-            key="mouse"
-            type="button"
-            :disabled="disabled"
-            :aria-pressed="status.touchMode === 'mouse'"
-            :aria-label="t('terminal.keyboard.touchMouse')"
-            :title="t('terminal.keyboard.touchMouse')"
-            @pointerdown.prevent
-            @click="chooseMode('mouse')"
-          >
-            <UIcon name="i-lucide-mouse-pointer-2" class="size-5" />
-          </button>
-          <button
-            key="touchpad"
-            type="button"
-            :disabled="disabled"
-            :aria-pressed="status.touchMode === 'touchpad'"
-            :aria-label="t('terminal.keyboard.touchpad')"
-            :title="t('terminal.keyboard.touchpad')"
-            @pointerdown.prevent
-            @click="chooseMode('touchpad')"
-          >
-            <UIcon name="i-lucide-touchpad" class="size-5" />
-          </button>
-        </ToolTransition>
-      </div>
-      <div
-        class="mobile-key-deck"
-        role="group"
-        :aria-label="t('terminal.keyboard.full')"
-        @scroll.capture="stopRepeat"
-        @contextmenu.prevent
-      >
-        <div
-          v-for="row in deckRows"
-          :key="row.keys[0]?.key"
-          class="mobile-key-deck-row"
-          :class="row.class"
-          role="group"
-          :aria-label="row.name"
-        >
-          <button
-            v-for="key in row.keys"
-            :key="key.key"
-            type="button"
-            :disabled="disabled"
-            :aria-label="key.label"
-            :title="key.label"
-            :aria-pressed="keyPressed(key.key)"
-            :style="key.span ? { gridColumn: `span ${key.span}` } : undefined"
-            :class="{
-              'letter-key': key.key.length === 1,
-              'shift-key': key.key.startsWith('Shift'),
-              'backspace-key': key.key === 'Backspace',
-              'space-key': key.key === ' ',
-              'enter-key': key.key === 'Enter',
-              'symbol-key': ['Meta', 'Home', 'End'].includes(key.key),
-            }"
-            @pointerdown="press($event, key.key)"
-            @pointermove="movePress"
-            @pointerup="releasePress"
-            @pointercancel="cancelPress"
-            @lostpointercapture="cancelPress"
-            @click="keyboardClick($event, key.key)"
-          >
-            {{ keyLabel(key) }}
-          </button>
-        </div>
-      </div>
+      <MobileKeyActions
+        :terminal="terminal"
+        :status="status"
+        :disabled="disabled"
+        @files="pickFiles"
+        @composer="emit('composer')"
+        @select-text="selectText"
+      />
+      <MobileKeyDeck :presses="presses" :disabled="disabled" />
     </div>
     <input
       ref="fileInput"
-      class="mobile-file-input"
+      class="hidden"
       type="file"
       multiple
       tabindex="-1"
       :aria-label="t('terminal.upload.file')"
-      @change="filesChanged"
-      @cancel="filesCancelled"
+      @change="filesPicked"
+      @cancel="filesPicked"
     />
-    <UModal
-      :open="!!sheet"
-      :transition="false"
-      :title="t('terminal.keyboard.selectText')"
-      :content="{ onCloseAutoFocus: (event) => event.preventDefault() }"
-      :ui="{
-        content:
-          'mobile-text-sheet h-[min(32.5rem,calc(var(--dialog-frame-height)-1.5rem))] [--dialog-width:37.5rem]',
-        header: 'shrink-0 px-4 py-3',
-        title: 'text-sm font-medium',
-        body: 'flex flex-1 min-h-0 p-0 sm:p-0',
-        footer: 'shrink-0 justify-end gap-2 p-2',
-        close: 'min-w-11 min-h-11',
-      }"
-      @update:open="
-        (value) => {
-          if (!value) closeSheet()
-        }
-      "
-    >
-      <template #body>
-        <div
-          v-if="loadingText || textFailed"
-          class="mobile-text-status"
-          :role="textFailed ? 'alert' : 'status'"
-        >
-          <template v-if="loadingText">
-            <UIcon
-              name="i-lucide-loader-circle"
-              class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-            />
-            {{ t('common.loading') }}
-          </template>
-          <template v-else>
-            <span>{{ t('panels.scan.incomplete') }}</span>
-            <UButton
-              type="button"
-              color="neutral"
-              variant="ghost"
-              class="min-h-11"
-              @click="loadText"
-            >
-              {{ t('common.retry') }}
-            </UButton>
-          </template>
-        </div>
-        <textarea
-          v-else
-          ref="textArea"
-          :value="snapshot"
-          readonly
-          inputmode="none"
-          :aria-label="t('terminal.keyboard.terminalText')"
-          spellcheck="false"
-          @select="updateSelection"
-          @pointerup="updateSelection"
-          @keyup="updateSelection"
-        />
-      </template>
-      <template #footer>
-        <UButton
-          type="button"
-          color="neutral"
-          variant="outline"
-          class="min-h-11"
-          :disabled="!selected"
-          @pointerdown.prevent
-          @click="copy(false)"
-        >
-          {{ t('terminal.keyboard.copySelection') }}
-        </UButton>
-        <UButton
-          type="button"
-          color="neutral"
-          variant="outline"
-          class="min-h-11"
-          :disabled="!snapshot"
-          @pointerdown.prevent
-          @click="copy(true)"
-        >
-          {{ t('terminal.keyboard.copyAll') }}
-        </UButton>
-      </template>
-    </UModal>
+    <TerminalTextSheet
+      v-if="selectingText && terminal"
+      :terminal="terminal"
+      @close="selectingText = false"
+    />
   </section>
 </template>
 
@@ -882,9 +184,16 @@ onBeforeUnmount(() => {
   z-index: 3;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 0.25rem;
+  gap: var(--key-gap);
 }
-.mobile-keyboard button {
+.mobile-key-dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--key-gap);
+  min-height: 0;
+}
+/* The look of every key. `:where` lets the rows and the deck size and shade their own. */
+.mobile-keyboard :deep(:where(button)) {
   min-height: 2.75rem;
   min-width: 2.75rem;
   padding: 0 0.5rem;
@@ -904,170 +213,40 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
 }
-.mobile-key-row > button {
-  min-width: 0;
-  min-height: 2.5rem;
-  padding: 0;
-  height: 2.75rem;
-}
-.mobile-keyboard button:active {
+.mobile-keyboard :deep(:where(button):active) {
   background: var(--ui-bg-accented);
   border-color: var(--ui-color-neutral-500);
   box-shadow: var(--key-pressed-shadow);
 }
-.mobile-keyboard button:is([aria-pressed='true'], .active) {
+.mobile-keyboard :deep(:where(button):is([aria-pressed='true'], .active)) {
   background: var(--key-on);
   border-color: var(--ui-primary);
   color: var(--key-on-fg);
   box-shadow: var(--key-shadow);
 }
-.mobile-keyboard button:focus-visible {
+.mobile-keyboard :deep(:where(button):focus-visible) {
   outline: 2px solid var(--key-on-fg);
   outline-offset: -0.25rem;
 }
-.mobile-keyboard button:disabled {
+.mobile-keyboard :deep(:where(button):disabled) {
   opacity: 0.4;
   cursor: default;
 }
-.mobile-keyboard .arrow-key {
-  font-size: var(--text-xl);
-  font-family: system-ui, sans-serif;
-}
-.mobile-key-dock {
-  display: flex;
-  flex-direction: column;
-  gap: var(--key-gap);
-  min-height: 0;
-}
-
-/* The deck has the height of its rows and scrolls where a short frame leaves it less. A row
-   grows with the deck width, as the key labels do, up to a full touch target. */
-.mobile-key-deck {
-  container-type: inline-size;
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  max-height: max(5.5rem, calc(var(--mobile-height, var(--ui-viewport-height)) - 18.75rem));
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
-  scrollbar-width: thin;
-  scrollbar-color: var(--control-edge) transparent;
-}
-.mobile-key-deck-row {
-  flex: none;
-  display: grid;
-  gap: 0.25rem;
-  min-width: 0;
-  height: clamp(2.25rem, 10.5cqw, 3rem);
-}
-.mobile-key-deck button {
-  min-width: 0;
-  min-height: 0;
-  height: auto;
-  padding: 0 0.125rem;
-  touch-action: pan-y;
-  font-size: clamp(0.625rem, 3cqw, 0.75rem);
-  border-radius: calc(var(--ui-radius) * 1.5);
-}
-.mobile-key-deck .letter-key {
-  font-size: clamp(0.875rem, 4.3cqw, 1.125rem);
-}
-.mobile-key-standard {
-  grid-template-columns: repeat(14, minmax(0, 1fr));
-}
-.mobile-key-functions {
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-}
-.mobile-key-bottom button {
-  padding: 0;
-  font-size: clamp(0.5rem, 2.4cqw, 0.75rem);
-  letter-spacing: -0.02em;
-}
-.mobile-key-bottom .symbol-key {
-  font-size: clamp(0.75rem, 3.6cqw, 1.125rem);
-  font-family: system-ui, sans-serif;
-  letter-spacing: 0;
-}
-.mobile-key-deck :is(.shift-key, .backspace-key, .enter-key) {
-  font-size: clamp(0.875rem, 4cqw, 1.25rem);
-}
-.mobile-key-deck :is(.shift-key, .backspace-key, .enter-key):not([aria-pressed='true']) {
-  background: var(--ui-bg-elevated);
-}
-.mobile-key-actions {
-  position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  gap: 0.25rem;
-}
-.mobile-key-actions button:not([aria-pressed='true']) {
-  background: var(--ui-bg-elevated);
-  border-color: var(--ui-border-accented);
-  color: var(--ui-text-toned);
-}
-.mobile-key-actions button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 2.75rem;
-  padding: 0;
-}
-.mobile-key-actions .mobile-mouse-button {
-  touch-action: none;
-}
-.mobile-key-actions button:active {
-  background: var(--ui-bg-accented);
-}
-.mobile-file-input {
-  display: none;
-}
 @media (hover: hover) {
-  .mobile-keyboard button:hover:not(:disabled):not([aria-pressed='true']):not(.active) {
+  .mobile-keyboard
+    :deep(:where(button):hover:not(:disabled):not([aria-pressed='true']):not(.active)) {
     background: var(--ui-bg-accented);
     border-color: var(--control-edge);
   }
 }
-</style>
-
-<style>
-.mobile-text-status {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  color: var(--ui-text-muted);
-  font-size: var(--text-base);
+.mobile-key-row > button {
+  min-width: 0;
+  min-height: 2.5rem;
+  height: 2.75rem;
+  padding: 0;
 }
-.mobile-text-sheet textarea {
-  display: block;
-  flex: 1;
-  min-height: 0;
-  resize: none;
-  width: 100%;
-  padding: 0.75rem;
-  margin: 0;
-  color: var(--ui-text);
-  border: 0;
-  border-radius: 0;
-  outline: none;
-  box-shadow: none;
-  background: var(--ui-bg-muted);
-  font-family: var(--content-font-family, monospace);
-  font-feature-settings: var(--content-font-features, normal);
-  font-size: var(--text-base);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow: auto;
-  user-select: text;
-  -webkit-user-select: text;
-  touch-action: pan-y;
-  -webkit-touch-callout: default;
+.mobile-key-row > .arrow-key {
+  font-size: var(--text-xl);
+  font-family: system-ui, sans-serif;
 }
 </style>

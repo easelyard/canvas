@@ -1,7 +1,7 @@
 import type { CellPoint } from './cell-selection.ts'
 import { encodeMouse } from './terminal-encoder.ts'
 
-export type TerminalTouchMode = 'scroll' | 'mouse' | 'select' | 'touchpad'
+export type TerminalTouchMode = 'scroll' | 'mouse' | 'touchpad'
 interface TouchOptions {
   active(): boolean
   mode(): TerminalTouchMode
@@ -34,7 +34,7 @@ export function bindTerminalTouch(surface: HTMLElement, options: TouchOptions) {
     gesture = undefined
   }
   const start = (event: TouchEvent) => {
-    if (!options.active() || options.mode() === 'select' || options.mode() === 'touchpad') return
+    if (!options.active() || options.mode() === 'touchpad') return
     if (event.touches.length !== 1) {
       finish()
       event.preventDefault()

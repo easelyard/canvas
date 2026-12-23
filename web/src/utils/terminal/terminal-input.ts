@@ -117,7 +117,7 @@ const shiftedSymbols: Record<string, string> = {
   '/': '?',
 }
 /** The character Shift makes of a key on a US layout; Shift swaps a letter Caps Lock raised. */
-function shifted(text: string) {
+export function shifted(text: string) {
   if (/^[a-z]$/.test(text)) return text.toUpperCase()
   if (/^[A-Z]$/.test(text)) return text.toLowerCase()
   return shiftedSymbols[text] ?? text
