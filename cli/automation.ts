@@ -14,6 +14,7 @@ import {
   send,
   settingRefusal,
   type Runtime,
+  type TerminalIdentity,
 } from './terminal.ts'
 import { commandConnection } from './connect.ts'
 import type { Edit, Operation, Rule } from '../shared/operations.ts'
@@ -75,12 +76,6 @@ const releases: Record<string, string> = {
   lost: 'Canvas lost its connection to this terminal',
   rights: 'its rights to type here changed in Canvas',
 }
-/** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
-const escape = (c: string) =>
-  c
-    .split('')
-    .map((unit) => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'))
-    .join('')
 /** Why a session ended, as Canvas records it. */
 const endings: Record<string, string> = {
   end: 'it was ended',
@@ -94,6 +89,12 @@ const endings: Record<string, string> = {
   idle: 'it was idle too long',
   lost: 'Canvas lost its connection to the terminals',
 }
+/** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
+const escape = (c: string) =>
+  c
+    .split('')
+    .map((unit) => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'))
+    .join('')
 /** A word from a program or a runtime, with every control or format character escaped. */
 const word = (value: unknown) => String(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, escape)
 /** JSON whose strings carry no C1 control or format character a terminal could act on. */
@@ -163,6 +164,80 @@ export function envFileValue(file: string, key: string): string | undefined {
   return found || undefined
 }
 
+/** What a refused workspace command says where terminals have other words for the same reason. */
+function workspaceRefusal(
+  reply: Record<string, unknown>,
+  operation: Operation | undefined,
+): string | undefined {
+  const group = operation?.split('.')[0]
+  switch (reply.reason) {
+    case 'automation-conflict':
+      if (typeof reply.detail === 'string' && Object.hasOwn(conflicts, reply.detail))
+        return conflicts[reply.detail]
+      if (group === 'recording' || group === 'dashcam' || group === 'live')
+        return 'stream or recording conflict. Check canvas automation recording status ID'
+      return
+    case 'automation-target-not-found':
+      return 'workspace object not found; check its ID and scope'
+    case 'automation-taken':
+      return 'another automation session is editing this object'
+    case 'automation-not-taken':
+      if (operation === 'notes.create' || group === 'canvases')
+        return 'take control first with canvas automation canvases take ID'
+      if (group === 'notes') return 'take control first with canvas automation notes take ID'
+      return
+    case 'automation-unavailable':
+      if (operation === 'live.start')
+        return 'live destination unavailable or unauthorized. Check canvas automation live servers'
+      return
+    case 'automation-invalid':
+      return `invalid parameters for ${operation?.replace('.', ' ')}`
+  }
+}
+
+/** Why Canvas refused, in this CLI's own words. */
+function refusalText(reply: Record<string, unknown>): string {
+  const because = typeof reply.because === 'string' ? reply.because : ''
+  switch (reply.reason) {
+    case 'automation-session-ended':
+      return `this automation session has ended${endings[because] ? `: ${endings[because]}` : ''}`
+    case 'automation-taken':
+      return typeof reply.by === 'string'
+        ? `taken over by ${quoted(reply.by)}`
+        : 'another automation session has taken this terminal over'
+    case 'automation-released':
+      return releases[because] || 'this session no longer holds this terminal'
+    default:
+      return (
+        (typeof reply.reason === 'string' && reasons[reply.reason]) ||
+        'Canvas rejected this request'
+      )
+  }
+}
+
+function rejection(
+  identity: TerminalIdentity | undefined,
+  reply: Record<string, unknown>,
+  request: AutomationRequest,
+): CanvasError {
+  const refused = settingRefusal(reply)
+  if (refused) return refused
+  if (reply.reason === 'pane-unavailable')
+    return routingError(identity, 'originating terminal is unavailable')
+  if (reply.reason === 'automation-limit') return new CanvasError(limitMessage(reply))
+  if (request.action === 'workspace') {
+    const text = workspaceRefusal(reply, request.operation)
+    if (text) return new CanvasError(text)
+  }
+  const text = refusalText(reply)
+  // Input the runtime was given may have been typed before it stopped: say so, so that a retry
+  // knows; input stopped before it went says nothing was typed.
+  if (reply.sent === true) return new CanvasError(`sent, then interrupted: ${text}`)
+  return new CanvasError(
+    reply.reason === 'automation-released' ? `${text}; nothing was typed` : text,
+  )
+}
+
 /** Sends one request and returns its answer; a person may be asked first, and that is waited for. */
 export async function automationRequest(
   request: AutomationRequest,
@@ -190,66 +265,7 @@ export async function automationRequest(
         continue
       }
       if (reply.ok === true) return reply
-      const refused = settingRefusal(reply)
-      if (refused) throw refused
-      if (reply.reason === 'pane-unavailable')
-        throw routingError(identity, 'originating terminal is unavailable')
-      if (reply.reason === 'automation-limit') throw new CanvasError(limitMessage(reply))
-      if (request.action === 'workspace') {
-        const group = request.operation?.split('.')[0]
-        if (
-          reply.reason === 'automation-conflict' &&
-          typeof reply.detail === 'string' &&
-          Object.hasOwn(conflicts, reply.detail)
-        )
-          throw new CanvasError(conflicts[reply.detail]!)
-        if (reply.reason === 'automation-target-not-found')
-          throw new CanvasError('workspace object not found; check its ID and scope')
-        if (reply.reason === 'automation-taken')
-          throw new CanvasError('another automation session is editing this object')
-        if (
-          reply.reason === 'automation-not-taken' &&
-          (group === 'canvases' || group === 'notes')
-        ) {
-          const kind = request.operation === 'notes.create' ? 'canvases' : group
-          throw new CanvasError('take control first with canvas automation ' + kind + ' take ID')
-        }
-        if (
-          reply.reason === 'automation-conflict' &&
-          (group === 'recording' || group === 'dashcam' || group === 'live')
-        )
-          throw new CanvasError(
-            'stream or recording conflict. Check canvas automation recording status ID',
-          )
-        if (reply.reason === 'automation-unavailable' && request.operation === 'live.start')
-          throw new CanvasError(
-            'live destination unavailable or unauthorized. Check canvas automation live servers',
-          )
-        if (reply.reason === 'automation-invalid')
-          throw new CanvasError('invalid parameters for ' + request.operation?.replace('.', ' '))
-      }
-      const said =
-        reply.reason === 'automation-session-ended'
-          ? `this automation session has ended${
-              typeof reply.because === 'string' && endings[reply.because]
-                ? `: ${endings[reply.because]}`
-                : ''
-            }`
-          : reply.reason === 'automation-taken'
-            ? typeof reply.by === 'string'
-              ? `taken over by ${quoted(reply.by)}`
-              : 'another automation session has taken this terminal over'
-            : reply.reason === 'automation-released'
-              ? (typeof reply.because === 'string' && releases[reply.because]) ||
-                'this session no longer holds this terminal'
-              : (typeof reply.reason === 'string' && reasons[reply.reason]) ||
-                'Canvas rejected this request'
-      // Input the runtime was given may have been typed before it stopped: say so, so that a
-      // retry knows; input stopped before it went says nothing was typed.
-      if (reply.sent === true) throw new CanvasError(`sent, then interrupted: ${said}`)
-      throw new CanvasError(
-        reply.reason === 'automation-released' ? `${said}; nothing was typed` : said,
-      )
+      throw rejection(identity, reply, request)
     }
   } finally {
     socket.destroy()
