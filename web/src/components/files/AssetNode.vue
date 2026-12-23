@@ -297,7 +297,7 @@ const summary = computed(() =>
       :path="url"
       :filename="filename"
       :size="version.size"
-      :frame-key="`${data.instanceKey}:${version.hash}`"
+      :frame-key="`${data.instanceKey}:${id}:${version.hash}`"
       :read-only="mobilePreview"
       :mobile="data.mobile"
       :zoom="data.focus ? zoom : 100"
