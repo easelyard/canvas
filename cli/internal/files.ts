@@ -3,17 +3,17 @@ import { constants } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
-import { Refusal } from './refusal.ts'
+import { CanvasError } from '../errors.ts'
 
 const expandHome = (path: string) => (path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
 
 /** Writes one header line, then exactly the file's bytes; a file that shrinks fails the copy. */
 export async function readFileTo(argument: string | undefined, output: NodeJS.WritableStream) {
   const path = expandHome(argument || '')
-  if (!isAbsolute(path)) throw new Refusal('An absolute file path is required')
+  if (!isAbsolute(path)) throw new CanvasError('An absolute file path is required')
   await using file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch((error) => {
     const code = (error as NodeJS.ErrnoException).code
-    throw new Refusal(
+    throw new CanvasError(
       code === 'ENOENT'
         ? 'File not found'
         : code === 'EACCES' || code === 'EPERM'
@@ -22,7 +22,7 @@ export async function readFileTo(argument: string | undefined, output: NodeJS.Wr
     )
   })
   const info = await file.stat()
-  if (!info.isFile()) throw new Refusal('Choose a regular file')
+  if (!info.isFile()) throw new CanvasError('Choose a regular file')
   const write = (bytes: Uint8Array | string) =>
     new Promise<void>((resolve, reject) =>
       output.write(bytes, (error) => (error ? reject(error) : resolve())),
@@ -32,7 +32,7 @@ export async function readFileTo(argument: string | undefined, output: NodeJS.Wr
     // A fresh buffer per chunk: a buffering consumer may hold the chunk after `write` returns.
     const buffer = Buffer.allocUnsafe(Math.min(65536, remaining))
     const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
-    if (!bytesRead) throw new Refusal('The file changed while reading')
+    if (!bytesRead) throw new CanvasError('The file changed while reading')
     await write(buffer.subarray(0, bytesRead))
     remaining -= bytesRead
     position += bytesRead
@@ -50,7 +50,7 @@ export async function regularFiles(candidates: unknown): Promise<Array<[number, 
       (choices) => Array.isArray(choices) && choices.every((c) => typeof c === 'string'),
     )
   )
-    throw new Refusal('Invalid file candidates')
+    throw new CanvasError('Invalid file candidates')
   const valid: Array<[number, number]> = []
   for (const [index, choices] of (candidates as string[][]).entries()) {
     for (const [choice, path] of choices.entries()) {

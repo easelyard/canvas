@@ -1,13 +1,9 @@
-// What every CLI command shares: its errors and the terminal it runs in.
+// What every CLI command shares: the terminal it runs in, and its lines to and from Canvas.
 import { readlink, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { herdrEndpoint, isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
-
-/** A failure the CLI reports as `canvas: <message>`; never server text or socket details. */
-export class CanvasError extends Error {}
-/** A wrong invocation, reported with exit status 2. */
-export class UsageError extends Error {}
+import { CanvasError } from './errors.ts'
 
 /** Where in Canvas a person changes what a connection's CLI may do. */
 const SETTINGS = 'Canvas: Edit connection › CLI'

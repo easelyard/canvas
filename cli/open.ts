@@ -4,8 +4,8 @@ import { open as openFile, realpath, type FileHandle } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { commandConnection } from './connect.ts'
+import { CanvasError } from './errors.ts'
 import {
-  CanvasError,
   commandHeader,
   Lines,
   routingError,

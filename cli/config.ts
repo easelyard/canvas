@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { homedir, platform } from 'node:os'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { CanvasError } from './terminal.ts'
+import { CanvasError } from './errors.ts'
 
 export type ConnectEndpoint = { url: string } | { unix: string }
 

@@ -14,10 +14,9 @@ import { localCoreSocket } from '../../server/core/endpoint.ts'
 import { localHerdrSockets } from '../../server/herdr/api.ts'
 import type { ConnectConfig } from '../config.ts'
 import { quoteSegment, serveStatic } from '../static-server.ts'
-import { CanvasError } from '../terminal.ts'
+import { CanvasError } from '../errors.ts'
 import { readFileTo, regularFiles } from './files.ts'
 import { removeInboxFiles, writeInboxFile } from './inbox.ts'
-import { Refusal } from './refusal.ts'
 import { dialStream, send } from './socket.ts'
 
 /** Answers one operation the server asked for. */
@@ -104,7 +103,7 @@ export async function openStream(frame: OpenFrame, config: ConnectConfig) {
 async function* exactBytes(stream: Duplex, size: number): AsyncGenerator<Buffer> {
   if (size === 0) return
   for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
-    if (chunk.length > size) throw new Refusal('Excess upload bytes')
+    if (chunk.length > size) throw new CanvasError('Excess upload bytes')
     yield chunk
     size -= chunk.length
     if (size === 0) return

@@ -8,15 +8,14 @@ import type { Duplex } from 'node:stream'
 import { MAX_ASSET_DESCRIPTION, MAX_ASSET_FILES } from '../shared/assets.ts'
 import { formatBytes } from './open.ts'
 import { commandConnection } from './connect.ts'
+import { CanvasError, UsageError } from './errors.ts'
 import {
-  CanvasError,
   commandHeader,
   Lines,
   routingError,
   send,
   machineIdentity,
   settingRefusal,
-  UsageError,
   writable,
   type Runtime,
   type TerminalIdentity,

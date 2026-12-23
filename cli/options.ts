@@ -1,7 +1,7 @@
 import { InvalidArgumentError, Option, type Command } from '@commander-js/extra-typings'
 import { parseId } from '../shared/ids.ts'
 import { automationSession, sessionVariable } from './automation.ts'
-import { UsageError } from './terminal.ts'
+import { UsageError } from './errors.ts'
 
 export const runtimeOption = () =>
   new Option('--origin-runtime <kind>', 'originating runtime in nested terminals').choices([

@@ -14,7 +14,7 @@ import {
 } from '../../shared/connect.ts'
 import { buildInfo } from '../../server/build-info.ts'
 import type { ConnectConfig, ConnectEndpoint } from '../config.ts'
-import { CanvasError } from '../terminal.ts'
+import { CanvasError } from '../errors.ts'
 
 /** The build this process runs, as the server compares it: a source checkout has none. */
 export async function ownBuild(): Promise<Build> {

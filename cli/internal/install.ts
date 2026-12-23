@@ -4,7 +4,7 @@ import { constants, type Stats } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
-import { Refusal } from './refusal.ts'
+import { CanvasError } from '../errors.ts'
 
 const windows = process.platform === 'win32'
 /** The first lines of a launcher Canvas wrote; any other `canvas` is left alone. */
@@ -27,13 +27,14 @@ async function safeDirectory(path: string, mode = 0o700) {
   await mkdir(path, { recursive: true, mode })
   const info = await lstat(path)
   if (!info.isDirectory() || !safe(info))
-    throw new Refusal('Canvas CLI path is unsafe; leaving it untouched')
+    throw new CanvasError('Canvas CLI path is unsafe; leaving it untouched')
 }
 
 /** Points `~/.local/bin/canvas` at this payload, unless that name belongs to something else. */
 async function writeLauncher(node: string, payload: string) {
   const home = homedir()
-  if (!safe(await lstat(home))) throw new Refusal('Canvas CLI path is unsafe; leaving it untouched')
+  if (!safe(await lstat(home)))
+    throw new CanvasError('Canvas CLI path is unsafe; leaving it untouched')
   const target = launcherPath()
   const bin = dirname(target)
   await safeDirectory(join(home, '.local'), 0o755)
@@ -99,7 +100,7 @@ async function pruneStale(keep: string) {
  * Node.js and payload paths the server records in its bridges.
  */
 export async function ready(node: string | undefined, payload: string) {
-  if (!node || !isAbsolute(node)) throw new Refusal('Invalid Node.js path')
+  if (!node || !isAbsolute(node)) throw new CanvasError('Invalid Node.js path')
   const directory = dirname(payload)
   const now = new Date()
   await utimes(directory, now, now).catch(() => {})
@@ -128,11 +129,11 @@ export async function storePayload(hash: string | undefined, incoming: string) {
     from = dirname(incoming)
   // Only an upload the bootstrap made is this step's to move or remove.
   if (dirname(from) !== root || !basename(from).startsWith('.incoming.'))
-    throw new Refusal('Canvas CLI path is unsafe; leaving it untouched')
+    throw new CanvasError('Canvas CLI path is unsafe; leaving it untouched')
   try {
-    if (!hash || !/^[a-f0-9]{64}$/u.test(hash)) throw new Refusal('Invalid Canvas CLI hash')
+    if (!hash || !/^[a-f0-9]{64}$/u.test(hash)) throw new CanvasError('Invalid Canvas CLI hash')
     const bytes = await readFile(incoming)
-    if (digest('sha256', bytes) !== hash) throw new Refusal('Canvas CLI checksum mismatch')
+    if (digest('sha256', bytes) !== hash) throw new CanvasError('Canvas CLI checksum mismatch')
     await safeDirectory(root)
     const to = join(root, hash),
       payload = join(to, 'canvas.mjs')

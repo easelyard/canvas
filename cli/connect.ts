@@ -13,7 +13,7 @@ import {
 import { openStream, runOperation } from './internal/machine.ts'
 import { build, dial, handshake, Refused, type Frames } from './internal/socket.ts'
 import { replaceSelf } from './internal/update.ts'
-import { CanvasError, UsageError } from './terminal.ts'
+import { CanvasError, UsageError } from './errors.ts'
 
 /** Keep the code in the fragment so opening the URL never sends it to a web server. */
 function parsePairUrl(value: string) {

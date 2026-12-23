@@ -9,14 +9,13 @@ import { createConnection, createServer } from 'node:net'
 import { constants as os } from 'node:os'
 import { basename, dirname, relative, sep } from 'node:path'
 import { commandConnection } from './connect.ts'
+import { CanvasError, UsageError } from './errors.ts'
 import {
-  CanvasError,
   commandHeader,
   Lines,
   send,
   settingRefusal,
   terminalIdentity,
-  UsageError,
   type Runtime,
   type TerminalIdentity,
 } from './terminal.ts'

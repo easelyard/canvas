@@ -10,7 +10,8 @@ import { internal } from './internal.ts'
 import { openPath, openUrl } from './open.ts'
 import { index, number, requiredSession, routed, runtimeOption } from './options.ts'
 import { registerSkills } from './skills.ts'
-import { CanvasError, UsageError, type Runtime } from './terminal.ts'
+import { CanvasError, UsageError } from './errors.ts'
+import type { Runtime } from './terminal.ts'
 import { registerAutomation } from './workspace.ts'
 
 const routing = `

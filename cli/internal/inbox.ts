@@ -4,7 +4,7 @@ import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { Refusal } from './refusal.ts'
+import { CanvasError } from '../errors.ts'
 
 export const inboxDirectory = () => join(homedir(), '.local/share/canvas/inbox')
 
@@ -13,7 +13,7 @@ export async function privateDirectory(path: string, refusal: string) {
   await mkdir(path, { recursive: true, mode: 0o700 })
   const info = await lstat(path)
   if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077)
-    throw new Refusal(refusal)
+    throw new CanvasError(refusal)
 }
 
 async function syncDirectory(path: string) {
@@ -27,10 +27,11 @@ export async function removeInboxFiles(paths: string[]) {
   await privateDirectory(base, 'Unsafe inbox')
   for (const path of paths) {
     if (dirname(path) !== base || !/^[a-f0-9]{8}_[^/]+$/u.test(basename(path)))
-      throw new Refusal('Invalid inbox path')
+      throw new CanvasError('Invalid inbox path')
     try {
       const info = await lstat(path)
-      if (!info.isFile() || info.uid !== process.getuid?.()) throw new Refusal('Unsafe inbox file')
+      if (!info.isFile() || info.uid !== process.getuid?.())
+        throw new CanvasError('Unsafe inbox file')
       await unlink(path)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -56,7 +57,7 @@ export async function writeInboxFile(
     !Number.isSafeInteger(size) ||
     size < 0
   )
-    throw new Refusal('Invalid file')
+    throw new CanvasError('Invalid file')
   const base = inboxDirectory()
   await privateDirectory(base, 'Unsafe inbox')
   const partial = join(base, '.' + randomBytes(16).toString('hex') + '.part')
@@ -69,11 +70,11 @@ export async function writeInboxFile(
   try {
     let written = 0
     for await (const chunk of input) {
-      if (written + chunk.length > size) throw new Refusal('Excess upload bytes')
+      if (written + chunk.length > size) throw new CanvasError('Excess upload bytes')
       await file.write(chunk)
       written += chunk.length
     }
-    if (written !== size) throw new Refusal('Incomplete upload')
+    if (written !== size) throw new CanvasError('Incomplete upload')
     await file.sync()
     for (let attempt = 0; attempt < 32 && !finished; attempt++) {
       const candidate = join(base, randomBytes(4).toString('hex') + '_' + name)
@@ -84,7 +85,7 @@ export async function writeInboxFile(
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       }
     }
-    if (!finished) throw new Refusal('Could not reserve filename')
+    if (!finished) throw new CanvasError('Could not reserve filename')
     await syncDirectory(base)
     return finished
   } catch (error) {

@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createServer as createHttpServer } from 'node:http'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { json } from 'node:stream/consumers'
@@ -322,6 +322,23 @@ test('a damaged build is refused before anything runs', async (t) => {
   assert.equal(result.code, 1)
   assert.equal(result.stdout, '')
   assert.match(result.stderr, /damaged CLI/u)
+})
+
+test('a build this machine cannot install safely is refused by name', async (t) => {
+  const bytes = Buffer.from('console.log("must never run")\n')
+  const server = await machineServer(t, { mode: 'upgrade', bytes, hash: hash('sha256', bytes) })
+  const machine = await pairMachine(t, server.url)
+  const payloads = join(machine.home, '.local/share/canvas/cli')
+  await mkdir(payloads, { recursive: true })
+  await chmod(payloads, 0o777)
+  const result = await runCli(machine.home, machine.configDirectory, [
+    'open',
+    'https://example.test/page',
+  ])
+  assert.deepEqual(
+    [result.code, result.stdout, result.stderr],
+    [1, '', 'canvas: Canvas CLI path is unsafe; leaving it untouched\n'],
+  )
 })
 
 async function startForeground(t: TestContext, machine: Awaited<ReturnType<typeof pairMachine>>) {

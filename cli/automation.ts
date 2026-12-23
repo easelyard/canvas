@@ -2,8 +2,8 @@
 // the names Core gives the same operations. Canvas decides every request: a person may be asked.
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { CanvasError } from './errors.ts'
 import {
-  CanvasError,
   commandHeader,
   Lines,
   machineIdentity,

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type WebSocket from 'ws'
 import type { Build, OpenFrame } from '../../shared/connect.ts'
 import type { ConnectConfig } from '../config.ts'
-import { CanvasError } from '../terminal.ts'
+import { CanvasError } from '../errors.ts'
 import { install, payloadRoot } from './install.ts'
 import { dialStream, type Frames } from './socket.ts'
 

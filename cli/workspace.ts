@@ -16,7 +16,8 @@ import {
   routed,
   runtimeOption,
 } from './options.ts'
-import { UsageError, type Runtime } from './terminal.ts'
+import { UsageError } from './errors.ts'
+import type { Runtime } from './terminal.ts'
 
 interface Route {
   session?: string

@@ -3,14 +3,14 @@ import { once } from 'node:events'
 import { configSchema, saveConfig } from './config.ts'
 import { pairCanvas, runForeground } from './connect.ts'
 import { launcherPath, ready, storePayload } from './internal/install.ts'
-import { Refusal } from './internal/refusal.ts'
+import { CanvasError } from './errors.ts'
 import { serveStatic } from './static-server.ts'
 
 async function stdinText(limit = 1024 * 1024) {
   let text = ''
   for await (const chunk of process.stdin as AsyncIterable<Buffer>) {
     text += chunk.toString('utf8')
-    if (text.length > limit) throw new Refusal('Request is too large')
+    if (text.length > limit) throw new CanvasError('Request is too large')
   }
   return text
 }
@@ -19,7 +19,7 @@ const print = (value: unknown) => void process.stdout.write(JSON.stringify(value
 
 /** Serves a preview root on $PORT for `canvas capture` and `canvas preview`. */
 async function servePreview(root: string | undefined) {
-  if (!root) throw new Refusal('A preview root is required')
+  if (!root) throw new CanvasError('A preview root is required')
   const server = await serveStatic(root, Number(process.env.PORT))
   await once(server, 'close')
 }
@@ -45,7 +45,7 @@ const operations: Record<string, (args: string[]) => Promise<void>> = {
   /** The SSH bootstrap claims this machine before changing its launcher or forward. */
   configure: async ([unix, hash]) => {
     const config = configSchema.safeParse({ ...JSON.parse(await stdinText()), endpoint: { unix } })
-    if (!config.success) throw new Refusal('Invalid Canvas connection configuration')
+    if (!config.success) throw new CanvasError('Invalid Canvas connection configuration')
     const payload = hash ? await storePayload(hash, process.argv[1]!) : process.argv[1]!
     await saveConfig(config.data)
     await ready(process.execPath, payload)
@@ -62,7 +62,7 @@ export async function internal([name, ...args]: string[]): Promise<number> {
     await operation(args)
     return 0
   } catch (error) {
-    // The server shows this line; a refusal names its reason, anything else stays generic.
+    // The server shows the first line of whatever went wrong here.
     process.stderr.write(
       (error instanceof Error ? error.message.split('\n')[0] : 'Canvas operation failed') + '\n',
     )
