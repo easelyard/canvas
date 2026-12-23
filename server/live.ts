@@ -37,14 +37,12 @@ import {
   liveStreams,
   liveUpdateStream,
 } from './live-api.ts'
-import { CastClock, castHeader, castLine, frameOutput, type CastCode } from './recording-cast.ts'
+import { CastClock, CastFrames, castHeader, castLine } from './recording-cast.ts'
 
 /** How long a socket may take to open before its first connection counts as refused. */
 const OPEN_MS = 15_000
 /** How long a dropped stream waits to attach again, doubling up to the last. */
 const REOPEN_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
-/** The most frames a second a stream sends, as a recording keeps: smooth, not a frame per redraw. */
-const FRAME_MS = 1000 / 30
 /** How often a running stream tells every browser how long it has run, as a recording does. */
 const PULSE_MS = 1000
 /** A socket this far behind the screen loses frames rather than memory. */
@@ -103,12 +101,8 @@ function streamSocket(value: string | undefined): string | undefined {
 class Connection {
   private readonly opening = Promise.withResolvers<void>()
   private connected = false
-  private shut = false
-  private scene?: FrameData
-  private latest?: FrameData
-  private frameTimer?: ReturnType<typeof setTimeout>
-  private lastFrame = -Infinity
-  private size: { cols: number; rows: number }
+  /** Takes each grid the window shows; one the socket cannot take now is dropped. */
+  readonly frames: CastFrames
   /** Event times count from this connection's first event. */
   private readonly clock = new CastClock(performance.now())
 
@@ -121,21 +115,22 @@ class Connection {
     onLost: () => void,
   ) {
     this.socket = socket
-    this.size = size
+    this.frames = new CastFrames(
+      size,
+      (code, data) => socket.send(castLine(this.clock.interval(performance.now()), code, data)),
+      () => socket.readyState === WebSocket.OPEN && socket.bufferedAmount <= MAX_BUFFERED,
+    )
     // A socket that never opens refuses the start rather than holding it forever.
     this.opening.promise.catch(() => {})
     socket.on('open', () => {
       this.connected = true
-      this.write(castHeader({ ...this.size, timestamp: Math.floor(Date.now() / 1000), theme }))
+      socket.send(
+        castHeader({ ...this.frames.size, timestamp: Math.floor(Date.now() / 1000), theme }),
+      )
       this.opening.resolve()
-      this.frame()
     })
-    socket.on('error', (reason) => {
-      if (!this.connected) this.opening.reject(reason)
-    })
+    socket.on('error', (reason) => this.opening.reject(reason))
     socket.on('close', () => {
-      this.shut = true
-      clearTimeout(this.frameTimer)
       if (this.connected) onLost()
       else this.opening.reject(new Error('The socket closed before it opened'))
     })
@@ -151,55 +146,9 @@ class Connection {
     })
   }
 
-  /** A grid the window showed; the newest of them is sent at most so often. */
-  screen(grid: FrameData) {
-    this.latest = grid
-    if (!this.connected || this.shut || this.frameTimer) return
-    const wait = Math.max(0, FRAME_MS - (performance.now() - this.lastFrame))
-    this.frameTimer = setTimeout(() => {
-      this.frameTimer = undefined
-      this.frame()
-    }, wait)
-  }
-
-  private frame() {
-    const grid = this.latest
-    this.latest = undefined
-    if (!grid || this.shut) return
-    if (this.socket.bufferedAmount > MAX_BUFFERED) return
-    this.lastFrame = performance.now()
-    if (grid.width !== this.size.cols || grid.height !== this.size.rows) {
-      this.size = { cols: grid.width, rows: grid.height }
-      this.event('r', `${grid.width}x${grid.height}`)
-      this.scene = undefined
-    }
-    const output = frameOutput(grid, this.scene)
-    this.scene = grid
-    if (output) this.event('o', output)
-  }
-
-  private event(code: CastCode, data: string) {
-    if (!this.connected || this.shut) return
-    this.write(castLine(this.clock.interval(performance.now()), code, data))
-  }
-
-  private write(line: string) {
-    try {
-      this.socket.send(line)
-    } catch {
-      // A socket that cannot take a frame is closing; its close ends this connection.
-    }
-  }
-
   /** Ends the stream: the server takes the run as finished, not interrupted. */
   close() {
-    this.shut = true
-    clearTimeout(this.frameTimer)
-    try {
-      this.socket.close(1000, 'ended')
-    } catch {
-      // Already closed.
-    }
+    this.socket.close(1000, 'ended')
   }
 }
 
@@ -493,7 +442,6 @@ export class LiveService {
       () => this.lost(session, connection),
     )
     session.connection = connection
-    if (session.grid) connection.screen(session.grid)
     try {
       await connection.opened()
       if (!this.isCurrent(session)) throw new Error('The stream was stopped')
@@ -503,6 +451,7 @@ export class LiveService {
       throw error
     }
     session.attempt = 0
+    if (session.grid) connection.frames.show(session.grid)
   }
 
   /** The socket dropped: the same run is taken up again once the server knows it may be. */
@@ -583,7 +532,7 @@ export class LiveService {
   }
   private screen(session: Session, grid: FrameData) {
     session.grid = grid
-    session.connection?.screen(grid)
+    session.connection?.frames.show(grid)
   }
   /** The window closed: removed, its stream ends; otherwise it is opened again. */
   private away(session: Session, terminal: LiveTerminal, removed: boolean) {

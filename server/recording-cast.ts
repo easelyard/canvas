@@ -1,6 +1,6 @@
 // A window's composed screen as an asciicast v3 recording: the pure part, which knows nothing of
 // files or windows. The recorder (recording.ts) feeds it grids, input and markers, and writes the
-// lines it returns, segment by segment.
+// lines it returns, segment by segment; a live stream (live.ts) sends them.
 //
 // Output is drawn the way a terminal would be driven to show the same screen: a frame names only
 // the rows that changed since the one before it, each written whole from its first column with a
@@ -199,6 +199,61 @@ export function castHeader(header: {
     timestamp: header.timestamp,
     ...(header.title ? { title: header.title.toWellFormed() } : {}),
   })}\n`
+}
+
+/** The most frames a second a cast keeps: smooth to watch, without a frame per redraw. */
+const FRAME_MS = 1000 / 30
+
+/** The events that show a window's screen as it changes: at most so often, the newest grid. */
+export class CastFrames {
+  /** The size the last event left the terminal at. */
+  size: { cols: number; rows: number }
+  /** The screen as last shown, and the newest one not yet shown. */
+  private scene?: FrameData
+  private latest?: FrameData
+  private timer?: ReturnType<typeof setTimeout>
+  private shownAt = -Infinity
+  private readonly emit
+  private readonly accepts
+
+  constructor(
+    size: { cols: number; rows: number },
+    emit: (code: 'o' | 'r', data: string) => void,
+    /** Whether a frame may be sent now; one that may not is dropped. */
+    accepts: () => boolean = () => true,
+  ) {
+    this.size = size
+    this.emit = emit
+    this.accepts = accepts
+  }
+
+  /** A grid the window showed. */
+  show(grid: FrameData) {
+    this.latest = grid
+    if (this.timer) return
+    const wait = Math.max(0, FRAME_MS - (performance.now() - this.shownAt))
+    this.timer = setTimeout(() => this.flush(), wait)
+  }
+  /** Shows the newest grid now rather than when its frame is due. */
+  flush() {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    const grid = this.latest
+    this.latest = undefined
+    if (!grid || !this.accepts()) return
+    this.shownAt = performance.now()
+    if (grid.width !== this.size.cols || grid.height !== this.size.rows) {
+      this.size = { cols: grid.width, rows: grid.height }
+      this.emit('r', `${grid.width}x${grid.height}`)
+    }
+    const output = frameOutput(grid, this.scene)
+    this.scene = grid
+    if (output) this.emit('o', output)
+  }
+  /** Shows the whole screen again, for a segment that starts from nothing. */
+  restart() {
+    if (this.scene) this.emit('o', frameOutput(this.scene))
+  }
 }
 
 /** An event line read back: its interval, and the rest of the line as written. */

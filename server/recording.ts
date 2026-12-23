@@ -29,7 +29,6 @@ import {
   type FileHandle,
 } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { FrameData } from './herdr/wire.ts'
 import type { AssetStore } from './assets.ts'
 import { assetPath } from './asset-records.ts'
 import type { Store } from './state.ts'
@@ -48,10 +47,10 @@ import { logType, logIdentifier } from '../shared/log-line.ts'
 import { warn } from './log.ts'
 import {
   CastClock,
+  CastFrames,
   capState,
   castHeader,
   castLine,
-  frameOutput,
   readInterval,
   ringTrim,
   withInterval,
@@ -60,8 +59,6 @@ import {
 
 /** How long a segment runs before the next one starts with a full frame. */
 const SEGMENT_MS = 10_000
-/** The most frames a second a recording keeps: smooth to watch, without a frame per redraw. */
-const FRAME_MS = 1000 / 30
 /** How often a recording writes what it holds and looks at its caps. */
 const TICK_MS = 1000
 /** How often its viewers are told its elapsed time and size, for a stop dialog to show them. */
@@ -140,12 +137,8 @@ class Recorder {
   /** Recording time before the current attachment, and when that began. */
   private base: number
   private since?: number
-  /** The screen as the recording last showed it, and the newest one not yet written. */
-  private scene?: FrameData
-  private latest?: FrameData
-  private size: { cols: number; rows: number }
-  private frameTimer?: ReturnType<typeof setTimeout>
-  private lastFrame = -Infinity
+  /** Takes each grid the window shows. */
+  readonly frames: CastFrames
   /** What each agent was last doing, for markers when it changes. */
   private statuses?: Map<string, string>
   nearCap = false
@@ -166,7 +159,7 @@ class Recorder {
   ) {
     this.directory = directory
     this.meta = meta
-    this.size = size
+    this.frames = new CastFrames(size, (code, data) => this.event(code, data))
     this.base = at
     this.clock = new CastClock(at)
   }
@@ -206,8 +199,7 @@ class Recorder {
     this.attached = undefined
     this.terminal = undefined
     // The last screen it was shown is recorded now rather than lost with the frame's timer.
-    clearTimeout(this.frameTimer)
-    this.frame()
+    this.frames.flush()
     if (this.since !== undefined) this.base += performance.now() - this.since
     this.since = undefined
   }
@@ -219,28 +211,6 @@ class Recorder {
     this.segments.at(-1)!.bytes += Buffer.byteLength(line)
   }
 
-  /** A grid the window showed; frames are written at most so often, the newest of them. */
-  screen(grid: FrameData) {
-    this.latest = grid
-    if (this.frameTimer) return
-    const wait = Math.max(0, FRAME_MS - (performance.now() - this.lastFrame))
-    this.frameTimer = setTimeout(() => this.frame(), wait)
-  }
-  private frame() {
-    this.frameTimer = undefined
-    const grid = this.latest
-    this.latest = undefined
-    if (!grid) return
-    this.lastFrame = performance.now()
-    if (grid.width !== this.size.cols || grid.height !== this.size.rows) {
-      this.size = { cols: grid.width, rows: grid.height }
-      this.event('r', `${grid.width}x${grid.height}`)
-      this.scene = undefined
-    }
-    const output = frameOutput(grid, this.scene)
-    this.scene = grid
-    if (output) this.event('o', output)
-  }
   /** What was written into the window, kept only when the recording keeps input. */
   input(data: string) {
     if (this.meta.input && data) this.event('i', data)
@@ -285,8 +255,7 @@ class Recorder {
     const index = (this.segments.at(-1)?.index ?? -1) + 1
     const head: SegmentHead = {
       terminalTheme,
-      cols: this.scene?.width ?? this.size.cols,
-      rows: this.scene?.height ?? this.size.rows,
+      ...this.frames.size,
       startedAt: Date.now(),
       at: this.now(),
       from: this.clock.written,
@@ -302,10 +271,7 @@ class Recorder {
         await this.file.write(JSON.stringify(head) + '\n')
       })
       .catch((error) => this.fail(error))
-    if (this.scene) {
-      this.size = { cols: this.scene.width, rows: this.scene.height }
-      this.event('o', frameOutput(this.scene))
-    }
+    this.frames.restart()
     return this.writes
   }
   /** Writes what is pending, in order with what was written before it. */
@@ -520,7 +486,7 @@ export class RecordingService {
     recorder.reopening = undefined
     const attached = new DisposableStack()
     attached.use(terminal.hold((removed) => this.away(recorder, terminal, removed)))
-    attached.use(terminal.proc.screen.subscribe(({ grid }) => recorder.screen(grid)))
+    attached.use(terminal.proc.screen.subscribe(({ grid }) => recorder.frames.show(grid)))
     attached.use(terminal.proc.metadata.subscribe((metadata) => recorder.metadata(metadata)))
     attached.use(terminal.written.subscribe((data) => recorder.input(data)))
     recorder.attach(terminal, attached)
