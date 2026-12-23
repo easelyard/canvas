@@ -14,11 +14,13 @@ import { attachmentToken, attachmentTokens } from '../../shared/attachment.ts'
 import { divider, markdownLines, sectionAt, sectionBreaks } from '../../shared/sections.ts'
 import { assetInScope, cliSettingsOf } from '../cli-permissions.ts'
 import { changedCard, edited, nodeMap, type Edits } from './edits.ts'
+import { runOperation } from './gate.ts'
+import { specs } from './operations/index.ts'
 import type { AutomationSession } from './records.ts'
 import { conflict, invalid, missing, Refused } from './refused.ts'
 import type { AutomationOptions } from './service.ts'
 import type { Resolved, Targets } from './targets.ts'
-import { newId, parseId, idPattern } from '../../shared/ids.ts'
+import { newId, parseId } from '../../shared/ids.ts'
 import {
   connectionKey,
   canvasSchema,
@@ -109,23 +111,25 @@ export class WorkspaceAutomation {
     args: Record<string, unknown>,
     ctx: RequestContext,
   ) {
+    const { store, records, edits, targets } = this
+    const { recordings, live } = this.options
+    const spec = specs[operation]
+    if (spec)
+      return runOperation(
+        spec,
+        { store, records, edits, targets, recordings, live },
+        ctx,
+        operation,
+        target,
+        args,
+      )
     const managed = args.manage === true
     if (managed && !operation.endsWith('.create')) throw invalid()
     if (
-      [
-        'canvases.create',
-        'canvases.ls',
-        'notes.ls',
-        'topology',
-        'presence',
-        'devices.ls',
-        'live.servers',
-      ].includes(operation) &&
+      ['canvases.create', 'canvases.ls', 'notes.ls', 'live.servers'].includes(operation) &&
       target
     )
       throw invalid()
-    if (operation === 'devices.show' || operation === 'devices.history')
-      target = z.string().regex(idPattern('device')).parse(target)
     if (operation === 'canvases.add' || operation === 'canvases.remove') {
       const id = identifier.parse(args.card)
       const terminal = parseId('terminal', id),
@@ -246,14 +250,13 @@ export class WorkspaceAutomation {
             'notes.append',
             'notes.check',
           ].includes(operation))
-      const scope = permission === 'devices.history' ? '' : target
       const current = ctx.current
       ctx = {
         ...ctx,
         current: () => {
           const now = current()
           if (
-            this.records.decision(now, permission, scope) === 'deny' ||
+            this.records.decision(now, permission, target) === 'deny' ||
             (terminal && !this.store.directory.find(target)) ||
             (managed && this.records.decision(now, operation, target) === 'deny')
           )
@@ -313,83 +316,9 @@ export class WorkspaceAutomation {
         const id = identifier.parse(args.asset)
         await allow('assets.read', id, this.asset(session, id).name)
       }
-      await allow(permission, scope, permission === 'devices.history' ? permission : label, covered)
+      await allow(permission, target, label, covered)
       check()
       const run = async () => {
-        if (operation === 'topology') {
-          const listings = await this.targets.listings()
-          ctx.current()
-          return {
-            connections: this.store.list<Connection>('connection').map(({ id, name }) => ({
-              id,
-              name,
-              runtimes: listings
-                .filter((entry) => entry.runtime.connectionId === id)
-                .map(({ snapshot: r }) => ({
-                  id: r.id,
-                  name: r.name,
-                  runtime: r.runtime,
-                  status: r.status,
-                  spaces: r.spaces.map((space) => ({
-                    name: space.name,
-                    terminals: space.terminals.map((w) => ({
-                      id: w.id,
-                      name: w.name,
-                      status: w.status,
-                    })),
-                  })),
-                })),
-            })),
-          }
-        }
-        if (operation === 'presence' || operation.startsWith('devices.')) {
-          const devices = this.store.presence
-          // Preserve the order of visits without suggesting that an older card was the last one.
-          const restricted = { restricted: true }
-          const visible = (view: import('../../shared/presence.ts').DeviceView) => {
-            if (this.records.decision(session, 'canvases.show', view.canvas.id) === 'deny')
-              return restricted
-            const { card } = view
-            if (!card) return view
-            if (card.kind === 'asset') {
-              try {
-                this.asset(session, card.id)
-              } catch (error) {
-                if (error instanceof Refused) return restricted
-                throw error
-              }
-            } else if (this.records.decision(session, `${card.kind}s.read`, card.id) === 'deny')
-              return restricted
-            return view
-          }
-          if (operation === 'presence')
-            return {
-              devices: devices
-                .list()
-                .filter((d) => d.views.length)
-                .map(({ id, name, views }) => ({ id, name, views: views.map(visible) })),
-            }
-          const historyEnabled = this.store.settings().devices.historyHours > 0
-          if (operation === 'devices.history') {
-            const result = devices.history(
-              target,
-              z.number().int().positive().optional().parse(args.before),
-              z.number().int().min(1).max(200).optional().parse(args.limit),
-            )
-            return { historyEnabled, ...result, items: result.items.map(visible) }
-          }
-          const list = devices.list().map(({ id, name, recent }) => ({
-            id,
-            name,
-            recent: recent.map(visible),
-          }))
-          if (operation === 'devices.show') {
-            const device = list.find((item) => item.id === target)
-            if (!device) throw missing()
-            return { historyEnabled, device }
-          }
-          return { historyEnabled, devices: list }
-        }
         if (operation === 'canvases.ls')
           return {
             canvases: [
