@@ -4,8 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from './state.ts'
-import { createApp } from './app.ts'
-import type { TerminalManager } from './terminals.ts'
+import { testApp } from './test-app.ts'
 
 test('instance navigation order is durable, category scoped, and published only when changed', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'canvas-order-')),
@@ -66,11 +65,7 @@ test('navigation order API validates one category and shares changes without tou
   store.access.addSession('fixture')
   for (const id of ['a', 'b']) store.canvases.save({ id, name: id, nodes: [] })
   const before = store.canvases.list()
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-  )
+  const app = testApp(store)
   const call = (body: unknown, kind = 'canvases', token = 'fixture', origin = 'http://localhost') =>
     app.request(`http://localhost/api/navigation-order/${kind}`, {
       method: 'PATCH',

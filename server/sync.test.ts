@@ -4,32 +4,30 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { createApp } from './app.ts'
 import type { SharedState, Canvas } from './model.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
 function fixture(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'canvas-sync-'))
   const store = new Store(join(directory, 'canvas.db'))
-  let terminalShutdowns = 0
   const notifications = new Set<(notification: CanvasNotification) => void>()
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    closeAll: async () => {
-      terminalShutdowns++
+  const app = testApp(store, {
+    terminals: {
+      notifications: {
+        subscribe: (listener: (notification: CanvasNotification) => void) => {
+          notifications.add(listener)
+          return { [Symbol.dispose]: () => void notifications.delete(listener) }
+        },
+      } as TerminalManager['notifications'],
     },
-    notifications: {
-      subscribe: (listener: (notification: CanvasNotification) => void) => {
-        notifications.add(listener)
-        return { [Symbol.dispose]: () => void notifications.delete(listener) }
-      },
-    },
-  } as unknown as TerminalManager)
+  })
   store.access.addSession('first')
   store.access.addSession('second')
   t.after(() => {
@@ -83,9 +81,6 @@ function fixture(t: TestContext) {
     notifications,
     notify: (notification: CanvasNotification) => {
       for (const listener of notifications) listener(notification)
-    },
-    get terminalShutdowns() {
-      return terminalShutdowns
     },
   }
 }
@@ -208,7 +203,6 @@ test('logout and expiry close only the affected browser subscriptions', async (t
   assert.equal((await first.next()).event, 'unauthorized')
   assert.equal((await first.next()).event, 'closed')
   assert.equal(f.store.listenerCount('change'), 1)
-  assert.equal(f.terminalShutdowns, 0)
   f.store.canvases.save({ id: testCanvasId(), name: 'Other browser remains connected', nodes: [] })
   assert.equal((await second.next()).state?.canvases.length, 1)
   f.store.db.exec('UPDATE sessions SET expires=0')

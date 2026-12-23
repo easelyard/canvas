@@ -4,9 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from './state.ts'
-import { createApp } from './app.ts'
-import type { TerminalManager } from './terminals.ts'
 import { defaultSettings } from '../shared/settings.ts'
+import { testApp } from './test-app.ts'
 
 test('global font defaults do not write data; generic chains persist and publish only real changes', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'canvas-settings-'))
@@ -87,11 +86,7 @@ test('settings routes enforce account/origin boundaries and validate family name
     rmSync(directory, { recursive: true, force: true })
   })
   store.access.addSession('fixture')
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-  )
+  const app = testApp(store)
   const call = (body?: unknown, token = 'fixture', origin = 'http://localhost') =>
     app.request('http://localhost/api/settings', {
       method: body ? 'PATCH' : 'GET',

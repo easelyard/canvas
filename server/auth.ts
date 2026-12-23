@@ -10,6 +10,27 @@ export function verifyPassword(password: string, hash: string) {
   const expected = Buffer.from(key, 'hex')
   return actual.length === expected.length && timingSafeEqual(actual, expected)
 }
+/** Ten wrong passwords within a minute of the first stop every check of one until it ends. */
+export class PasswordAttempts {
+  private wrong = 0
+  private until = 0
+
+  get blocked() {
+    return this.wrong >= 10 && this.until > Date.now()
+  }
+  failed() {
+    const now = Date.now()
+    if (this.until <= now) {
+      this.wrong = 0
+      this.until = now + 60_000
+    }
+    this.wrong++
+  }
+  succeeded() {
+    this.until = 0
+  }
+}
+
 export function bearerToken(header: string | undefined): string {
   return /^Bearer ([A-Za-z0-9_-]{1,256})$/u.exec(header || '')?.[1] || ''
 }

@@ -5,9 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { AccountStore } from './account.ts'
 import { verifyPassword } from './auth.ts'
-import { createApp } from './app.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
+import { testApp } from './test-app.ts'
 
 function directory(t: test.TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'canvas-account-'))
@@ -78,9 +77,7 @@ test('account changes require the current password, keep the caller and revoke p
   t.after(() => store.close())
   store.access.addSession('caller')
   store.access.addSession('peer')
-  const app = createApp(store, accounts.account, {} as TerminalManager, {
-    updateAccount: (username, password) => accounts.update(username, password),
-  })
+  const app = testApp(store, { accounts })
   const call = (path: string, method: string, body?: unknown, token = 'caller') =>
     app.request(`http://localhost${path}`, {
       method,

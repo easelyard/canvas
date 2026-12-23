@@ -9,17 +9,16 @@ import { basename, dirname, join, relative } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { getRequestListener } from '@hono/node-server'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
 import { CaptureService } from './capture.ts'
 import { DownloadService } from './downloads.ts'
 import { OriginPreviewService } from './origin-preview.ts'
 import { connectionKey, type FileOrigin, type Connection } from './model.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import { Readable } from 'node:stream'
 import { setMachines, type Machines } from './machine.ts'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
 import { quoteSegment, serveStatic } from '../cli/static-server.ts'
+import { testApp } from './test-app.ts'
 
 /**
  * The machine side of previews: the same private static server `canvas connect` runs, its one URL
@@ -89,19 +88,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   })
   const terminalId = store.directory.register(runtime.id, 'space', 'window', 'Window')
   const downloads = new DownloadService(assets)
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
-      notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    } as unknown as TerminalManager,
-    {
-      assets,
-      previewFile: (ticket, session, base) =>
-        previews.open(downloads.staged(ticket, session)?.origin, session, base),
-      previewOrigin: (origin, session, base) => previews.open(origin, session, base),
-    },
-  )
+  const app = testApp(store, { assets, downloads, originPreviews: previews })
   const listener = getRequestListener(app.fetch)
   const server = createServer((req, res) => {
     if (!captures.handle(req, res)) void listener(req, res)

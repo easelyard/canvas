@@ -6,9 +6,8 @@ import { join } from 'node:path'
 import type { Canvas, NoteNode } from './model.ts'
 import { Store } from './state.ts'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
-import type { TerminalManager } from './terminals.ts'
 import { testCanvasId } from './test-ids.ts'
+import { testApp } from './test-app.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -16,12 +15,7 @@ async function fixture(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-shared-cards-')),
     store = new Store(join(directory, 'canvas.db'))
   const assets = new AssetStore(directory, store)
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-    { assets },
-  )
+  const app = testApp(store, { assets })
   store.access.addSession('fixture')
   const request = (path: string, method = 'GET', body?: unknown) =>
     app.request(`http://localhost${path}`, {

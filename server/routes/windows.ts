@@ -1,6 +1,6 @@
 // Runtime-owned windows, panes, composers and files.
 import { z } from 'zod'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { requireFileBytes, requireSession, validateTerminalParams } from './access.ts'
 import { receiveFile } from '../canvas-files.ts'
 import { editorAuthority } from '../connection-command.ts'
@@ -18,12 +18,12 @@ import {
   paneActionSchema,
   composerSchema,
   connectionPathSchema,
+  fileQuerySchema,
   storedFilesSchema,
 } from './schemas.ts'
 import { MAX_CHECKED_PATHS } from '../../shared/window-content.ts'
 import { LAYOUT_TOKEN_MAX } from '../../shared/pane-context.ts'
 import { idPattern } from '../../shared/ids.ts'
-import { AssetConflict } from '../asset-records.ts'
 
 const runtime = (store: Store, id: string) => store.requireRuntime(id).runtime
 const runtimePath = '/api/runtimes/:runtimeId'
@@ -139,13 +139,12 @@ export const windowsApi = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
   .post(`${terminalPath}/files/check`, async (c) => {
-    const { options } = c.var.app
+    const { windowFiles } = c.var.app
     const { paths } = z
       .object({ paths: z.array(connectionPathSchema).min(1).max(MAX_CHECKED_PATHS) })
       .strict()
       .parse(await c.req.json())
-    if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
-    const files = await options.windowFiles.check(
+    const files = await windowFiles.check(
       c.req.param('terminalId'),
       paths,
       c.var.session,
@@ -154,23 +153,17 @@ export const windowsApi = new Hono<AppEnv>()
     return c.json({ files: Object.fromEntries(files) })
   })
   .post(`${terminalPath}/files/open`, async (c) => {
-    const { options } = c.var.app
+    const { windowFiles } = c.var.app
     const { path } = z
       .object({ path: connectionPathSchema })
       .strict()
       .parse(await c.req.json())
-    if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
     return c.json(
-      await options.windowFiles.open(
-        c.req.param('terminalId'),
-        path,
-        c.var.session,
-        c.req.raw.signal,
-      ),
+      await windowFiles.open(c.req.param('terminalId'), path, c.var.session, c.req.raw.signal),
     )
   })
   .post(`${terminalPath}/files/save`, async (c) => {
-    const { options } = c.var.app
+    const { windowFiles } = c.var.app
     const { paths, to, replace } = z
       .object({
         paths: z.array(connectionPathSchema).min(1).max(MAX_CHECKED_PATHS),
@@ -179,22 +172,15 @@ export const windowsApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
-    try {
-      return c.json(
-        await options.windowFiles.save(
-          c.req.param('terminalId'),
-          paths,
-          c.var.session,
-          { to, replace },
-          c.req.raw.signal,
-        ),
-      )
-    } catch (error) {
-      if (error instanceof AssetConflict)
-        return c.json({ error: error.message, code: 'asset-conflict', paths: error.paths }, 409)
-      throw error
-    }
+    return c.json(
+      await windowFiles.save(
+        c.req.param('terminalId'),
+        paths,
+        c.var.session,
+        { to, replace },
+        c.req.raw.signal,
+      ),
+    )
   })
   .post(`${runtimePath}/spaces`, async (c) => {
     const { store } = c.var.app
@@ -262,7 +248,7 @@ function createdTerminal(
   spaceId: string,
   tabId: string,
   name: string | undefined,
-  c: import('hono').Context<AppEnv>,
+  c: Context<AppEnv>,
 ) {
   if (connectionKey(runtime(store, target.id)) !== connectionKey(target))
     throw new Error('Runtime changed')
@@ -278,22 +264,15 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
   requireSession,
   requireFileBytes,
   async (c) => {
-    const { store, options } = c.var.app
+    const { store, assets } = c.var.app
     const target = { terminalId: c.req.param('terminalId') }
     if (store.automation.takeover(target)) return c.json(taken, 409)
-    if (!store.directory.find(target.terminalId) || !options.assets)
-      return c.json({ error: 'Window not found' }, 404)
-    const input = z
-      .object({
-        filename: z.string().min(1).max(255),
-        size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-      })
-      .strict()
-      .parse(c.req.query())
+    if (!store.directory.find(target.terminalId)) return c.json({ error: 'Window not found' }, 404)
+    const input = fileQuerySchema.parse(c.req.query())
     return c.json(
       await receiveFile(
         store,
-        options.assets,
+        assets,
         input,
         { composer: target },
         () => !!store.directory.find(target.terminalId) && !store.automation.takeover(target),

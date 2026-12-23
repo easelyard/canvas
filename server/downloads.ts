@@ -6,7 +6,6 @@ import type { WindowContentOpen } from '../shared/window-content.ts'
 import { abortable } from './abortable.ts'
 import type { AssetStore } from './assets.ts'
 import { endWith, jsonLine } from './lines.ts'
-import { contentDisposition, type DownloadResponse } from './media.ts'
 import { connectionKey, type Attachment, type Connection } from './model.ts'
 import type { Recipient } from './terminal-channels.ts'
 
@@ -36,7 +35,7 @@ export class DownloadService {
   private readonly idleMs
 
   constructor(
-    assets: Pick<AssetStore, 'begin' | 'readTemporary' | 'temporaryAttachment'>,
+    assets: Pick<AssetStore, 'begin' | 'staged'>,
     /** How long a copy may go without bytes. */
     idleMs = 60_000,
   ) {
@@ -142,45 +141,7 @@ export class DownloadService {
   /** The staged file a ticket of this session names, with where it came from. */
   staged(id: string, session: string) {
     const ticket = this.tickets.get(id)
-    return ticket?.session === session ? this.assets.temporaryAttachment(ticket.assetId) : undefined
-  }
-
-  async open(id: string, session: string): Promise<DownloadResponse | undefined> {
-    const ticket = this.tickets.get(id)
-    if (ticket?.session !== session) return
-    const file = await this.assets.readTemporary(ticket.assetId)
-    if (!file) {
-      clearTimeout(ticket.timer)
-      this.tickets.delete(id)
-      return
-    }
-    const { filename, size, mime } = file.attachment
-    const headers = {
-      'Cache-Control': 'private, no-store',
-      'Content-Disposition': contentDisposition(filename),
-      'Content-Length': String(size),
-      'Content-Type': 'application/octet-stream',
-      'X-Content-Type-Options': 'nosniff',
-      'Cross-Origin-Resource-Policy': 'same-origin',
-      'Referrer-Policy': 'no-referrer',
-    }
-    return {
-      body: file.body,
-      headers,
-      previewHeaders: {
-        ...headers,
-        'Content-Type': mime,
-        'Content-Disposition': contentDisposition(filename, 'inline'),
-        'Content-Security-Policy':
-          mime === 'application/pdf'
-            ? "default-src 'none'; frame-ancestors 'self'"
-            : "default-src 'none'; sandbox; frame-ancestors 'self'",
-      },
-      readRange: async (start, end) =>
-        this.tickets.has(id)
-          ? (await this.assets.readTemporary(ticket.assetId, { start, end }))?.body
-          : undefined,
-    }
+    return ticket?.session === session ? this.assets.staged(ticket.assetId) : undefined
   }
 
   /** A connection is gone: what its machine still sends ends. */

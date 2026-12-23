@@ -4,23 +4,24 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createApp } from './app.ts'
 import type { Canvas, SharedState } from './model.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import { defaultSettings } from '../shared/settings.ts'
 import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
+import { testApp } from './test-app.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
 test('terminal presentation dimensions are shared across canvases while positions and notes stay local', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-shared-sizes-')),
     store = new Store(join(dir, 'state.db'))
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
-      await afterClose?.()
+  const app = testApp(store, {
+    terminals: {
+      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+        await afterClose?.()
+      },
     },
-  } as unknown as TerminalManager)
+  })
   store.access.addSession('test')
   t.after(() => {
     store.close()

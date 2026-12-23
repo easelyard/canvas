@@ -13,7 +13,6 @@ import {
   validateHerdrLocation,
 } from './api.ts'
 import { terminalIdentity } from '../../cli/terminal.ts'
-import { createApp } from '../app.ts'
 import { releaseConnection } from '../lifecycle.ts'
 import {
   closeSpace,
@@ -27,10 +26,10 @@ import {
 } from '../runtimes.ts'
 import type { Connection } from '../model.ts'
 import { Store } from '../state.ts'
-import type { TerminalManager } from '../terminals.ts'
 import { stubMachines } from '../test-machines.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'
 import { dial } from '../test-dial.ts'
+import { testApp } from '../test-app.ts'
 
 interface ApiRequest {
   id: string
@@ -342,11 +341,7 @@ test('the HTTP API creates herdr resources without a name, but renames only to o
   store.saveConnection(connection)
   const { id } = store.saveRuntime({ ...runtime, connectionId: connection.id })
   store.access.addSession('creation-fixture')
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-  )
+  const app = testApp(store)
   const call = (path: string, method: string, body: unknown) =>
     app.request(`http://localhost/api/${path}`, {
       method,

@@ -4,10 +4,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { AutomationPreset } from '../shared/automation.ts'
 import { idPattern } from '../shared/ids.ts'
-import { createApp } from './app.ts'
-import type { TerminalManager } from './terminals.ts'
 import { connectFixture } from './test-connect.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 type RunOptions = [pane?: string | null, env?: NodeJS.ProcessEnv, stop?: AbortSignal]
 interface StartOptions {
@@ -677,12 +676,7 @@ test('the page revokes a grant as the page lists it', async (t) => {
   const session = await f.start()
   f.store.automation.grant(session, target(f, 'docs'), 'read')
   f.store.access.addSession('fixture')
-  const app = createApp(
-    f.store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-    { automation: f.automation },
-  )
+  const app = testApp(f.store, { automation: f.automation })
   const api = (path: string, body?: unknown) =>
     app.request(`http://localhost/api/automation${path}`, {
       method: body ? 'POST' : 'GET',

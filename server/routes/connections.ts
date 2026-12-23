@@ -17,7 +17,7 @@ import type { AppEnv } from './context.ts'
 
 export const connectionsApi = new Hono<AppEnv>()
   .post('/api/urls', async (c) => {
-    const { options, getConnection } = c.var.app
+    const { store, urlForwards } = c.var.app
     const value = z
       .object({
         connectionId: z.string().regex(idPattern('connection')),
@@ -25,25 +25,25 @@ export const connectionsApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    const opened = options.openUrl?.(getConnection(value.connectionId), value.url, c.var.session)
-    return opened ? c.json(opened) : c.json({ error: 'Web forwarding is unavailable' }, 503)
+    const connection = store.requireConnection(value.connectionId)
+    return c.json(urlForwards.open(connection, value.url, c.var.session))
   })
   .get('/api/topology', async (c) => {
-    const { store, terminals, options } = c.var.app
+    const { store, terminals, completionReads, watchers } = c.var.app
     const listings = await Promise.all(
       store.list<Runtime>('runtime').map(async (item) => {
         const { runtime } = store.requireRuntime(item.id)
         const read = await runtimes.snapshot(runtime)
         const current = store.resolveRuntime(runtime.id)?.runtime
         if (!current || connectionKey(current) !== connectionKey(runtime)) return
-        const listed = options.completionReads?.projectTopology(runtime, read) || read
+        const listed = completionReads.projectTopology(runtime, read)
         const listing = runtimes.publicTopology(
           runtimes.withProgress(
             runtimes.topology(store, runtime, listed),
             terminals.progress(runtime.id),
           ),
         )
-        options.watchers?.answered(listing)
+        watchers.answered(listing)
         return listing
       }),
     )
@@ -63,25 +63,24 @@ export const connectionsApi = new Hono<AppEnv>()
     )
   })
   .post('/api/connections/:id/runtimes', async (c) => {
-    const { store, options, getConnection } = c.var.app
-    const connection = getConnection(c.req.param('id'))
+    const { store } = c.var.app
+    const connection = store.requireConnection(c.req.param('id'))
     const input = runtimeInputSchema.parse(await c.req.json())
-    const runtime = store.saveRuntime({ ...input, connectionId: connection.id })
-    options.watchers?.sync()
-    return c.json(runtime, 201)
+    return c.json(store.saveRuntime({ ...input, connectionId: connection.id }), 201)
   })
   .post('/api/connections/:id/reset-pairing', async (c) => {
-    const { store, terminals, options, getConnection } = c.var.app
-    const { id, transport } = getConnection(c.req.param('id'))
+    const { store, terminals, watchers, closeConnection } = c.var.app
+    const { id, transport } = store.requireConnection(c.req.param('id'))
     if (transport !== 'connect') return c.json({ error: 'Canvas Connect required' }, 400)
-    await terminals.closeConnection(id, () => options.closeOpenCommands?.(id))
+    await terminals.closeConnection(id, () => closeConnection(id))
     const code = store.access.issuePairingCode(id)
-    options.watchers?.sync()
+    // The machine's watches ended with its links, and nothing saved here has them made again.
+    watchers.sync()
     return c.json({ code })
   })
   .post('/api/connections/:id/probe', async (c) => {
-    const { store, getConnection } = c.var.app
-    const connection = getConnection(c.req.param('id'))
+    const { store } = c.var.app
+    const connection = store.requireConnection(c.req.param('id'))
     const found = await Promise.all(
       store
         .list<Runtime>('runtime')
@@ -99,7 +98,7 @@ export const connectionsApi = new Hono<AppEnv>()
     return c.json({ runtimes: found })
   })
   .patch('/api/runtimes/:id', async (c) => {
-    const { store, terminals, options } = c.var.app
+    const { store, terminals } = c.var.app
     const id = c.req.param('id')
     const input = runtimeInputSchema.parse(await c.req.json())
     const current = store.get<Runtime>('runtime', id)
@@ -114,49 +113,46 @@ export const connectionsApi = new Hono<AppEnv>()
         store.saveRuntime(updated)
       })
     } else if (updated.name !== current.name) store.saveRuntime(updated)
-    options.watchers?.sync()
     return c.json(updated)
   })
   .delete('/api/runtimes/:id', async (c) => {
-    const { store, terminals, options } = c.var.app
+    const { store, terminals } = c.var.app
     const id = c.req.param('id')
     if (!store.get<Runtime>('runtime', id)) return c.json({ error: 'Runtime not found' }, 404)
     await terminals.closeRuntime(id, async () => {
       store.removeRuntime(id)
     })
-    options.watchers?.sync()
     return c.json({ ok: true })
   })
   .patch('/api/connections/:id', async (c) => {
-    const { store, terminals, options, getConnection } = c.var.app
+    const { store, terminals, closeConnection } = c.var.app
     const id = c.req.param('id')
     const patch = await c.req.json()
-    const previous = getConnection(id)
+    const previous = store.requireConnection(id)
     const input = { ...connectionSchema.parse({ ...previous, ...patch, id }), id }
     validateConnection(input)
     if (connectionKey(input) !== connectionKey(previous)) {
       await terminals.closeConnection(id, () => {
         // Closing command sockets breaks herdr watches, which would record an incidental loss.
         store.automation.end((session) => session.connectionId === id, 'changed')
-        return options.closeOpenCommands?.(id)
+        return closeConnection(id)
       })
     }
     // Saved once the old connection released, so a name-only edit racing the close still wins.
     const updated = store.saveConnection(
-      connectionSchema.parse({ ...getConnection(id), ...patch, id }),
+      connectionSchema.parse({ ...store.requireConnection(id), ...patch, id }),
     )
-    options.watchers?.sync()
     if (previous.transport !== 'connect' && updated.transport === 'connect')
       return c.json({ ...updated, code: store.access.issuePairingCode(id) })
     return c.json(updated)
   })
   .delete('/api/connections/:id', async (c) => {
-    const { store, terminals, options, getConnection } = c.var.app
+    const { store, terminals, closeConnection } = c.var.app
     const id = c.req.param('id')
-    getConnection(id)
+    store.requireConnection(id)
     await terminals.closeConnection(id, async () => {
       store.automation.end((session) => session.connectionId === id, 'connection')
-      await options.closeOpenCommands?.(id)
+      await closeConnection(id)
       store.removeConnection(id)
     })
     return c.json({ ok: true })

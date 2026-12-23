@@ -10,7 +10,6 @@ import type { TerminalChannel } from './terminal-channels.ts'
 import { UploadService } from './uploads.ts'
 import { connectionKey, type Connection } from './model.ts'
 import { Store } from './state.ts'
-import { createApp } from './app.ts'
 import { PASTE_SETTLE_QUIET_MS } from './live-terminal.ts'
 import { TerminalManager } from './terminals.ts'
 import { gridText } from './test-grid.ts'
@@ -28,6 +27,7 @@ import {
 } from '../shared/paste.ts'
 import { testConnectionId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime, testRuntimeConnection } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 class FakeSocket {
   readyState = 1
@@ -384,20 +384,16 @@ test('connection renames preserve active uploads and future uploads from the sam
   store.saveConnection(f.connection)
   store.access.addSession('session-a')
   let closed = 0
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
-      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+  const app = testApp(store, {
+    uploads: f.service,
+    terminals: {
+      closeConnection: async (_id: string, afterClose?: () => void | Promise<void>) => {
         closed++
         await afterClose?.()
       },
-    } as unknown as TerminalManager,
-    {
-      uploads: f.service,
-      closeOpenCommands: async (id) => f.service.closeConnection(id),
     },
-  )
+    closeConnection: (id) => f.service.closeConnection(id),
+  })
   const patch = (body: unknown) =>
     app.request(`http://canvas.test/api/connections/${f.connection.id}`, {
       method: 'PATCH',

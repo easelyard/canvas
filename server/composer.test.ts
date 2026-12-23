@@ -8,7 +8,6 @@ import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import type { RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
-import { createApp } from './app.ts'
 import { UploadService } from './uploads.ts'
 import { sendComposer } from './composer-send.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -18,6 +17,7 @@ import type { PasteSegment } from '../shared/paste.ts'
 import { attachmentKept, blobFile } from './test-blobs.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 class FakeSocket {
   readyState = 1
@@ -56,12 +56,7 @@ async function fixture(t: TestContext) {
   store.access.addSession('fixture')
   const connection = createTestRuntime(store, createTestConnection(store))
   const target = { terminalId: store.directory.register(connection.id, 'space', 'window-a', 'a') }
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-    { assets },
-  )
+  const app = testApp(store, { assets })
   const pasted: string[][] = [],
     written = new Map<string, Buffer>()
   const terminals = {

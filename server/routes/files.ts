@@ -1,128 +1,19 @@
 // Files, media links, uploads and downloads.
 import { Readable } from 'node:stream'
 import { Hono } from 'hono'
-import { requireFileBytes, requireSession } from './access.ts'
 import { z } from 'zod'
-import { contentDisposition, MediaTickets } from '../media.ts'
 import { mediaPath } from '../../shared/blob-url.ts'
-import { idSource } from '../../shared/ids.ts'
 import { receiveFile } from '../canvas-files.ts'
-import { captureAddress } from '../capture-address.ts'
-import { OriginPreviewError } from '../origin-preview.ts'
-import { isBlobHash } from '../assets.ts'
-import { storedBackgroundContentType } from '../backgrounds.ts'
-import { assetArchive } from '../zip.ts'
-import { storedFilesSchema } from './schemas.ts'
-import { getMimeType } from 'hono/utils/mime'
-import type { AppEnv, RouteContext } from './context.ts'
-
-function mediaReaders(store: RouteContext['store'], options: RouteContext['options']) {
-  async function blob(hash: string, filename: string, download: boolean) {
-    if (!isBlobHash(hash) || !options.assets) return
-    const size = store.contents.blobSize(hash)
-    const body = size === undefined ? undefined : await options.assets.readBlob(hash, size)
-    if (!body || size === undefined) return
-    const mime = getMimeType(filename) || 'application/octet-stream'
-    return {
-      body,
-      headers: {
-        'Content-Type': mime,
-        'Content-Length': String(size),
-        'Content-Disposition': contentDisposition(filename, download ? 'attachment' : 'inline'),
-        'X-Content-Type-Options': 'nosniff',
-        'Cross-Origin-Resource-Policy': 'same-origin',
-        'Content-Security-Policy':
-          mime === 'application/pdf'
-            ? "default-src 'none'; frame-ancestors 'self'"
-            : "default-src 'none'; sandbox; frame-ancestors 'self'",
-        'Referrer-Policy': 'no-referrer',
-        'Cache-Control': 'private, max-age=31536000, immutable',
-      },
-      readRange: (start: number, end: number) =>
-        options.assets!.readBlob(hash, size, { start, end }),
-    }
-  }
-
-  async function read(path: string, session: string, download: boolean) {
-    const blobMatch = /^\/api\/blobs\/([0-9a-f]{64})\/([^/?#\x00-\x20]+)$/u.exec(path)
-    if (blobMatch) {
-      let filename: string
-      try {
-        filename = decodeURIComponent(blobMatch[2]!)
-      } catch {
-        return
-      }
-      return blob(blobMatch[1]!, filename, download)
-    }
-    const downloadMatch = /^\/api\/downloads\/([A-Za-z0-9_-]{1,150})$/u.exec(path)
-    if (downloadMatch) {
-      const file = await options.openDownload?.(downloadMatch[1]!, session)
-      return (
-        file && {
-          ...file,
-          headers: download ? file.headers : (file.previewHeaders ?? file.headers),
-        }
-      )
-    }
-    const backgroundMatch = /^\/api\/backgrounds\/([A-Za-z0-9_-]{1,150})$/u.exec(path)
-    if (backgroundMatch) {
-      const image = store.contents.backgroundImage(backgroundMatch[1]!)
-      const body = image && (await options.assets?.readBlob(image.hash, image.size))
-      if (!image || !body) return
-      const bytes = Buffer.concat(await body.toArray())
-      return {
-        body: Readable.from(bytes),
-        headers: {
-          'Content-Type': storedBackgroundContentType(bytes),
-          'Content-Length': String(bytes.byteLength),
-          'Cross-Origin-Resource-Policy': 'same-origin',
-        },
-      }
-    }
-    const archiveMatch = new RegExp(`^/api/assets/(${idSource('asset')})/archive$`, 'u').exec(path)
-    if (!archiveMatch || !options.assets) return
-    const asset = store.assets.get(archiveMatch[1]!)
-    return asset && assetArchive(asset, options.assets)
-  }
-
-  return { blob, read }
-}
-
-interface MediaState {
-  readers: ReturnType<typeof mediaReaders>
-  /** Tickets issued by the protected API and opened by the public one. */
-  tickets: MediaTickets
-}
-
-// One reader set and one ticket map per app; the route modules themselves stay constants.
-const mediaStates = new WeakMap<RouteContext, MediaState>()
-
-function mediaState(app: RouteContext): MediaState {
-  const existing = mediaStates.get(app)
-  if (existing) return existing
-  const readers = mediaReaders(app.store, app.options)
-  const state: MediaState = {
-    readers,
-    tickets: new MediaTickets(
-      (session) => app.store.access.hasSession(session),
-      (path, session, download) => readers.read(path, session, download),
-      app.origins,
-    ),
-  }
-  mediaStates.set(app, state)
-  return state
-}
+import { requireFileBytes, requireSession } from './access.ts'
+import type { AppEnv } from './context.ts'
+import { fileQuerySchema, storedFilesSchema } from './schemas.ts'
 
 export const mediaApi = new Hono<AppEnv>().post('/api/media-tickets', async (c) => {
-  const input = z
+  const { path, download } = z
     .object({ path: z.string().regex(mediaPath), download: z.boolean().optional() })
     .strict()
     .parse(await c.req.json())
-  const ticket = await mediaState(c.var.app).tickets.create(
-    input.path,
-    c.var.session,
-    input.download,
-  )
+  const ticket = await c.var.app.mediaTickets.create(path, c.var.session, download)
   return ticket ? c.json(ticket) : c.json({ error: 'Media not found' }, 404)
 })
 
@@ -130,7 +21,7 @@ export const mediaPublicApi = new Hono<AppEnv>().on(
   ['GET', 'HEAD'],
   '/api/media/:ticket',
   async (c) => {
-    const response = await mediaState(c.var.app).tickets.open(
+    const response = await c.var.app.mediaTickets.open(
       c.req.param('ticket'),
       c.req.method,
       c.req.header('range'),
@@ -152,95 +43,46 @@ export const filesApi = new Hono<AppEnv>()
     const assets = store.contents.referenceNoteFiles(noteId, input.files)
     return assets ? c.json(assets) : c.json({ error: 'Note or file not found' }, 404)
   })
-  .get('/api/downloads/:ticket', async (c) => {
-    const { options } = c.var.app
-    const download = await options.openDownload?.(c.req.param('ticket'), c.var.session)
-    if (!download) return c.json({ error: 'Download expired' }, 404)
-    const headers =
-      c.req.query('preview') === '1' && c.req.query('download') !== '1'
-        ? (download.previewHeaders ?? download.headers)
-        : download.headers
-    return c.newResponse(Readable.toWeb(download.body) as ReadableStream, 200, headers)
-  })
-  .post('/api/downloads/:id/preview', async (c) => {
-    const { options } = c.var.app
-    if (!options.previewFile)
-      return c.json(
-        { error: 'Original HTML preview unavailable', code: 'origin-preview-unavailable' },
-        404,
-      )
-    let publicBase: string
-    try {
-      const body = z
-        .object({ apiBase: z.string().max(2048) })
-        .strict()
-        .parse(await c.req.json())
-      publicBase = captureAddress(body.apiBase, c.req.header('x-forwarded-prefix'))
-    } catch {
-      return c.json({ error: 'Invalid Canvas API base', code: 'origin-preview-invalid-base' }, 400)
-    }
-    try {
-      return c.json(await options.previewFile(c.req.param('id'), c.var.session, publicBase))
-    } catch (error) {
-      if (error instanceof OriginPreviewError)
-        return c.json(
-          { error: error.message, code: error.code },
-          error.code === 'origin-preview-unavailable' ? 404 : 502,
-        )
-      return c.json(
-        { error: 'Could not start the original HTML preview', code: 'origin-preview-start-failed' },
-        502,
-      )
-    }
-  })
-  .on(['GET', 'HEAD'], '/api/blobs/:hash/:filename', async (c) => {
-    let filename: string
-    try {
-      filename = decodeURIComponent(c.req.param('filename'))
-    } catch {
-      return c.json({ error: 'File not found' }, 404)
-    }
-    const file = await mediaState(c.var.app).readers.blob(
-      c.req.param('hash'),
-      filename,
-      c.req.query('download') === '1',
-    )
-    if (!file) return c.json({ error: 'File not found' }, 404)
-    const { body, headers } = file
-    if (c.req.method === 'HEAD') {
-      body.destroy()
-      return c.newResponse(null, 200, headers)
-    }
-    return c.newResponse(Readable.toWeb(body) as ReadableStream, 200, headers)
-  })
+  .on(
+    ['GET', 'HEAD'],
+    [
+      '/api/blobs/:hash/:filename',
+      '/api/downloads/:ticket',
+      '/api/backgrounds/:id',
+      '/api/assets/:id/archive',
+    ],
+    async (c) => {
+      const path = new URL(c.req.url).pathname
+      const file = await c.var.app.mediaFiles.read(path, c.var.session, false)
+      if (!file) return c.json({ error: 'File not found' }, 404)
+      const { body, headers } = file
+      if (c.req.method === 'HEAD') {
+        body.destroy()
+        return c.body(null, 200, headers)
+      }
+      return c.body(Readable.toWeb(body) as ReadableStream, 200, headers)
+    },
+  )
 
 export const filesUploadApi = new Hono<AppEnv>()
   .put('/api/uploads/:token', requireSession, requireFileBytes, async (c) => {
-    const { options } = c.var.app
-    const status =
-      (await options.uploads?.receive(c.req.param('token'), c.var.session, c.req.raw)) ?? 404
+    const { uploads } = c.var.app
+    const status = await uploads.receive(c.req.param('token'), c.var.session, c.req.raw)
     return status === 204
       ? c.body(null, 204)
       : c.json({ error: status === 404 ? 'Upload expired' : 'Upload failed' }, status)
   })
   .post('/api/notes/:note/files', requireSession, requireFileBytes, async (c) => {
-    const { store, options } = c.var.app
+    const { store, assets } = c.var.app
     const noteId = c.req.param('note')
     if (store.automation.noteHeld(noteId))
       return c.json({ error: 'Note is being edited by automation' }, 409)
-    if (!store.canvases.hasNote(noteId) || !options.assets)
-      return c.json({ error: 'Note not found' }, 404)
-    const input = z
-      .object({
-        filename: z.string().min(1).max(255),
-        size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-      })
-      .strict()
-      .parse(c.req.query())
+    if (!store.canvases.hasNote(noteId)) return c.json({ error: 'Note not found' }, 404)
+    const input = fileQuerySchema.parse(c.req.query())
     return c.json(
       await receiveFile(
         store,
-        options.assets,
+        assets,
         input,
         { noteId },
         () => store.canvases.hasNote(noteId) && !store.automation.noteHeld(noteId),

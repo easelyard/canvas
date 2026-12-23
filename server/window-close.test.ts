@@ -5,14 +5,13 @@ import { createConnection, createServer, type Socket } from 'node:net'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createApp } from './app.ts'
 import type { Connection, TerminalNode } from './model.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import { setMachines, type Machines } from './machine.ts'
 import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { createTestRuntime } from './test-runtime.ts'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
+import { testApp } from './test-app.ts'
 
 /**
  * The machine behind a connection: herdr's sockets as the machine would find them, and one direct
@@ -121,28 +120,28 @@ async function fixture(t: TestContext) {
     name: 'Another connection',
   })
   const otherRuntime = createTestRuntime(store, otherSource)
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    closeAll: async () => {},
-    closeConnection: async () => {},
-    closeRuntime: async () => {},
-    notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    async paneAction(
-      id: string,
-      _pane: unknown,
-      command: { action: string },
-      authorized: () => boolean,
-    ) {
-      if (!authorized()) throw new Error('Pane changed')
-      requests.push(`pane.${command.action}`)
-      notifyStarted?.()
-      await hold
-      if (fail) throw new Error('Close refused')
-      if (command.action === 'close' && lastPane) {
-        const index = tabs.findIndex((tab) => tab.tab_id === store.directory.find(id)?.nativeTabId)
-        if (index >= 0) tabs.splice(index, 1)
-      }
+  const app = testApp(store, {
+    terminals: {
+      async paneAction(
+        id: string,
+        _pane: unknown,
+        command: { action: string },
+        authorized: () => boolean,
+      ) {
+        if (!authorized()) throw new Error('Pane changed')
+        requests.push(`pane.${command.action}`)
+        notifyStarted?.()
+        await hold
+        if (fail) throw new Error('Close refused')
+        if (command.action === 'close' && lastPane) {
+          const index = tabs.findIndex(
+            (tab) => tab.tab_id === store.directory.find(id)?.nativeTabId,
+          )
+          if (index >= 0) tabs.splice(index, 1)
+        }
+      },
     },
-  } as unknown as TerminalManager)
+  })
   store.access.addSession('fixture')
   const headers = () => ({
     Authorization: 'Bearer fixture',

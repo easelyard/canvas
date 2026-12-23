@@ -8,11 +8,10 @@ import { join } from 'node:path'
 import type { Canvas, CanvasNode } from './model.ts'
 import { Store } from './state.ts'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
-import type { TerminalManager } from './terminals.ts'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 const note = (store: Store) =>
   createTestNote(store, {
@@ -46,12 +45,7 @@ async function fixture(t: TestContext) {
     name: 'Canvas',
     nodes: [draft, terminal],
   })
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-    { assets },
-  )
+  const app = testApp(store, { assets })
   const request = (path: string, method = 'POST', body: unknown = {}, session = 'first') =>
     app.request(`http://localhost${path}`, {
       method,

@@ -7,7 +7,7 @@ import type { RuntimeSnapshot } from '../runtimes.ts'
 import type { AppEnv } from './context.ts'
 
 export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
-  const { store, account, terminals, options } = c.var.app
+  const { store, accounts, terminals, watchers } = c.var.app
   const session = c.var.session
   const encoder = new TextEncoder()
   let controller: ReadableStreamDefaultController<Uint8Array>
@@ -109,7 +109,7 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     if (!closed && checkSession())
       controller.enqueue(
         encoder.encode(
-          `event: account\ndata: ${JSON.stringify({ username: account.username })}\n\n`,
+          `event: account\ndata: ${JSON.stringify({ username: accounts.account.username })}\n\n`,
         ),
       )
   }
@@ -154,8 +154,8 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
       // Listening comes first, so the reading this browser causes reaches it. The state goes
       // first all the same: those readings arrive later. A session that ended meanwhile closes
       // the stream here, which ends both.
-      listed = options.watchers?.changes.subscribe(publishListing)
-      viewing = options.watchers?.view()
+      listed = watchers.changes.subscribe(publishListing)
+      viewing = watchers.view()
       // State and the page key arrive together before any updates.
       if (checkSession()) controller.enqueue(encoder.encode(stateEvent() + deviceEvent()))
     },

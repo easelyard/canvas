@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEVICE_QUIET_MS, type DeviceEvent } from '../shared/presence.ts'
-import { createApp } from './app.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
+import { testApp } from './test-app.ts'
 
 const profile = {
   id: 'cvd_111111111111',
@@ -18,9 +17,7 @@ test('a stream owns one visible view and sends only changed avatars, even to a s
   t.after(() => store.close())
   store.access.addSession('first')
   store.access.addSession('second')
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-  } as unknown as TerminalManager)
+  const app = testApp(store)
   const request = (path: string, method = 'GET', body?: unknown, session = 'first') =>
     app.request('http://localhost/api/' + path, {
       method,

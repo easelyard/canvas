@@ -5,22 +5,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { crc32, deflateSync } from 'node:zlib'
-import { createApp } from './app.ts'
 import { canvasSchema, type CanvasView } from './model.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import { AssetStore } from './assets.ts'
+import { testApp } from './test-app.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
 function fixture(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'canvas-backgrounds-'))
   const path = join(directory, 'canvas.db')
-  const account = { username: 'fixture', passwordHash: 'unused' }
-  const terminals = {} as TerminalManager
   let store = new Store(path)
   const assets = new AssetStore(directory, store)
-  let app = createApp(store, account, terminals, { assets })
+  let app = testApp(store, { assets })
   store.access.addSession('fixture-session')
   t.after(async () => {
     await assets.close()
@@ -71,7 +68,7 @@ function fixture(t: TestContext) {
     reopen() {
       store.close()
       store = new Store(path)
-      app = createApp(store, account, terminals, { assets })
+      app = testApp(store, { assets })
     },
   }
 }

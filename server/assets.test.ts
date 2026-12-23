@@ -7,13 +7,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hash as cryptoHash, randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import type { Readable } from 'node:stream'
 import { blobFile, blobUrl, partials, storedBlobs } from './test-blobs.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 const readStream = async (stream: Readable) => Buffer.concat(await stream.toArray())
 const streamText = async (stream: Readable) => (await readStream(stream)).toString()
@@ -31,14 +30,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
   const dir = await mkdtemp(join(tmpdir(), 'canvas-assets-'))
   const store = new Store(join(dir, 'canvas.db'))
   const assets = new AssetStore(dir, store, options)
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
-      notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    } as unknown as TerminalManager,
-    { assets },
-  )
+  const app = testApp(store, { assets })
   store.access.addSession('test')
   t.after(async () => {
     await assets.close()
@@ -80,7 +72,12 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     canvasId === 'overview'
       ? ({ staged: { kind: 'cli', runtimeId, terminalId, connection: 'Fixture' } } as const)
       : { noteId: note.id }
-  return { dir, store, assets, request, canvas, note, begin, context }
+  const read = async (file?: { hash: string; size: number }) => {
+    const body = file && (await assets.readBlob(file.hash, file.size))
+    assert(body)
+    return readStream(body)
+  }
+  return { dir, store, assets, request, canvas, note, begin, context, read }
 }
 
 test('attachments stream to private storage and publish metadata with their note', async (t) => {
@@ -108,9 +105,7 @@ test('attachments stream to private storage and publish metadata with their note
   const update = new TextDecoder().decode((await reader.read()).value)
   assert.match(update, new RegExp(asset.id))
   assert.match(update, /landscape\.png/u)
-  const read = await f.assets.read(asset.id)
-  assert(read)
-  assert.deepEqual(await readStream(read.body), content)
+  assert.deepEqual(await f.read(f.store.contents.attachment(asset.id)), content)
   const stored = await stat(blobFile(f.dir, asset.hash))
   assert.equal(stored.mode & 0o777, 0o600)
   const reopened = new Store(join(f.dir, 'canvas.db'))
@@ -129,6 +124,7 @@ test('stored files are served by type, inline without scripts, only to a session
     ['code.js', /^text\/javascript/u, sandboxed],
     ['recording.mp4', /^video\/mp4$/u, sandboxed],
     ['unknown.data', /^application\/octet-stream$/u, sandboxed],
+    ['100% done.txt', /^text\/plain/u, sandboxed],
     // The browser's own PDF viewer does not run in a sandbox.
     ['report.pdf', /^application\/pdf$/u, "default-src 'none'; frame-ancestors 'self'"],
   ] as const) {
@@ -146,8 +142,6 @@ test('stored files are served by type, inline without scripts, only to a session
   await upload.write(content)
   const path = blobUrl(await upload.complete(f.context()))
   assert.equal((await f.request(path, 'GET', undefined, false)).status, 401)
-  const attachment = await f.request(`${path}?download=1`)
-  assert.match(attachment.headers.get('content-disposition')!, /^attachment;/u)
   const head = await f.request(path, 'HEAD')
   assert.equal(head.headers.get('content-length'), String(content.length))
   assert.equal(await head.text(), '')
@@ -198,17 +192,8 @@ test('overview stages complete bytes while an upload to a deleted note keeps not
   const overview = await f.begin('overview.txt', 3)
   await overview.write(Buffer.from('abc'))
   const staged = await overview.complete(f.context('overview'))
-  assert.equal(
-    await f.assets.read(staged.id),
-    undefined,
-    'staged files are not public persistent assets',
-  )
-  const first = await f.assets.readTemporary(staged.id)
-  assert(first)
-  assert.equal(await streamText(first.body), 'abc')
-  const again = await f.assets.readTemporary(staged.id)
-  assert(again, 'native download can retry the same staged bytes until expiry')
-  assert.equal(await streamText(again.body), 'abc')
+  assert.equal(f.store.contents.attachment(staged.id), undefined, 'a staged file is not kept')
+  assert.equal(String(await f.read(f.assets.staged(staged.id)?.attachment)), 'abc')
   const deleted = await f.begin('removed.txt', 3)
   await deleted.write(Buffer.from('abc'))
   f.store.canvases.remove(f.canvas.id)
@@ -218,9 +203,9 @@ test('overview stages complete bytes while an upload to a deleted note keeps not
   assert.equal(f.store.canvases.get(f.canvas.id), undefined)
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [staged.hash], 'only the staged copy owns these bytes')
-  f.assets.discardTemporary(staged.id)
+  f.assets.discardStaged(staged.id)
   await f.assets.collect()
-  assert.equal(await f.assets.readTemporary(staged.id), undefined)
+  assert.equal(f.assets.staged(staged.id), undefined)
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [])
 })
@@ -233,12 +218,12 @@ test('temporary uploads expire without interrupting a reader or deleting persist
   const upload = await f.begin('temporary.txt', 6)
   await upload.write(Buffer.from('staged'))
   const staged = await upload.complete(f.context('overview'))
-  const read = await f.assets.readTemporary(staged.id)
-  assert(read)
+  const opened = await f.assets.readBlob(staged.hash, staged.size)
+  assert(opened)
   await waitForRemoval(blobFile(f.dir, staged.hash))
-  assert.equal(await f.assets.readTemporary(staged.id), undefined)
+  assert.equal(f.assets.staged(staged.id), undefined)
   assert.equal(
-    await streamText(read.body),
+    await streamText(opened),
     'staged',
     'an already opened file remains readable after expiry unlinks its name',
   )
@@ -258,9 +243,9 @@ test('restart recovery removes interrupted writes and unowned blobs and keeps st
   await writeFile(blobFile(f.dir, orphan), 'crashed before its owner', { mode: 0o600 })
   const restarted = new AssetStore(f.dir, f.store)
   try {
-    const saved = await restarted.read(asset.id)
-    assert(saved)
-    assert.equal(await streamText(saved.body), 'kept')
+    const next = await restarted.begin({ filename: 'next.txt', size: 1 })
+    await next.abort()
+    assert.equal(await readFile(blobFile(f.dir, asset.hash), 'utf8'), 'kept')
     assert.deepEqual(await partials(f.dir), [])
     assert.equal(await readFile(join(f.dir, 'tmp', 'unmanaged.txt'), 'utf8'), 'unmanaged')
     assert.deepEqual(await storedBlobs(f.dir), [asset.hash])
@@ -278,7 +263,7 @@ test('closing asset storage forgets staged uploads without deleting persistent a
   await upload.write(Buffer.from('temp'))
   const temporary = await upload.complete(f.context('overview'))
   await f.assets.close()
-  assert.equal(await f.assets.readTemporary(temporary.id), undefined)
+  assert.equal(f.assets.staged(temporary.id), undefined)
   assert.deepEqual(await partials(f.dir), [])
   assert.equal(await readFile(blobFile(f.dir, permanent.hash), 'utf8'), 'kept')
 })
@@ -309,7 +294,7 @@ test('identical content is stored once, and its blob outlives every owner but th
   await f.assets.collect()
   assert.equal(f.store.contents.attachment(first.id), undefined)
   assert.deepEqual(await storedBlobs(f.dir), [first.hash], 'the staged download still owns it')
-  f.assets.discardTemporary(staged.id)
+  f.assets.discardStaged(staged.id)
   await f.assets.collect()
   assert.deepEqual(await storedBlobs(f.dir), [])
   assert.equal(f.store.contents.blobSize(first.hash), undefined)

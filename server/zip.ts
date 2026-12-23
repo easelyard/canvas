@@ -4,7 +4,10 @@ import type { AssetStore } from './assets.ts'
 import { contentDisposition, type DownloadResponse } from './media.ts'
 
 /** Both direct downloads and media tickets serve the same streaming, uncompressed archive. */
-export function assetArchive(asset: AssetView, store: AssetStore): DownloadResponse {
+export function assetArchive(
+  asset: AssetView,
+  store: Pick<AssetStore, 'readBlob'>,
+): DownloadResponse {
   async function* read({ path, current }: AssetFileView) {
     const body = await store.readBlob(current.hash, current.size)
     if (!body) throw new Error(`File missing from storage: ${path}`)

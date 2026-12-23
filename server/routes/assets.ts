@@ -1,11 +1,11 @@
 // Assets: their uploads, files, versions, association, deletion, archives and cards.
 import { Readable } from 'node:stream'
+import type { ReadableStream } from 'node:stream/web'
 import { Hono } from 'hono'
 import { requireFileBytes, requireSession } from './access.ts'
 import { z } from 'zod'
-import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
+import { assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
-import { assetArchive } from '../zip.ts'
 import {
   assetNameValue,
   MAX_ASSET_DESCRIPTION,
@@ -18,8 +18,6 @@ import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { nodeLayoutSchema, connectionKey, type Connection } from '../model.ts'
 import type { Store } from '../state.ts'
 import type { AppEnv } from './context.ts'
-import { captureAddress } from '../capture-address.ts'
-import { OriginPreviewError } from '../origin-preview.ts'
 
 const hashSchema = z.string().refine(isBlobHash, 'Invalid content hash')
 const fileSchema = z
@@ -46,11 +44,6 @@ const associated = (store: Store, value: z.infer<typeof associationSchema> | nul
     throw new Error('Terminal not found')
   return value ?? undefined
 }
-const conflict = (error: unknown) =>
-  error instanceof AssetConflict
-    ? { error: error.message, code: 'asset-conflict', paths: error.paths }
-    : undefined
-
 // Timelines, a page at a time: every Asset, or one terminal's, or those one kind of write made.
 const pageSchema = associationSchema.partial().extend({
   order: z.enum(['created', 'updated']).default('created'),
@@ -91,21 +84,15 @@ export const assetsApi = new Hono<AppEnv>()
       (isSystemCanvas(input.canvas.canvasId) || !store.canvases.get(input.canvas.canvasId))
     )
       return c.json({ error: 'Canvas not found' }, 404)
-    try {
-      const asset = records.create({
-        provenance: { kind: 'upload' },
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        description: input.description,
-        association: associated(store, input.association),
-        files: input.files,
-        ...(input.canvas ? { card: input.canvas } : {}),
-      })
-      return c.json(asset, 201)
-    } catch (error) {
-      const body = conflict(error)
-      if (body) return c.json(body, 409)
-      throw error
-    }
+    const asset = records.create({
+      provenance: { kind: 'upload' },
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      description: input.description,
+      association: associated(store, input.association),
+      files: input.files,
+      ...(input.canvas ? { card: input.canvas } : {}),
+    })
+    return c.json(asset, 201)
   })
   .post('/api/assets/:id/files', async (c) => {
     const records = c.var.app.store.assets
@@ -118,18 +105,8 @@ export const assetsApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    try {
-      return c.json(
-        records.addFiles(c.req.param('id'), input.files, {
-          ...input,
-          provenance: { kind: 'upload' },
-        }),
-      )
-    } catch (error) {
-      const body = conflict(error)
-      if (body) return c.json(body, 409)
-      throw error
-    }
+    const provenance = { kind: 'upload' } as const
+    return c.json(records.addFiles(c.req.param('id'), input.files, { ...input, provenance }))
   })
   .patch('/api/assets/:id', async (c) => {
     const { store } = c.var.app
@@ -177,13 +154,6 @@ export const assetsApi = new Hono<AppEnv>()
     c.var.app.store.assets.markRead(c.req.param('id'))
     return c.body(null, 204)
   })
-  .get('/api/assets/:id/archive', (c) => {
-    const { store, options } = c.var.app
-    const asset = store.assets.get(c.req.param('id'))
-    if (!asset || !options.assets) return c.json({ error: 'Asset not found' }, 404)
-    const { body, headers } = assetArchive(asset, options.assets)
-    return c.newResponse(Readable.toWeb(body) as ReadableStream, 200, headers)
-  })
   .post('/api/canvases/:id/assets', async (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
@@ -203,7 +173,7 @@ export const assetsApi = new Hono<AppEnv>()
   })
   // A temporary preview of `canvas open` or of a scanned file, kept as an Asset of its terminal.
   .post('/api/downloads/:ticket/asset', async (c) => {
-    const { store, options } = c.var.app
+    const { store, downloads } = c.var.app
     const records = store.assets
     const { to, replace } = z
       .object({
@@ -212,7 +182,7 @@ export const assetsApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    const staged = options.staged?.(c.req.param('ticket'), c.var.session)
+    const staged = downloads.staged(c.req.param('ticket'), c.var.session)
     if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
     // Its origin counts only while its connection still has the address it was read at; the
     // provenance records where it was read whatever became of that.
@@ -233,51 +203,9 @@ export const assetsApi = new Hono<AppEnv>()
       connection: store.resolveRuntime(runtimeId)?.connection.name ?? staged.from.connection,
       ...(window ? { window } : {}),
     }
-    try {
-      if (to) return c.json(records.addFiles(to, [file], { replace, provenance }).asset)
-      return c.json(
-        records.create({ provenance, association: { runtimeId, terminalId }, files: [file] }),
-        201,
-      )
-    } catch (error) {
-      const body = conflict(error)
-      if (body) return c.json(body, 409)
-      throw error
-    }
-  })
-  // HTML and Markdown files that came from a connection preview from their original directory.
-  .post('/api/assets/:id/preview', async (c) => {
-    const { store, options } = c.var.app
-    const body = z
-      .object({
-        path: z.string(),
-        version: z.number().int().positive().optional(),
-        apiBase: z.string().max(2048),
-      })
-      .strict()
-      .parse(await c.req.json())
-    const file = store.assets.file(c.req.param('id'), assetPath(body.path), body.version)
-    if (!file || !options.previewOrigin)
-      return c.json(
-        { error: 'Original preview unavailable', code: 'origin-preview-unavailable' },
-        404,
-      )
-    let publicBase: string
-    try {
-      publicBase = captureAddress(body.apiBase, c.req.header('x-forwarded-prefix'))
-    } catch {
-      return c.json({ error: 'Invalid Canvas API base', code: 'origin-preview-invalid-base' }, 400)
-    }
-    try {
-      return c.json(await options.previewOrigin(file.origin, c.var.session, publicBase))
-    } catch (error) {
-      if (error instanceof OriginPreviewError)
-        return c.json(
-          { error: error.message, code: error.code },
-          error.code === 'origin-preview-unavailable' ? 404 : 502,
-        )
-      throw error
-    }
+    if (to) return c.json(records.addFiles(to, [file], { replace, provenance }).asset)
+    const association = { runtimeId, terminalId }
+    return c.json(records.create({ provenance, association, files: [file] }), 201)
   })
   .get('/api/settings/asset-prune', (c) => {
     const limit = z.coerce.number().int().min(0).max(1000).parse(c.req.query('limit'))
@@ -290,8 +218,7 @@ export const assetsUploadApi = new Hono<AppEnv>().post(
   requireSession,
   requireFileBytes,
   async (c) => {
-    const { store, options } = c.var.app
-    if (!options.assets) return c.json({ error: 'File storage unavailable' }, 503)
+    const { store, assets } = c.var.app
     const size = z.coerce
       .number()
       .int()
@@ -309,9 +236,9 @@ export const assetsUploadApi = new Hono<AppEnv>().post(
     try {
       const body = c.req.raw.body
       const chunks: AsyncIterable<Uint8Array> = body
-        ? Readable.fromWeb(body as import('node:stream/web').ReadableStream)
+        ? Readable.fromWeb(body as ReadableStream)
         : Readable.from([])
-      return c.json(await options.assets.receive(chunks, size, controller.signal), 201)
+      return c.json(await assets.receive(chunks, size, controller.signal), 201)
     } finally {
       c.req.raw.signal.removeEventListener('abort', abort)
       store.off('sessions', check)

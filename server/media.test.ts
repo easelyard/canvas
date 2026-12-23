@@ -9,10 +9,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { MediaTickets } from './media.ts'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
+import type { DownloadService } from './downloads.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import { blobUrl } from './test-blobs.ts'
+import { testApp } from './test-app.ts'
 
 const blob = `/api/blobs/${'a'.repeat(64)}`
 
@@ -22,30 +22,24 @@ async function fixture(t: TestContext) {
   store.access.addSession('owner')
   store.access.addSession('other')
   const bytes = Buffer.from('%PDF-1.7\nfixture\n%%EOF\n')
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-    {
-      allowedOrigins: new Set(['https://canvas.example.com']),
-      openDownload: async (id, session) =>
+  const file = { hash: 'a'.repeat(64), filename: 'report.pdf', size: bytes.length }
+  const app = testApp(store, {
+    allowedOrigins: new Set(['https://canvas.example.com']),
+    assets: {
+      readBlob: async (_hash, _size, range) => {
+        const read = range ? bytes.subarray(range.start, range.end + 1) : bytes
+        return Readable.from([read.subarray(0, 8), read.subarray(8)])
+      },
+    },
+    downloads: {
+      staged: (id, session) =>
         id === 'file' && session === 'owner'
-          ? {
-              body: Readable.from([bytes.subarray(0, 8), bytes.subarray(8)]),
-              headers: {
-                'Content-Type': 'application/pdf',
-                'Content-Length': String(bytes.length),
-                'Content-Disposition': 'attachment; filename="report.pdf"',
-              },
-              previewHeaders: {
-                'Content-Type': 'application/pdf',
-                'Content-Length': String(bytes.length),
-                'Content-Disposition': 'inline; filename="report.pdf"',
-              },
-            }
+          ? ({ attachment: { ...file, mime: 'application/pdf' } } as ReturnType<
+              DownloadService['staged']
+            >)
           : undefined,
     },
-  )
+  })
   t.after(async () => {
     store.close()
     await rm(dir, { recursive: true, force: true })
@@ -117,7 +111,7 @@ test('media tickets authorize exact objects and stream reusable PDF range, previ
   )
   for (const path of [
     '/api/state',
-    '/api/downloads/file?preview=1',
+    '/api/downloads/file?query',
     `https://other.test${blob}/file`,
     blob + '/../state',
     '/api/blobs/not-a-hash/file',
@@ -220,12 +214,7 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
     await act()
     return opened.reduce((total, stream) => total + stream.bytesRead, 0)
   }
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-    { assets },
-  )
+  const app = testApp(store, { assets })
   let url = ''
   const issued = await bytesRead(async () => {
     const response = await app.request('http://fixture/api/media-tickets', {

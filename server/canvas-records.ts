@@ -155,11 +155,11 @@ export class CanvasRecords {
   }
 
   /** Compare only edited geometry, then publish one committed layout snapshot. */
-  applyLayout(id: string, changes: LayoutUpdate[]): Canvas | undefined {
+  applyLayout(id: string, changes: LayoutUpdate[]): Canvas {
     let normalGeometryChanged = false
     using transaction = this.store.begin()
     const canvas = this.get(id)
-    if (!canvas) return
+    if (!canvas) throw new Error('Canvas not found')
     const pending = new Map(changes.map((change) => [change.id, change]))
     if (pending.size !== changes.length) throw new Error('Duplicate layout node')
     for (const node of canvas.nodes) {

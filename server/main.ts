@@ -51,7 +51,6 @@ if (!hosts.length) throw new Error('CANVAS_HOST requires a listening address')
 const port = Number(process.env.CANVAS_PORT ?? 3010)
 const dataDir = process.env.CANVAS_DATA_DIR ?? join(homedir(), '.local/share/canvas')
 const accounts = new AccountStore(dataDir)
-const account = accounts.account
 const store = new Store(join(dataDir, 'canvas.db'))
 terminalMode.set(store.settings().terminalTheme)
 store.on('terminal-theme', (mode) => terminalMode.set(mode))
@@ -137,36 +136,35 @@ const commands = new CommandSockets({
 const machineSockets = new MachineSockets({ store, connect, commands })
 const windowFiles = new WindowFileService({ store, assets, terminals, downloads })
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
-const app = createApp(store, account, terminals, {
-  completionReads,
-  watchers,
-  updateAccount: (username, password) => accounts.update(username, password),
+const app = createApp({
+  store,
+  accounts,
   allowedOrigins,
-  openDownload: (ticket, session) => downloads.open(ticket, session),
-  previewFile: (ticket, session, publicBase) =>
-    originPreviews.open(downloads.staged(ticket, session)?.origin, session, publicBase),
-  closeOpenCommands: (connectionId) => {
-    machines.stop(connectionId)
-    // Retire the foreground, command and stream sockets together, including pending handshakes.
-    machineSockets.closeConnection(connectionId)
-    releaseConnection(connectionId)
-    uploads.closeConnection(connectionId)
-    windowFiles.closeConnection(connectionId)
-    urlForwards.closeConnection(connectionId)
-    captures.closeConnection(connectionId)
-    downloads.closeConnection(connectionId)
-    references.closeConnection(connectionId)
-  },
   assets,
-  uploads,
-  windowFiles,
-  recordings,
-  live,
-  staged: (ticket, session) => downloads.staged(ticket, session),
-  previewOrigin: (origin, session, base) => originPreviews.open(origin, session, base),
-  openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
   automation,
-  stopCapture: (id, session) => captures.stop(id, session),
+  captures,
+  completionReads,
+  downloads,
+  live,
+  originPreviews,
+  recordings,
+  terminals,
+  uploads,
+  urlForwards,
+  watchers,
+  windowFiles,
+  closeConnection(id) {
+    machines.stop(id)
+    // Retire the foreground, command and stream sockets together, including pending handshakes.
+    machineSockets.closeConnection(id)
+    releaseConnection(id)
+    uploads.closeConnection(id)
+    windowFiles.closeConnection(id)
+    urlForwards.closeConnection(id)
+    captures.closeConnection(id)
+    downloads.closeConnection(id)
+    references.closeConnection(id)
+  },
 })
 app.get('/api/*', (c) => c.json({ error: 'Not found' }, 404))
 app.use('*', async (c, next) => {

@@ -4,22 +4,18 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createApp } from './app.ts'
 import type { ComposerView, NoteNode } from './model.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import { divider } from '../shared/sections.ts'
 import { WriteOrder, parseWriteMark } from './write-order.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-write-order-'))
   const store = new Store(join(dir, 'canvas.db'))
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    closeAll: async () => {},
-    notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-  } as unknown as TerminalManager)
+  const app = testApp(store)
   store.access.addSession('test')
   t.after(() => {
     store.close()

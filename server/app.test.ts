@@ -1,11 +1,10 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { createApp } from './app.ts'
 import { connectionKey, type Connection, type Runtime } from './model.ts'
 import { Store } from './state.ts'
 import { hashPassword } from './auth.ts'
-import type { TerminalManager } from './terminals.ts'
 import { buildInfo } from './build-info.ts'
+import { testApp } from './test-app.ts'
 
 const password = 'fixture-password'
 const account = { username: 'test', passwordHash: hashPassword(password) }
@@ -20,10 +19,10 @@ function fixture(t: TestContext) {
     closed.push(id)
     await afterClose?.()
   }
-  const app = createApp(store, account, {
-    closeConnection: close,
-    closeRuntime: close,
-  } as unknown as TerminalManager)
+  const app = testApp(store, {
+    accounts: { account },
+    terminals: { closeConnection: close, closeRuntime: close },
+  })
   const call = (
     path: string,
     method = 'GET',

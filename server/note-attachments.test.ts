@@ -8,12 +8,11 @@ import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import type { NoteNodeView } from './model.ts'
 import { Store } from './state.ts'
-import { createApp } from './app.ts'
 import { receiveFile } from './canvas-files.ts'
 import { CARD_REMOVAL_UNDO_MS } from '../shared/card-removal.ts'
-import type { TerminalManager } from './terminals.ts'
 import { attachmentKept, blobUrl, storedBlobs } from './test-blobs.ts'
 import { testCanvasId } from './test-ids.ts'
+import { testApp } from './test-app.ts'
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-note-assets-')),
@@ -22,12 +21,7 @@ async function fixture(t: TestContext) {
   store.access.addSession('fixture')
   const note = createTestNote(store, { content: 'Draft', color: 'blue' })
   const canvas = store.canvases.save({ id: testCanvasId(), name: 'A', nodes: [note] })
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
-    { assets },
-  )
+  const app = testApp(store, { assets })
   t.after(async () => {
     await assets.close()
     store.close()

@@ -1,52 +1,43 @@
 // The HTTP app: one typed environment, public and protected APIs, uploads, and errors.
 import { Hono } from 'hono'
-import { cliPayload } from './cli-payload.ts'
 import { z } from 'zod'
-import { allowedOrigin, bearerToken } from './auth.ts'
-import type { Account } from './account.ts'
-import { BackgroundError } from './backgrounds.ts'
-import type { Connection } from './model.ts'
-import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
-import { WriteOrder } from './write-order.ts'
-import type { AppEnv, AppOptions, RouteContext } from './routes/context.ts'
+import { allowedOrigin, bearerToken, PasswordAttempts } from './auth.ts'
+import { cliPayload } from './cli-payload.ts'
+import { MediaFiles } from './media-files.ts'
+import { MediaTickets } from './media.ts'
 import { jsonBodyLimit, requireJson, requireJsonBody, requireSession } from './routes/access.ts'
-import { authApi, authPublicApi } from './routes/auth.ts'
-import { connectionsApi } from './routes/connections.ts'
-import { workspaceApi } from './routes/workspace.ts'
-import { eventsApi } from './routes/events.ts'
-import { canvasesApi, canvasImageUploadApi } from './routes/canvases.ts'
 import { assetsApi, assetsUploadApi } from './routes/assets.ts'
-import { filesApi, filesUploadApi, mediaApi, mediaPublicApi } from './routes/files.ts'
-import { windowsApi, windowsUploadApi } from './routes/windows.ts'
-import { recordingApi } from './routes/recording.ts'
-import { liveApi } from './routes/live.ts'
+import { authApi, authPublicApi } from './routes/auth.ts'
 import { automationApi } from './routes/automation.ts'
+import { canvasesApi, canvasImageUploadApi } from './routes/canvases.ts'
 import { capturesApi } from './routes/captures.ts'
+import { connectionsApi } from './routes/connections.ts'
+import type { AppEnv, AppServices, RouteContext } from './routes/context.ts'
+import { answerError } from './routes/errors.ts'
+import { eventsApi } from './routes/events.ts'
+import { filesApi, filesUploadApi, mediaApi, mediaPublicApi } from './routes/files.ts'
+import { liveApi } from './routes/live.ts'
+import { previewsApi } from './routes/previews.ts'
+import { recordingApi } from './routes/recording.ts'
+import { windowsApi, windowsUploadApi } from './routes/windows.ts'
+import { workspaceApi } from './routes/workspace.ts'
+import { WriteOrder } from './write-order.ts'
 
-export type { Account } from './account.ts'
-
-export function createApp(
-  store: Store,
-  account: Account,
-  terminals: TerminalManager,
-  options: AppOptions = {},
-) {
-  const app = new Hono<AppEnv>()
-  const origins = options.allowedOrigins || new Set<string>()
+export function createApp(services: AppServices) {
+  const { store, allowedOrigins } = services
+  const mediaFiles = new MediaFiles(services)
   const context: RouteContext = {
-    store,
-    account,
-    terminals,
-    options,
+    ...services,
     order: new WriteOrder(),
-    origins,
-    getConnection(id: string) {
-      const connection = store.get<Connection>('connection', id)
-      if (!connection) throw new Error('Connection not found')
-      return connection
-    },
+    passwordAttempts: new PasswordAttempts(),
+    mediaFiles,
+    mediaTickets: new MediaTickets(
+      (session) => store.access.hasSession(session),
+      (path, session, download) => mediaFiles.read(path, session, download),
+      allowedOrigins,
+    ),
   }
+  const app = new Hono<AppEnv>()
 
   // Every API handler reaches its services through the one typed environment, and only /api.
   app.use('/api/*', async (c, next) => {
@@ -57,7 +48,7 @@ export function createApp(
     c.header('Cache-Control', 'no-store')
     c.header('X-Content-Type-Options', 'nosniff')
     const origin = c.req.header('origin')
-    if (origin && !allowedOrigin(origin, new URL(c.req.url).origin, origins))
+    if (origin && !allowedOrigin(origin, new URL(c.req.url).origin, allowedOrigins))
       return c.json({ error: 'Request origin rejected' }, 403)
     if (origin) {
       c.header('Access-Control-Allow-Origin', origin)
@@ -116,6 +107,7 @@ export function createApp(
   protectedApi.route('/', automationApi)
   protectedApi.route('/', capturesApi)
   protectedApi.route('/', mediaApi)
+  protectedApi.route('/', previewsApi)
 
   // Uploads guard themselves, byte requests are not JSON, and each upload has its own limit.
   const uploads = new Hono<AppEnv>()
@@ -130,18 +122,6 @@ export function createApp(
   app.route('/', imageUploads)
   app.route('/', protectedApi)
 
-  app.onError((error, c) => {
-    if (error instanceof BackgroundError) return c.json({ error: error.message }, error.status)
-    if (error instanceof z.ZodError)
-      return c.json(
-        {
-          error: error.issues
-            .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-            .join('; '),
-        },
-        400,
-      )
-    return c.json({ error: error.message }, 400)
-  })
+  app.onError(answerError)
   return app
 }

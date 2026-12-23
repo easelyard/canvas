@@ -1,6 +1,6 @@
-import { idPattern } from '../../shared/ids.ts'
-// Request bodies the API accepts.
+// Request bodies and queries the API accepts.
 import { z } from 'zod'
+import { idPattern } from '../../shared/ids.ts'
 import {
   canvasSchema,
   itemSchema,
@@ -81,6 +81,13 @@ export const connectionPathSchema = z
   .string()
   .max(8192)
   .regex(/^(?:\/|~\/)[^\x00-\x1f\x7f-\x9f]*$/u)
+/** The file whose bytes an upload carries. */
+export const fileQuerySchema = z
+  .object({
+    filename: z.string().min(1).max(255),
+    size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  })
+  .strict()
 /** Pasted files that name content this server stores, to attach without copying bytes. */
 export const storedFilesSchema = z
   .array(

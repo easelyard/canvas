@@ -287,7 +287,7 @@ export class AssetStore {
 
   private stage(attachment: Attachment, origin: FileOrigin | undefined, from: StagedFrom) {
     const ttl = this.options.temporaryTtlMs ?? 60 * 60_000
-    const timer = setTimeout(() => this.discardTemporary(attachment.id), ttl)
+    const timer = setTimeout(() => this.discardStaged(attachment.id), ttl)
     timer.unref()
     this.stagedFiles.set(attachment.id, {
       attachment,
@@ -328,42 +328,15 @@ export class AssetStore {
     }
   }
 
-  async read(
-    id: string,
-    range?: { start: number; end: number },
-  ): Promise<{ body: Readable; attachment: Attachment } | undefined> {
-    if (this.closed) return undefined
-    await this.initialize()
-    const attachment = this.store.contents.attachment(id)
-    const body = attachment && (await this.readBlob(attachment.hash, attachment.size, range))
-    return body ? { body, attachment } : undefined
-  }
-
-  async readTemporary(
-    id: string,
-    range?: { start: number; end: number },
-  ): Promise<{ body: Readable; attachment: Attachment } | undefined> {
-    if (this.closed) return undefined
-    await this.initialize()
-    const staged = this.stagedFiles.get(id)
-    if (!staged) return undefined
-    if (staged.expiresAt <= Date.now()) {
-      this.discardTemporary(id)
-      return undefined
-    }
-    const body = await this.readBlob(staged.attachment.hash, staged.attachment.size, range)
-    return body ? { body, attachment: staged.attachment } : undefined
-  }
-
-  /** A staged download's file, for turning a temporary preview into a stored one. */
-  temporaryAttachment(id: string) {
+  /** A staged file, with where it came from; undefined once it expired. */
+  staged(id: string) {
     const staged = this.stagedFiles.get(id)
     return staged && staged.expiresAt > Date.now()
       ? { attachment: staged.attachment, origin: staged.origin, from: staged.from }
       : undefined
   }
 
-  discardTemporary(id: string): void {
+  discardStaged(id: string): void {
     const staged = this.stagedFiles.get(id)
     if (!staged) return
     clearTimeout(staged.timer)

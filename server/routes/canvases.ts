@@ -1,6 +1,7 @@
 // Canvases, their cards, notes, layout and backgrounds.
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 import { requireBackgroundImage, requireSession } from './access.ts'
 import { randomBytes } from 'node:crypto'
 import { newId } from '../../shared/ids.ts'
@@ -9,7 +10,6 @@ import {
   canvasSchema,
   defaultNoteLayout,
   isTerminalNode,
-  LayoutConflict,
   nodeLayoutSchema,
   type Canvas,
 } from '../model.ts'
@@ -21,7 +21,6 @@ import {
   backgroundContentType,
   validateBackground,
   readBackground,
-  storedBackgroundContentType,
 } from '../backgrounds.ts'
 import type { AppEnv } from './context.ts'
 import {
@@ -39,6 +38,19 @@ import {
 /** A card may only use the id issued for this live window. */
 function validReferences(store: Store, nodes: Canvas['nodes']) {
   return nodes.every((node) => !isTerminalNode(node) || !!store.directory.find(node.id))
+}
+
+const requireCanvas = (store: Store, id: string) => {
+  const canvas = store.canvases.get(id)
+  if (!canvas) throw new HTTPException(404, { message: 'Canvas not found' })
+  return canvas
+}
+const refuseSystemCanvas = (id: string) => {
+  if (isSystemCanvas(id)) throw new HTTPException(403, { message: 'System canvases are read-only' })
+}
+const editableCanvas = (store: Store, id: string) => {
+  refuseSystemCanvas(id)
+  return requireCanvas(store, id)
 }
 
 const standaloneNoteSchema = noteCreateSchema.pick({ title: true, content: true, color: true })
@@ -71,27 +83,21 @@ export const canvasesApi = new Hono<AppEnv>()
   })
   .patch('/api/canvases/:id', async (c) => {
     const { store } = c.var.app
-    const id = c.req.param('id')
-    if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const patch = canvasPatchSchema.parse(await c.req.json())
-    const canvas = store.canvases.get(id)
-    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
+    const canvas = editableCanvas(store, c.req.param('id'))
     return c.json(store.canvases.view(store.canvases.save({ ...canvas, ...patch })))
   })
   .delete('/api/canvases/:id', (c) => {
     const { store } = c.var.app
-    if (isSystemCanvas(c.req.param('id')))
-      return c.json({ error: 'System canvases are read-only' }, 403)
-    store.canvases.remove(c.req.param('id'))
+    const id = c.req.param('id')
+    refuseSystemCanvas(id)
+    store.canvases.remove(id)
     return c.json({ ok: true })
   })
   .post('/api/canvases/:id/nodes', async (c) => {
     const { store } = c.var.app
-    const id = c.req.param('id')
-    if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const { nodes } = nodeListSchema.parse(await c.req.json())
-    const canvas = store.canvases.get(id)
-    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
+    const canvas = editableCanvas(store, c.req.param('id'))
     if (!validReferences(store, nodes)) return c.json({ error: 'Terminal changed' }, 409)
     for (const node of nodes)
       if (!canvas.nodes.some((existing) => existing.id === node.id)) canvas.nodes.push(node)
@@ -99,11 +105,8 @@ export const canvasesApi = new Hono<AppEnv>()
   })
   .post('/api/canvases/:id/notes', async (c) => {
     const { store } = c.var.app
-    const id = c.req.param('id')
-    if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const value = noteCreateSchema.parse(await c.req.json())
-    const canvas = store.canvases.get(id)
-    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
+    const canvas = editableCanvas(store, c.req.param('id'))
     const note = {
       id: newId('note', randomBytes(12)),
       type: 'note' as const,
@@ -123,11 +126,10 @@ export const canvasesApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    if (isSystemCanvas(id) || isSystemCanvas(input.sourceCanvasId))
-      return c.json({ error: 'System canvases are read-only' }, 403)
-    const sourceCanvas = store.canvases.get(input.sourceCanvasId)
-    if (!sourceCanvas || !store.canvases.get(id)) return c.json({ error: 'Canvas not found' }, 404)
-    const node = sourceCanvas.nodes.find((item) => item.id === input.nodeId)
+    editableCanvas(store, id)
+    const node = editableCanvas(store, input.sourceCanvasId).nodes.find(
+      (item) => item.id === input.nodeId,
+    )
     if (!node || node.type === 'terminal') return c.json({ error: 'Shareable card not found' }, 404)
     const result = store.canvases.addReference(input.sourceCanvasId, input.nodeId, id, {
       x: input.x,
@@ -159,12 +161,11 @@ export const canvasesApi = new Hono<AppEnv>()
     const { store, order } = c.var.app
     const id = c.req.param('id'),
       mark = parseWriteMark(c.req.header('canvas-write'))
-    if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const { nodes } = layoutSchema.parse(await c.req.json())
-    const cards = store.canvases.get(id)?.nodes ?? []
+    let canvas = editableCanvas(store, id)
     // Every canvas showing a window shares its size, so that is ordered per window.
     const subject = (node: LayoutUpdate, field: LayoutField) => {
-      const card = cards.find((item) => item.id === node.id)
+      const card = canvas.nodes.find((item) => item.id === node.id)
       return card && isTerminalNode(card) && (field === 'width' || field === 'height')
         ? `window-size/${card.id}`
         : `layout/${id}/${node.id}`
@@ -182,25 +183,15 @@ export const canvasesApi = new Hono<AppEnv>()
         },
       ]
     })
-    try {
-      const canvas =
-        nodes.length && !fresh.length
-          ? store.canvases.get(id)
-          : store.canvases.applyLayout(id, fresh)
-      if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
-      for (const node of fresh)
-        for (const field of writtenFields(node)) order.record(mark, subject(node, field), [field])
-      return c.json(store.canvases.view(canvas))
-    } catch (error) {
-      if (error instanceof LayoutConflict)
-        return c.json({ error: 'Layout changed on another device', code: 'layout-conflict' }, 409)
-      throw error
-    }
+    if (fresh.length) canvas = store.canvases.applyLayout(id, fresh)
+    for (const node of fresh)
+      for (const field of writtenFields(node)) order.record(mark, subject(node, field), [field])
+    return c.json(store.canvases.view(canvas))
   })
   .delete('/api/canvases/:id/nodes/:node', (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
-    if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
+    refuseSystemCanvas(id)
     const result = store.canvases.removeCard(id, c.req.param('node'), c.var.session)
     return result
       ? c.json({ ...result, canvas: store.canvases.view(result.canvas) })
@@ -223,8 +214,7 @@ export const canvasesApi = new Hono<AppEnv>()
   .patch('/api/canvases/:id/background', async (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
-    const canvas = store.canvases.get(id)
-    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
+    const canvas = requireCanvas(store, id)
     const { opacity } = backgroundOpacitySchema.parse(await c.req.json())
     if (!store.canvases.view(canvas).background)
       return c.json({ error: 'Background not found' }, 404)
@@ -234,21 +224,9 @@ export const canvasesApi = new Hono<AppEnv>()
   .delete('/api/canvases/:id/background', (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
-    const canvas = store.canvases.get(id)
-    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
+    const canvas = requireCanvas(store, id)
     store.contents.removeCanvasBackground(id)
     return c.json(store.canvases.view(canvas))
-  })
-  .get('/api/backgrounds/:id', async (c) => {
-    const { store, options } = c.var.app
-    const image = store.contents.backgroundImage(c.req.param('id'))
-    const body = image && (await options.assets?.readBlob(image.hash, image.size))
-    if (!image || !body) return c.json({ error: 'Background not found' }, 404)
-    const bytes = Buffer.concat(await body.toArray())
-    c.header('Content-Type', storedBackgroundContentType(bytes))
-    c.header('Content-Length', String(bytes.byteLength))
-    c.header('Cross-Origin-Resource-Policy', 'same-origin')
-    return c.body(bytes)
   })
 
 // A background image is bytes, so it is not mounted with the JSON routes above.
@@ -257,9 +235,9 @@ export const canvasImageUploadApi = new Hono<AppEnv>().put(
   requireSession,
   requireBackgroundImage,
   async (c) => {
-    const { store, options } = c.var.app
+    const { store, assets } = c.var.app
     const id = c.req.param('id')
-    if (!store.canvases.get(id)) return c.json({ error: 'Canvas not found' }, 404)
+    requireCanvas(store, id)
     const rawOpacity = c.req.query('opacity')
     const opacity =
       rawOpacity === undefined
@@ -267,12 +245,9 @@ export const canvasImageUploadApi = new Hono<AppEnv>().put(
         : z.string().trim().min(1).transform(Number).pipe(opacitySchema).parse(rawOpacity)
     const image = await readBackground(c.req.raw)
     validateBackground(image, backgroundContentType(c.req.header('content-type')))
-    // A canvas can be deleted while the upload is being read.
-    if (!store.canvases.get(id) || !options.assets)
-      return c.json({ error: 'Canvas not found' }, 404)
-    const canvas = await options.assets.storeBytes(image, (hash) => {
-      const current = store.canvases.get(id)
-      if (!current) return
+    const canvas = await assets.storeBytes(image, (hash) => {
+      // The canvas may have been deleted while its image was read.
+      const current = requireCanvas(store, id)
       store.contents.setCanvasBackground(
         id,
         hash,
@@ -280,7 +255,6 @@ export const canvasImageUploadApi = new Hono<AppEnv>().put(
       )
       return current
     })
-    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     return c.json(store.canvases.view(canvas))
   },
 )

@@ -8,10 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ZipBuffer } from 'node:zlib'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
 import { Store } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
-import type { TerminalManager } from './terminals.ts'
 import { AssetConflict, UNDO_MS } from './asset-records.ts'
 import { MAX_ASSET_FILES } from '../shared/assets.ts'
 import type { AssetView } from '../shared/assets.ts'
@@ -19,6 +17,7 @@ import type { CanvasNotification } from '../shared/notification.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
 import { testCanvasId, testRuntimeId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 const upload = { kind: 'upload' } as const,
   cli = { kind: 'cli' } as const
@@ -30,14 +29,7 @@ async function fixture(t: TestContext) {
   const connection = createTestConnection(store)
   const runtime = createTestRuntime(store, connection)
   const canvas = store.canvases.save({ id: testCanvasId(), name: 'One', nodes: [] })
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
-      notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    } as unknown as TerminalManager,
-    { assets: files },
-  )
+  const app = testApp(store, { assets: files })
   store.access.addSession('owner')
   t.after(async () => {
     await files.close()

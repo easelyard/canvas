@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { TerminalChannel } from './terminal-channels.ts'
-import { createApp } from './app.ts'
 import { connectionKey, connectionRuntime, type Connection } from './model.ts'
 import { Store } from './state.ts'
 import { TerminalManager } from './terminals.ts'
 import { testConnectionId } from './test-ids.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 const connection: Connection = {
   id: testConnectionId(),
@@ -57,8 +57,9 @@ for (const method of ['PATCH', 'DELETE'] as const)
     const cleaning = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>()
     t.after(() => release.resolve())
-    const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager, {
-      closeOpenCommands: async () => {
+    const app = testApp(store, {
+      terminals: manager,
+      closeConnection: async () => {
         cleaning.resolve()
         await release.promise
       },
@@ -123,8 +124,9 @@ test('failed connection cleanup retains configuration and releases the retiremen
   })
   const key = setup(store)
   store.access.addSession('fixture')
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager, {
-    closeOpenCommands: async () => {
+  const app = testApp(store, {
+    terminals: manager,
+    closeConnection: async () => {
       throw new Error('Fixture cleanup failed')
     },
   })

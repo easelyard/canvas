@@ -13,8 +13,6 @@ import { connectionRuntime } from './model.ts'
 import { Store } from './state.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
-import type { TerminalManager } from './terminals.ts'
 import { CaptureService } from './capture.ts'
 import { CommandSockets } from './command-sockets.ts'
 import { DownloadService } from './downloads.ts'
@@ -25,6 +23,7 @@ import { cliArgs } from '../cli/test-cli.ts'
 import { partials, storedBlobs } from './test-blobs.ts'
 import { serveMachine } from './test-machine-endpoint.ts'
 import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
+import { testApp } from './test-app.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
   assert.equal(result.code, 1, result.stderr)
@@ -156,8 +155,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
   const downloads = new DownloadService(
     {
       begin,
-      readTemporary: (id, range) => assets.readTemporary(id, range),
-      temporaryAttachment: (id) => assets.temporaryAttachment(id),
+      staged: (id) => assets.staged(id),
     },
     options.idleMs,
   )
@@ -220,21 +218,17 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     return client
   }
   const machine = await serveMachine({ root, config, store, connection, commands })
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
-      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+  const app = testApp(store, {
+    assets,
+    downloads,
+    terminals: {
+      closeConnection: async (_id: string, afterClose?: () => void | Promise<void>) => {
         observations.connectionCloses++
         await afterClose?.()
       },
-    } as unknown as TerminalManager,
-    {
-      openDownload: (ticket, session) => downloads.open(ticket, session),
-      closeOpenCommands: (id) => downloads.closeConnection(id),
-      assets,
     },
-  )
+    closeConnection: (id) => downloads.closeConnection(id),
+  })
   t.after(async () => {
     downloads.close()
     references.close()
@@ -245,6 +239,8 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     store.close()
     await rm(root, { recursive: true, force: true })
   })
+  const get = (path: string, session = 'authenticated-session') =>
+    app.request(`http://canvas.test${path}`, { headers: { Authorization: `Bearer ${session}` } })
   /** Runs `canvas open -- <path>` in the pane the machine's endpoint serves. */
   const run = (
     path: string,
@@ -280,6 +276,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     references,
     receiver,
     app,
+    get,
     assets,
     store,
     canvas,
@@ -436,12 +433,8 @@ test('a staged copy previews inline as its sniffed type, sandboxed unless a PDF,
     await copyFile(f, filename, content)
     const notice = f.receiver.messages.at(-1)!
     if (mime) assert.match(String(notice.mime), new RegExp(`^${mime}`, 'u'))
-    const get = (query: string, session: string) =>
-      f.app.request(`http://canvas.test${notice.url}${query}`, {
-        headers: { Authorization: `Bearer ${session}` },
-      })
-    assert.equal((await get('?preview=1', 'other-session')).status, 404)
-    const preview = await get('?preview=1', 'authenticated-session')
+    assert.equal((await f.get(String(notice.url), 'other-session')).status, 404)
+    const preview = await f.get(String(notice.url))
     assert.equal(preview.headers.get('content-type'), notice.mime)
     assert.match(preview.headers.get('content-disposition')!, /^inline;/u)
     assert.equal(preview.headers.get('x-content-type-options'), 'nosniff')
@@ -449,9 +442,6 @@ test('a staged copy previews inline as its sniffed type, sandboxed unless a PDF,
     assert.match(policy, /default-src 'none';/u)
     assert.equal(policy.includes('sandbox'), mime !== 'application/pdf')
     assert.deepEqual(Buffer.from(await preview.arrayBuffer()), content)
-    const download = await get('?preview=1&download=1', 'authenticated-session')
-    assert.match(download.headers.get('content-disposition')!, /^attachment;/u)
-    assert.equal(download.headers.get('content-type'), 'application/octet-stream')
   }
 })
 
@@ -673,11 +663,7 @@ test('renaming a connection preserves an active copy; endpoint edits close it', 
     () => transfer.responses().some((reply) => reply.state === 'completed'),
     'rename interrupted the copy',
   )
-  const download = await f.downloads.open(transfer.id(), 'authenticated-session')
-  assert.ok(download)
-  const parts: Buffer[] = []
-  for await (const chunk of download.body) parts.push(Buffer.from(chunk))
-  assert.equal(Buffer.concat(parts).toString(), 'leftover')
+  assert.equal(await (await f.get(`/api/downloads/${transfer.id()}`)).text(), 'leftover')
 
   const interrupted = await sender(t, f, 4)
   await waitFor(
@@ -692,7 +678,7 @@ test('renaming a connection preserves an active copy; endpoint edits close it', 
     'endpoint edit did not cancel the old copy',
   )
   assert.equal(f.observations.connectionCloses, 1)
-  assert.equal(await f.downloads.open(interrupted.id(), 'authenticated-session'), undefined)
+  assert.equal(f.downloads.staged(interrupted.id(), 'authenticated-session'), undefined)
 })
 
 test('staging creation, write and commit failures fail the CLI and clean partial data', async (t) => {

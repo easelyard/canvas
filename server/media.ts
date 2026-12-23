@@ -17,7 +17,6 @@ export function contentDisposition(
 export interface DownloadResponse {
   body: Readable
   headers: Record<string, string>
-  previewHeaders?: Record<string, string>
   readRange?(start: number, end: number): Promise<Readable | undefined>
 }
 interface MediaTicket {

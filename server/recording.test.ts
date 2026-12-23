@@ -7,13 +7,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
 import { Events } from './channels.ts'
 import { RecordingService, type RecordingTerminals } from './recording.ts'
 import type { RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
 import { LiveTerminal } from './live-terminal.ts'
-import type { TerminalManager } from './terminals.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { RecordingState } from '../shared/recording.ts'
@@ -21,6 +19,7 @@ import { blobFile } from './test-blobs.ts'
 import { registerTerminal } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 import { fakeTransport, textGrid } from './test-window.ts'
+import { testApp } from './test-app.ts'
 
 /** A native window that shows whatever grid a test gives it, as the herdr client would. */
 function fakeWindow(connection: RuntimeConnection, terminalId: string, cols = 20, rows = 3) {
@@ -156,14 +155,7 @@ async function fixture(
       reopenMs: [20],
     })
   const recordings = make()
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
-      notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    } as unknown as TerminalManager,
-    { assets, recordings },
-  )
+  const app = testApp(store, { assets, recordings, live: { current: () => null } })
   store.access.addSession('owner')
   t.after(async () => {
     await recordings.close()

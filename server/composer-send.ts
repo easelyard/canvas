@@ -74,7 +74,7 @@ export async function sendComposer(
     stored.push({
       name: asset.filename,
       size: asset.size,
-      open: async () => (await assets.read(asset.id))?.body,
+      open: () => assets.readBlob(asset.hash, asset.size),
     })
   }
   const { connection, runtime } = store.requireRuntime(

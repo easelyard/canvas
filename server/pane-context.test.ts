@@ -4,11 +4,10 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createApp } from './app.ts'
 import { Store } from './state.ts'
-import type { TerminalManager } from './terminals.ts'
 import type { PanePoint, PaneRef } from '../shared/pane-context.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
+import { testApp } from './test-app.ts'
 
 // A pane menu asks which pane is under a point of the layout it was painted with. That layout is
 // the runtime's own token, minted afresh whenever the panes move, not a record anyone names: the
@@ -24,16 +23,17 @@ async function fixture(t: TestContext) {
   const runtime = createTestRuntime(store, connection)
   const id = store.directory.register(runtime.id, 'space', 'window', 'Window')
   const asked: PanePoint[] = []
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    async paneContext(_id: string, point: PanePoint) {
-      asked.push(point)
-      return { bootId: 'boot', paneId: 'pane', name: '' }
+  const app = testApp(store, {
+    terminals: {
+      async paneContext(_id: string, point: PanePoint) {
+        asked.push(point)
+        return { bootId: 'boot', paneId: 'pane', name: '' }
+      },
+      async workingDirectory(_id: string, pane?: PaneRef) {
+        return pane ? (pane.paneId === 'other' ? '/other' : undefined) : '/current'
+      },
     },
-    async workingDirectory(_id: string, pane?: PaneRef) {
-      return pane ? (pane.paneId === 'other' ? '/other' : undefined) : '/current'
-    },
-  } as unknown as TerminalManager)
+  })
   store.access.addSession('fixture')
   const ask = (layout: unknown) =>
     app.request(`http://localhost/api/terminals/${id}/pane-context`, {

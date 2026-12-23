@@ -16,8 +16,6 @@ import { DownloadService } from './downloads.ts'
 import type { Connection } from './model.ts'
 import { Store } from './state.ts'
 import { AssetStore } from './assets.ts'
-import { createApp } from './app.ts'
-import type { TerminalManager } from './terminals.ts'
 import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-content.ts'
 import { blobFile, partials } from './test-blobs.ts'
 import type { AssetView } from '../shared/assets.ts'
@@ -25,6 +23,7 @@ import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 import { setMachines, type Machines } from './machine.ts'
 import { readFileTo, regularFiles } from '../cli/internal/files.ts'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
+import { testApp } from './test-app.ts'
 
 /**
  * The machine behind a connection on this host: the file metadata check and the one file stream
@@ -76,22 +75,17 @@ async function fixture(
       return (options.readFile ?? readConnectionFile)(connection, path, signal)
     },
   })
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
+  const app = testApp(store, {
+    assets,
+    downloads,
+    windowFiles: service,
+    terminals: {
       paneMap: async (id: string) => {
         const result = await options.paneMap?.()
         return store.directory.find(id) ? result : undefined
       },
-    } as unknown as TerminalManager,
-    {
-      windowFiles: service,
-      assets,
-      openDownload: (ticket, session) => downloads.open(ticket, session),
-      staged: (ticket, session) => downloads.staged(ticket, session),
     },
-  )
+  })
   const call = (path: string, body: unknown = {}, session = 'first-session') =>
     app.request(`http://canvas.test${path}`, {
       method: 'POST',

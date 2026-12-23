@@ -159,6 +159,12 @@ export class Store extends EventEmitter {
     return resolved
   }
 
+  requireConnection(id: string): Connection {
+    const connection = this.get<Connection>('connection', id)
+    if (!connection) throw new Error('Connection not found')
+    return connection
+  }
+
   private runtimeIdsOf(connectionId: string): string[] {
     return this.list<Runtime>('runtime')
       .filter((runtime) => runtime.connectionId === connectionId)
@@ -194,7 +200,7 @@ export class Store extends EventEmitter {
 
   /** Saves a runtime; one that now names another server keeps nothing of the last one. */
   saveRuntime(input: Omit<Runtime, 'id'> & { id?: string }): Runtime {
-    if (!this.get('connection', input.connectionId)) throw new Error('Connection not found')
+    this.requireConnection(input.connectionId)
     const runtime = { ...input, id: input.id ?? newId('runtime', randomBytes(12)) }
     const { id } = runtime
     const previous = this.get<Runtime>('runtime', id)
