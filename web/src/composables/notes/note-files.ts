@@ -29,7 +29,7 @@ import { useUploadTarget } from './upload-target.ts'
 export interface NoteFileProps {
   owner: NoteOwner
   attachments: Attachment[]
-  /** Puts a finished upload into the stored note when no editor shows it. */
+  /** Puts a finished upload into the stored note when no editor takes it. */
   insertAttachment: (value: NoteInsertion) => void
   /** Keeps a mobile keyboard open until the returned function is called. */
   holdKeyboard?: () => ((returned: boolean) => void) | undefined
@@ -52,7 +52,8 @@ export function useNoteFiles(editor: () => Editor | undefined, props: Readonly<N
   })
   function insert(value: NoteInsertion) {
     const current = editor()
-    if (!current) return false
+    // A read-only editor publishes nothing, so the stored note takes the files itself.
+    if (!current?.isEditable) return false
     inserted.value = [...inserted.value, ...value.attachments]
     current.view.dispatch(closeHistory(replaceNoteRange(current.state, value)))
     current.view.dispatch(closeHistory(current.state.tr))

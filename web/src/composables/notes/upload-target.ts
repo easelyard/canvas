@@ -1,7 +1,7 @@
 import { onScopeDispose } from 'vue'
 import type { NoteInsertion, NoteOwner } from './note-uploads.ts'
 
-/** Puts a finished upload into an editor; false while the editor has no document. */
+/** Puts a finished upload into an editor; false when the editor cannot take it. */
 type Insert = (value: NoteInsertion) => boolean
 
 /** Every mounted editor, in mounting order. */

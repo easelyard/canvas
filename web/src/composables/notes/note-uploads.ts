@@ -51,7 +51,7 @@ watch(apiRevision, () => {
   pending.clear()
 })
 
-/** Puts a finished upload into the stored note, when no editor shows it. */
+/** Puts a finished upload into the stored note when no editor takes it. */
 type Store = (value: NoteInsertion) => void
 
 /** Uploads belong to the note, so changing its canvas representation does not cancel them. */
