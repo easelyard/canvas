@@ -50,11 +50,9 @@ interface StoredDelivery {
 }
 
 interface Batch {
-  key: string
   id: string
   connection: Connection
   runtime: RuntimeConnection
-  runtimeId: string
   terminalId: string
   session: string
   socket: TerminalChannel
@@ -98,16 +96,13 @@ export class UploadService {
     this.options = options
   }
 
-  private send(socket: TerminalChannel, value: object) {
-    socket.send(value)
-  }
   private progress(
     batch: Batch,
     state: 'uploading' | 'completed' | 'cancelled' | 'failed',
     error?: string,
     failedFile?: string,
   ) {
-    this.send(batch.socket, {
+    batch.socket.send({
       type: 'upload-progress',
       id: batch.id,
       state,
@@ -158,7 +153,7 @@ export class UploadService {
         tokens: request.files.map(() => randomBytes(32).toString('base64url')),
       })
       batch.tokens.forEach((token, index) => this.tokens.set(token, { batch, index }))
-      this.send(socket, {
+      socket.send({
         type: 'upload-ready',
         id,
         urls: batch.tokens.map((token) => `/api/uploads/${token}`),
@@ -178,7 +173,7 @@ export class UploadService {
   }
   /** A batch that could not start. */
   private refuse(socket: TerminalChannel, id: string, error: unknown) {
-    this.send(socket, {
+    socket.send({
       type: 'upload-progress',
       id,
       state: 'failed',
@@ -202,20 +197,17 @@ export class UploadService {
   ): Promise<Batch> {
     const total = request.files.reduce((sum, file) => sum + file.size, 0)
     if (!Number.isSafeInteger(total)) throw new Error('invalidSize')
-    const key = terminalId
-    if (this.stopped || this.batches.has(key)) throw new Error('busy')
+    if (this.stopped || this.batches.has(terminalId)) throw new Error('busy')
     const generation = this.sourceGenerations.get(connection.id) || 0
     const paste = await this.terminals.captureFilePaste(terminalId, socket)
     if (this.stopped || (this.sourceGenerations.get(connection.id) || 0) !== generation)
       throw new Error('closed')
     if (!paste || socket.readyState !== 1) throw new Error('notConnected')
-    if (this.batches.has(key)) throw new Error('busy')
+    if (this.batches.has(terminalId)) throw new Error('busy')
     const batch: Batch = {
       ...request,
-      key,
       connection,
       runtime,
-      runtimeId: runtime.id,
       terminalId,
       socket,
       session,
@@ -229,7 +221,7 @@ export class UploadService {
       lastProgress: 0,
       paste,
     }
-    this.batches.set(key, batch)
+    this.batches.set(terminalId, batch)
     this.deadline(batch)
     return batch
   }
@@ -275,7 +267,7 @@ export class UploadService {
         if (!bytes) throw new Error('fileMissing')
         let path: string
         try {
-          if (this.batches.get(current.key) !== current) return
+          if (this.batches.get(current.terminalId) !== current) return
           path = await this.options.write(
             connection,
             file,
@@ -286,7 +278,8 @@ export class UploadService {
         } finally {
           bytes.destroy()
         }
-        if (this.batches.get(current.key) !== current) return this.cleanup(connection, [path])
+        if (this.batches.get(current.terminalId) !== current)
+          return this.cleanup(connection, [path])
         this.wrote(current, path)
       }
       return await this.deliver(current, request)
@@ -301,7 +294,7 @@ export class UploadService {
     }
   }
   private written(batch: Batch, received: number) {
-    if (this.batches.get(batch.key) !== batch || batch.controller.signal.aborted) return
+    if (this.batches.get(batch.terminalId) !== batch || batch.controller.signal.aborted) return
     batch.transferred = batch.completedBytes + received
     this.deadline(batch)
     if (Date.now() - batch.lastProgress > 100) {
@@ -319,7 +312,7 @@ export class UploadService {
       )
     )
       throw new Error('windowClosed')
-    if (this.batches.get(batch.key) !== batch) return false
+    if (this.batches.get(batch.terminalId) !== batch) return false
     if (delivery && !delivery.current()) throw new Error('draftChanged')
     const segments = renderPasteSegments(batch.parts, batch.paths)
     if (
@@ -346,7 +339,7 @@ export class UploadService {
   private removeBatch(batch: Batch) {
     clearTimeout(batch.timer)
     for (const token of batch.tokens) this.tokens.delete(token)
-    if (this.batches.get(batch.key) === batch) this.batches.delete(batch.key)
+    if (this.batches.get(batch.terminalId) === batch) this.batches.delete(batch.terminalId)
   }
   private cleanup(connection: Connection, paths: string[]) {
     const cleaning = this.options
@@ -356,7 +349,7 @@ export class UploadService {
     this.closing.add(cleaning)
   }
   private fail(batch: Batch, error: string, cancelled = false, failedFile?: string) {
-    if (this.batches.get(batch.key) !== batch || batch.committed) return
+    if (this.batches.get(batch.terminalId) !== batch || batch.committed) return
     this.removeBatch(batch)
     batch.controller.abort()
     this.progress(batch, cancelled ? 'cancelled' : 'failed', error, failedFile)
@@ -416,7 +409,7 @@ export class UploadService {
         (received) => this.written(batch, received),
       )
       written = true
-      if (this.batches.get(batch.key) !== batch) {
+      if (this.batches.get(batch.terminalId) !== batch) {
         this.cleanup(batch.connection, [path])
         return 409
       }
