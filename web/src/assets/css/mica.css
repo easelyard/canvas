@@ -1,0 +1,56 @@
+@property --mica-mix {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 100%;
+}
+:is(.canvas-morph-leave, .has-feature-page) {
+  --mica-mask: 100%;
+}
+/* Fade the same wallpaper into each surface's own base color. */
+.mica,
+.app-shell > .workspace-header,
+.sidebar,
+.connections-panel,
+.sidebar-drawer:not(.mobile-layout) .canvas-controls,
+.mobile-layout .canvas-toolbar,
+.mobile-layout .minimap-panel,
+.expanded .minimap-panel {
+  &:not(.mica) {
+    --mica-mix: var(--mica-mask, var(--mica-fade, 100%));
+    @media (prefers-reduced-motion: no-preference) {
+      transition: --mica-mix var(--canvas-motion);
+    }
+  }
+  --mica-tint: color-mix(in srgb, var(--mica-base, var(--surface)) var(--mica-mix), transparent);
+  background-image: linear-gradient(var(--mica-tint), var(--mica-tint)), var(--mica-image);
+  background-repeat: no-repeat;
+  background-size: calc(var(--ui-viewport-width) * 1.5) calc(var(--ui-viewport-height) * 1.5);
+  background-position: left calc(var(--ui-viewport-width) * -0.25) top
+    calc(var(--ui-viewport-height) * -0.25);
+}
+/* Only card covers move relative to the wallpaper. */
+.mica {
+  --mica-base: var(--material);
+  --mica-mix: var(--mica-fade, 100%);
+  background-color: var(--material);
+  background-size: var(--mica-size, cover);
+  background-position: var(--mica-position, center);
+}
+.app-shell:not(.canvas-fullscreen) > .workspace-header {
+  --mica-base: var(--window-controls-color);
+}
+.app-shell > .sidebar {
+  background-position-y: calc(var(--ui-viewport-height) * -0.25 - var(--app-header-height));
+}
+.connections-panel {
+  --mica-base: var(--ui-bg);
+}
+.connections-panel,
+.mobile-layout .minimap-panel {
+  background-position-x: right calc(var(--ui-viewport-width) * -0.25);
+}
+.mobile-layout .canvas-toolbar,
+.app-shell:not(.mobile-layout) .expanded .minimap-panel,
+.sidebar-drawer:not(.mobile-layout) .canvas-controls {
+  background-position-y: bottom calc(var(--ui-viewport-height) * -0.25);
+}

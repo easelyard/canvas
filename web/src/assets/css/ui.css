@@ -46,7 +46,11 @@
   --ui-primary: var(--ui-color-primary-700);
   --ui-warning: var(--status-working);
   --ui-info: var(--ui-color-info-700);
-  --ui-text-muted: color-mix(in oklab, var(--ui-color-neutral-600) 70%, var(--ui-color-neutral-500));
+  --ui-text-muted: color-mix(
+    in oklab,
+    var(--ui-color-neutral-600) 70%,
+    var(--ui-color-neutral-500)
+  );
   --ui-text-dimmed: var(--ui-color-neutral-500);
 
   --surface: var(--ui-bg);

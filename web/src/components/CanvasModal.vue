@@ -77,3 +77,30 @@ watch(
     <template v-if="slots.footer" #footer="scope"><slot name="footer" v-bind="scope" /></template>
   </UModal>
 </template>
+
+<!-- Unscoped: the content and the overlay are the library's elements. -->
+<style>
+/* The unobstructed dialog frame: visual viewport minus window controls and safe areas.
+   --dialog-safe-top can grow, e.g. while Settings previews the display cutout. */
+.canvas-modal-content {
+  --dialog-top: calc(var(--mobile-top, 0px) + var(--window-controls-height));
+  --dialog-height: calc(
+    var(--mobile-height, var(--ui-viewport-height)) - var(--window-controls-height)
+  );
+  --dialog-frame-top: calc(var(--dialog-top) + var(--dialog-safe-top, var(--mobile-safe-top, 0px)));
+  --dialog-frame-height: calc(
+    var(--dialog-height) - var(--dialog-safe-top, var(--mobile-safe-top, 0px)) -
+      var(--mobile-safe-bottom, 0px)
+  );
+  --dialog-frame-width: calc(
+    var(--mobile-width, var(--ui-viewport-width)) - var(--ui-safe-left) - var(--ui-safe-right)
+  );
+  --dialog-center-x: calc(
+    var(--mobile-left, 0px) + var(--ui-safe-left) + var(--dialog-frame-width) / 2
+  );
+  --dialog-center-y: calc(var(--dialog-frame-top) + var(--dialog-frame-height) / 2);
+}
+.canvas-modal-overlay {
+  top: var(--window-controls-height);
+}
+</style>

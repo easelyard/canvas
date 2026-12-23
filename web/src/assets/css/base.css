@@ -1,0 +1,111 @@
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --window-controls-height: 0px;
+  --window-controls-color: var(--ui-bg-muted);
+  --ui-viewport-width: calc(100dvw / var(--ui-zoom));
+  --ui-viewport-height: calc(var(--canvas-viewport-height) / var(--ui-zoom));
+  --ui-safe-top: calc(env(safe-area-inset-top, 0px) / var(--ui-zoom));
+  --ui-safe-right: calc(env(safe-area-inset-right, 0px) / var(--ui-zoom));
+  --ui-safe-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--ui-zoom));
+  --ui-safe-left: calc(env(safe-area-inset-left, 0px) / var(--ui-zoom));
+  --canvas-viewport-height: 100dvh;
+  --content-font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --content-font-features: 'liga' 0, 'calt' 0;
+  /* Asset lists, on the page, in a terminal and on a card, on a desktop and a phone alike, share one
+     row geometry: rows pad their content by this, so a list lines its timestamps and its heading up
+     with the names. */
+  --asset-row-pad: 0.625rem;
+}
+:root[data-interactive-widget='overlays-content'] {
+  --canvas-viewport-height: max(0px, calc(100dvh - env(keyboard-inset-height, 0px)));
+}
+/* Only native desktop window controls reserve a complete strip. A phone's
+   fullscreen punch hole is avoided by the card header itself (CardHeader). */
+@media (display-mode: window-controls-overlay) {
+  :root {
+    --window-controls-color: var(--chrome);
+    --window-controls-height: max(
+      3rem,
+      calc((env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)) / var(--ui-zoom))
+    );
+  }
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+html {
+  zoom: var(--ui-zoom);
+}
+#app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+::-webkit-scrollbar {
+  width: 0.25rem;
+  height: 0.25rem;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--control-edge);
+  border-radius: calc(var(--ui-radius) * 1.5);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* The page's one frame, signed in or not: what is fixed inside is placed in it. */
+.app-shell,
+.login-screen {
+  position: fixed;
+  inset: 0;
+  contain: layout;
+  --mobile-width: var(--ui-viewport-width);
+  --mobile-height: var(--ui-viewport-height);
+  --mobile-top: 0px;
+  --mobile-left: 0px;
+  --mobile-safe-top: var(--ui-safe-top);
+  --mobile-safe-bottom: var(--ui-safe-bottom);
+}
+.mobile-layout:is(.app-shell, .login-screen) {
+  overscroll-behavior: none;
+}
+/* The shell fills the layout viewport by its inset, with no viewport unit that could lag behind
+   it. Only the developer viewport policies place it explicitly. */
+:root:not([data-interactive-widget='resizes-content'])
+  .mobile-layout:is(.app-shell, .login-screen) {
+  inset: var(--mobile-top) auto auto var(--mobile-left);
+  width: var(--mobile-width);
+  height: var(--mobile-height);
+}
+/* A dialog is placed in the shell, which these have moved already. */
+[role='dialog'] {
+  --mobile-top: 0px;
+  --mobile-left: 0px;
+}
+/* Every Nuxt UI overlay portals into .overlay-root, the shell's last children, above the header, the
+   drawers and the maximized card. Dialogs, menus and nested dialogs stack among themselves by open
+   order with no z-index of their own. Only the overlays take the pointer. */
+.overlay-root {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+}
+.overlay-root > * {
+  pointer-events: auto;
+}
+
+/* A toolbar icon fills half its touch target. */
+.mobile-layout :is(.workspace-header, .canvas-toolbar, .feature-page-bar) button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  justify-content: center;
+
+  & > [data-slot='leadingIcon'] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}

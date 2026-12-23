@@ -17,8 +17,9 @@ import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/minimap/dist/style.css'
 import '@vue-flow/node-resizer/dist/style.css'
-import './assets/css/style.css'
-import './assets/css/card-presentation.css'
+import './assets/css/base.css'
+import './assets/css/mica.css'
+import './assets/css/motion.css'
 
 document.documentElement.style.setProperty('--card-header-height', `${cardHeaderHeight / 16}rem`)
 initializeViewportPolicy()

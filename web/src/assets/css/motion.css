@@ -1,0 +1,126 @@
+/* What moves as the canvas changes, and how long it takes: cards, wallpaper, minimap and mica. */
+.app-shell {
+  --canvas-motion: 220ms cubic-bezier(0, 0, 0.2, 1);
+}
+.canvas-morph-leave {
+  --canvas-motion: 140ms cubic-bezier(0.4, 0, 1, 1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell:is(.canvas-morph-leave, .canvas-morph-start) :is(.canvas-background, .canvas-heading) {
+    opacity: 0;
+  }
+  /* The minimap moves as one, a sixth as far as the cards. */
+  :is(.canvas-morph-leave, .canvas-morph-start, .canvas-morph-enter) .minimap-surface {
+    --map-shift: calc(var(--canvas-morph-shift) / 6);
+  }
+  .canvas-morph-start .minimap-surface {
+    opacity: 0;
+    translate: 0 var(--map-shift);
+  }
+  .canvas-morph-leave .minimap-surface {
+    opacity: 0;
+    translate: 0 calc(var(--map-shift) * -1);
+  }
+  :is(.canvas-morph-leave, .canvas-morph-enter) .minimap-surface {
+    transition:
+      opacity var(--canvas-motion),
+      translate var(--canvas-motion);
+  }
+  .canvas-morph-start :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state) {
+    opacity: 0;
+    translate: 0 var(--canvas-morph-shift);
+  }
+  .canvas-morph-leave :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state),
+  .canvas-morph-leave .focus-overlay > article {
+    opacity: 0;
+    translate: 0 calc(var(--canvas-morph-shift) * -1);
+    transition:
+      opacity var(--canvas-motion),
+      translate var(--canvas-motion);
+  }
+  .canvas-morph-enter :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state) {
+    transition:
+      opacity var(--canvas-motion),
+      translate var(--canvas-motion);
+  }
+  .canvas-heading {
+    transition: opacity var(--canvas-motion);
+  }
+  /* Jump buttons hide while their window moves, so a fast double click cannot skip a canvas. */
+  :is(.canvas-morph-leave, .canvas-morph-start, .canvas-morph-enter)
+    :is(.card-previous-canvas, .card-next-canvas) {
+    animation: canvas-morph-fade-out 100ms ease-in forwards;
+    pointer-events: none;
+  }
+  .app-shell:not(.canvas-morph-leave, .canvas-morph-start, .canvas-morph-enter)
+    :is(.card-previous-canvas, .card-next-canvas) {
+    animation: canvas-morph-fade-in 180ms ease-out both;
+  }
+}
+@keyframes canvas-morph-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes canvas-morph-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A colour that says a state (active, an agent's status, a note's colour) eases into its new
+   value in one shared duration, everywhere it shows: a card's frame, header and title together,
+   the status dots, and the minimap's windows. The values follow --program-color and --note-color
+   through color-mix, so changing the variable is enough. The sidebar's current row and the
+   minimap's hover brightening stay immediate: they answer the pointer. */
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-card,
+  .canvas-card > .card-header,
+  :is(.terminal-name, .note-title, .file-title, .terminal-live-title) {
+    transition-property: border-color, background-color, color;
+    transition-duration: var(--duration);
+    transition-timing-function: ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .minimap-pulse,
+  [data-status-pulse='true'],
+  .live-pulse,
+  .card-action-menu .has-live::after {
+    --attention-low-opacity: 0.25;
+    animation: status-breathe 2.4s ease-in-out infinite;
+  }
+  .minimap-pulse {
+    animation-name: minimap-breathe;
+  }
+}
+/* One rhythm/amplitude, native paint properties: SVG fill avoids a composited
+   layer per minimap window; HTML changes only the small indicator's opacity. */
+@keyframes minimap-breathe {
+  0%,
+  100% {
+    fill-opacity: var(--attention-low-opacity);
+  }
+  50% {
+    fill-opacity: 1;
+  }
+}
+@keyframes status-breathe {
+  0%,
+  100% {
+    opacity: var(--attention-low-opacity);
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes progress-breath {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
