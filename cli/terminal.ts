@@ -87,14 +87,11 @@ export async function terminalIdentity(
   throw new CanvasError('run this command inside a connected terminal')
 }
 
-/** A runtime's own socket on this machine, found as Canvas finds it, with no pane. */
-async function runtimeIdentity(runtime: Runtime, env: NodeJS.ProcessEnv) {
-  const socket =
-    runtime === 'hc'
-      ? await (await import('../server/core/endpoint.ts')).localCoreSocket({}, env)
-      : (await import('../server/herdr/api.ts')).herdrSocketPaths({}, env).api
-  return { runtime, nativeSocket: await canonical(socket), pane: '' }
-}
+/** Where a runtime listens on this machine, found as Canvas finds it; it throws when none does. */
+const runningSocket = async (runtime: Runtime, env: NodeJS.ProcessEnv) =>
+  runtime === 'hc'
+    ? (await import('../server/core/endpoint.ts')).localCoreSocket({}, env)
+    : (await (await import('../server/herdr/api.ts')).localHerdrSockets({}, env)).api
 
 /**
  * The runtime a command outside any pane names: the first one this machine runs. Assets and
@@ -105,14 +102,10 @@ export async function machineIdentity(
   env = process.env,
 ): Promise<TerminalIdentity | undefined> {
   if (carries('hc', env) || carries('herdr', env)) return terminalIdentity(selected, env)
-  const found = (
-    await Promise.all(
-      (selected ? [selected] : (['herdr', 'hc'] as const)).map((runtime) =>
-        runtimeIdentity(runtime, env).catch(() => undefined),
-      ),
-    )
-  ).filter((identity) => identity !== undefined)
-  return found[0]
+  for (const runtime of selected ? [selected] : (['herdr', 'hc'] as const)) {
+    const nativeSocket = await runningSocket(runtime, env).catch(() => undefined)
+    if (nativeSocket) return { runtime, nativeSocket, pane: '' }
+  }
 }
 
 /** A JSON string with everything outside printable ASCII escaped, so no control reaches a terminal. */

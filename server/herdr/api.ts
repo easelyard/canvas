@@ -65,8 +65,11 @@ export function herdrSocketPaths(
   return { api, client }
 }
 
-export async function localHerdrSockets(location: HerdrLocation): Promise<HerdrSockets> {
-  const paths = herdrSocketPaths(location)
+export async function localHerdrSockets(
+  location: HerdrLocation,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<HerdrSockets> {
+  const paths = herdrSocketPaths(location, env)
   if (isNamedPipe(paths.api)) return paths
   const found = (path: string) =>
     realpath(path).catch((error: NodeJS.ErrnoException) => {
