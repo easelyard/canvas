@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import type { GlobalSettings } from '../../../../shared/settings.ts'
 import { apiRevision } from '../../api/api.ts'
-import { setContentFont } from '../terminal/terminals.ts'
+import { setTerminalFont } from '../terminal/terminal-presentation.ts'
 import { notify } from '../notify.ts'
 import { buildFontPresentation, ensureContentFont } from '../../utils/settings/fonts.ts'
 
@@ -39,7 +39,7 @@ export function applyContentFont(settings: GlobalSettings['contentFont']) {
       '--content-font-features': presentation.features,
     }
     appliedContentFont.value = config.stack[0]?.family || ''
-    setContentFont(config, presentation)
+    setTerminalFont({ family: presentation.family, ligatures: config.ligatures })
     contentFontReady.value = true
   }
   void ensureContentFont(config, apply).then(apply, (reason) => {

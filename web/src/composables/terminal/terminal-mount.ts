@@ -176,7 +176,7 @@ export function mountTerminal(
   syncViewVisibility(session)
   schedulePresentation(session)
 
-  /** Holds keystrokes until the returned release, and says so in the diagnostic log. */
+  /** Holds keystrokes until the returned release; they then follow in order. */
   const holdInput = () => {
     log('hold', { w: session.logId, on: true })
     const release = session.input.hold()
@@ -346,10 +346,7 @@ export function mountTerminal(
     cancelUpload() {
       session.uploads.cancel()
     },
-    /** Hold keystrokes until the returned release; they then follow in order. */
-    holdInput() {
-      return holdInput()
-    },
+    holdInput,
     /** Deliver the stored draft version the user saw; Canvas streams its files to the native inbox. */
     sendComposer(composer: string, version: number, offset: number, files: string[]) {
       if (session.state.composerSending) return

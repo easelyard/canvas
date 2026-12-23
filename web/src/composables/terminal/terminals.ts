@@ -1,8 +1,6 @@
 import { watch } from 'vue'
-import type { ContentFontSettings } from '../../../../shared/settings.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 import { t } from '../../plugins/i18n.ts'
-import type { FontPresentation } from '../../utils/settings/fonts.ts'
 import { preventFileNavigation } from '../../utils/terminal/file-input.ts'
 import { metadataAfterListing } from '../../utils/workspace/live-topology.ts'
 import { isReachable } from '../../utils/workspace/runtime-status.ts'
@@ -16,7 +14,6 @@ import {
   metadataRuntimes,
   sawServerTime,
 } from './terminal-metadata.ts'
-import { setTerminalFont } from './terminal-presentation.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
 import { online, paused, sessions, setState, type Session } from './terminal-session.ts'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
@@ -60,11 +57,6 @@ export function focusPane(terminalId: string, paneId: string) {
     apiContext(),
   )
 }
-/** The authenticated app loads bundled fonts before applying this presentation. */
-export function setContentFont(settings: ContentFontSettings, presentation: FontPresentation) {
-  setTerminalFont({ family: presentation.family, ligatures: settings.ligatures })
-}
-
 /** The workspace's connections changed: forget the removed ones, reconnect the changed ones. */
 export function retainTerminalMetadata(
   runtimeIds: readonly string[],
