@@ -127,7 +127,6 @@ export default {
     drop: 'Drop to upload and insert paths',
     failed: 'Upload failed',
     disconnected: 'Terminal is not connected',
-    invalidSize: 'Invalid file size',
     files: '{count} files',
     waiting: 'Waiting for terminal…',
     targetChanged: 'The upload target is no longer available',

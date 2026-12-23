@@ -127,7 +127,6 @@ export default {
     drop: '松开以上传并插入路径',
     failed: '上传失败',
     disconnected: '终端未连接',
-    invalidSize: '文件大小无效',
     files: '{count} 个文件',
     waiting: '等待终端恢复…',
     targetChanged: '原上传目标已不可用',

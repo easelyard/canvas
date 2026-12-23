@@ -72,7 +72,7 @@ export function refreshUploads(session: Session) {
     session.pickerPing = { id, timer }
     connection!.send({ type: 'ping', id })
   }
-  session.uploads.refresh()
+  session.uploads.next()
 }
 /** Pending uploads wait until the next connection, or this one after an absence, answers a ping. */
 function doubtUploads(session: Session) {

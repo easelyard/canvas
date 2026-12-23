@@ -1,7 +1,7 @@
 import { logIdentifier } from '../../../../shared/log-line.ts'
 import { TerminalView } from '../../utils/terminal/terminal-view.ts'
 import { CellMirror } from '../../../../shared/cell-wire.ts'
-import { isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
+import { apiFetch, isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { TerminalClipboard } from '../clipboard.ts'
 import { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
@@ -204,11 +204,21 @@ export function createSession(
               : t('terminal.upload.targetChanged'),
       focus: () => focusTerminal(session),
       send: (message) => !!session.connection?.send(message),
+      put: async (path, file, signal) => {
+        const headers = { 'Content-Type': 'application/octet-stream' }
+        const response = await apiFetch(
+          path,
+          { method: 'PUT', body: file, headers, signal },
+          context,
+        )
+        if (!response.ok) throw new Error('Upload failed')
+      },
       changed: (upload) => {
-        setState(session, { upload })
         if (upload && ['waiting', 'preparing', 'uploading'].includes(upload.state))
           pendingWrites.start(transfer, 'upload')
         else pendingWrites.stop(transfer, 'upload')
+        // Last: a change of state may begin the next upload, which reports here again.
+        setState(session, { upload })
       },
     }),
   }

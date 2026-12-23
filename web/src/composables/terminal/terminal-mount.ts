@@ -303,7 +303,7 @@ export function mountTerminal(
           finishKeyboard?.(valid)
           if (!valid || !files.length) return
           session.uploadUnverified = true
-          session.uploads.enqueue(files, undefined, context)
+          session.uploads.enqueue(files)
           refreshUploads(session)
         },
         dispose() {
@@ -382,7 +382,6 @@ export function mountTerminal(
             setState(session, { composerSending: false, composerError: error })
           },
         },
-        context,
       )
     },
     /** An edited draft leaves the failure of the last send behind. */
