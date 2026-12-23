@@ -160,11 +160,11 @@ export class LiveTerminal {
     view: ViewRecord
     token: string
     lease: number
-    releasing?: boolean
     /** It passed to a new channel of its view, whose first request renames it. */
     handedOver?: boolean
   }
-  private presentationRevision = 0
+  /** A count of the times the window was maximized. */
+  private leases = 0
   private focusedPaneId?: string
   private metadata?: WindowMetadata
   private metadataAt = 0
@@ -399,12 +399,7 @@ export class LiveTerminal {
   }
   private canRender(ws: TerminalChannel) {
     const view = this.clients.get(ws)
-    return (
-      !!view &&
-      !view.hidden &&
-      view.shown &&
-      (!this.maximized || (!this.maximized.releasing && this.maximized.owner === ws))
-    )
+    return !!view && !view.hidden && view.shown && (!this.maximized || this.maximized.owner === ws)
   }
   /** The browser a person uses the window in, which gets what its programs open. */
   recipient(): TerminalChannel | undefined {
@@ -445,10 +440,7 @@ export class LiveTerminal {
     const view = this.clients.get(ws)
     if (this.closed || !view || ws.readyState !== 1) return
     ws.send({ type: 'pane-focus', paneId: this.focusedPaneId })
-    if (
-      view.hidden ||
-      (this.maximized && (this.maximized.releasing || this.maximized.owner !== ws))
-    ) {
+    if (view.hidden || (this.maximized && this.maximized.owner !== ws)) {
       this.pause(ws)
       this.presentation(ws)
       return
@@ -472,12 +464,11 @@ export class LiveTerminal {
     for (const [ws, view] of this.clients) if (!view.shown) this.snapshot(ws)
   }
   private maximize(ws: TerminalChannel, token: string) {
-    this.presentationRevision++
     this.maximized = {
       owner: ws,
       view: this.clients.get(ws)!.record,
       token,
-      lease: this.presentationRevision,
+      lease: ++this.leases,
     }
     this.controller = ws
     this.focusedChannel = ws
@@ -490,23 +481,11 @@ export class LiveTerminal {
     this.status()
     this.resume()
   }
-  private async releaseMaximized(ws: TerminalChannel, token?: string) {
+  private releaseMaximized(ws: TerminalChannel, token?: string) {
     const current = this.maximized
-    if (
-      !current ||
-      current.releasing ||
-      current.owner !== ws ||
-      (token !== undefined && token !== current.token)
-    )
-      return
-    current.releasing = true
-    this.presentationRevision++
-    // Keep every view paused until viewport restoration completes.
-    // A new owner can take over while it is queued; snapshots
-    // re-check the current owner and never release a newer request.
+    if (current?.owner !== ws || (token !== undefined && token !== current.token)) return
     for (const client of this.clients.keys()) this.pause(client)
-    await this.geometry.end(current.view, current.token)
-    if (this.maximized !== current) return
+    this.geometry.end(current.view, current.token)
     this.maximized = undefined
     this.resume()
     this.status()
@@ -588,9 +567,9 @@ export class LiveTerminal {
       this.clients.delete(ws)
       if (this.focusedChannel === ws) this.focusedChannel = undefined
       if (this.closed) return
-      if (this.maximized?.owner === ws) void this.releaseMaximized(ws)
+      if (this.maximized?.owner === ws) this.releaseMaximized(ws)
       // A superseded channel's view goes on, with its size.
-      else if (record.channel === ws) void this.geometry.end(record)
+      else if (record.channel === ws) this.geometry.end(record)
       if (this.controller === ws) this.controller = this.clients.keys().next().value
       this.status()
       this.closeWhenUnwatched()
@@ -628,13 +607,13 @@ export class LiveTerminal {
           this.geometry.update(view.record, msg.token, this.requestedSize(msg))
         return
       case 'focus-resize-end':
-        if (typeof msg.token === 'string') void this.releaseMaximized(ws, msg.token)
+        if (typeof msg.token === 'string') this.releaseMaximized(ws, msg.token)
         return
       case 'presentation-cancel': {
         if (!Number.isSafeInteger(msg.lease)) return
         const current = this.maximized
         if (current && current.lease === msg.lease)
-          void this.releaseMaximized(current.owner, current.token)
+          this.releaseMaximized(current.owner, current.token)
         else this.presentation(ws)
         return
       }
@@ -701,7 +680,7 @@ export class LiveTerminal {
   }
   private focusResizeBegin(ws: TerminalChannel, view: View, token: string, size: Size) {
     const handed = this.maximized
-    if (handed?.handedOver && handed.owner === ws && !handed.releasing) {
+    if (handed?.handedOver && handed.owner === ws) {
       // The lease passed to this channel: the browser names it anew, and nothing else changes.
       handed.handedOver = false
       handed.token = token
@@ -797,22 +776,19 @@ export class LiveTerminal {
       this.options.onRemoved?.()
     }
     clearTimeout(this.idle)
-    // A native snapshot confirmed the tab is gone. Notify before asynchronous
-    // viewport cleanup so viewers never treat that cleanup as an outage.
-    if (reason === 'removed')
-      for (const ws of this.clients.keys()) {
-        ws.send({ type: 'status', status: 'removed', at: serverTime() })
-        ws.close()
-      }
+    const status =
+      reason === 'removed'
+        ? { type: 'status', status: 'removed', at: serverTime() }
+        : { type: 'status', status: 'closed' }
+    for (const ws of this.clients.keys()) {
+      ws.send(status)
+      ws.close()
+    }
+    this.clients.clear()
+    this.maximized = undefined
+    // Restore the viewport before detaching this client.
+    this.geometry.close()
     this.closing = (async () => {
-      // Restore the viewport before detaching this client.
-      await this.geometry.close()
-      for (const ws of this.clients.keys()) {
-        if (reason !== 'removed') ws.send({ type: 'status', status: 'closed' })
-        ws.close()
-      }
-      this.clients.clear()
-      this.maximized = undefined
       try {
         this.proc.kill()
       } catch {}

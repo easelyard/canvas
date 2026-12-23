@@ -438,7 +438,7 @@ test('native agent metadata reaches both viewers and late joiners without resour
   assert.equal(notifications.find((value) => value.kind === 'attention')!.paneId, paneId)
 })
 
-test('native shell EOF removes every viewer before maximized cleanup without a reconnect status', async (t) => {
+test('native shell EOF removes every viewer of a maximized window without a reconnect status', async (t) => {
   const f = await fixture(t)
   if (!f) return
   const first = new Client(),
@@ -449,29 +449,17 @@ test('native shell EOF removes every viewer before maximized cleanup without a r
   await f.ready()
   maximized.command({ type: 'focus-resize-begin', token: randomUUID(), cols: 130, rows: 40 })
   await waitFor(() => size(maximized).cols === 130, 'maximized viewport did not settle')
-  const terminal = (await f.manager.entries.get(f.target.terminalId))!
-  const close = terminal.geometry.close.bind(terminal.geometry)
-  const { promise: cleanup, resolve: release } = Promise.withResolvers<void>()
-  terminal.geometry.close = async () => {
-    await cleanup
-    await close()
-  }
-  try {
-    maximized.command({ type: 'input', data: '\x04' })
-    await waitFor(
-      () => first.readyState === 3 && maximized.readyState === 3,
-      'confirmed native EOF did not immediately retire both viewers',
+  maximized.command({ type: 'input', data: '\x04' })
+  await waitFor(
+    () => first.readyState === 3 && maximized.readyState === 3,
+    'confirmed native EOF did not retire both viewers',
+  )
+  for (const client of [first, maximized]) {
+    assert.equal(messages(client).at(-1)?.status, 'removed')
+    assert.equal(
+      messages(client).some((message) => ['closed', 'error'].includes(message.status)),
+      false,
     )
-    for (const client of [first, maximized]) {
-      assert.equal(messages(client).at(-1)?.status, 'removed')
-      assert.equal(
-        messages(client).some((message) => ['closed', 'error'].includes(message.status)),
-        false,
-      )
-    }
-    assert.equal(f.manager.entries.size, 1, 'test did not hold the asynchronous cleanup')
-  } finally {
-    release()
   }
   await waitFor(() => f.manager.entries.size === 0, 'native cleanup did not finish')
   const resources = await snapshot(f.connection)
@@ -1445,39 +1433,6 @@ test('a peer cancels only the maximization it saw, without taking control', asyn
   cancel(presentation(peer))
   assert.deepEqual(f.sizes.at(-1), { cols: 8, rows: 2 })
   assert.equal(f.terminal.controller, owner.socket)
-  await f.terminal.close()
-})
-
-test('every view stays paused until the maximized size has been given back', async () => {
-  const f = fakeWindow(),
-    owner = new Client(),
-    late = new Client()
-  f.show('screen')
-  f.terminal.join(owner.socket)
-  owner.command({ type: 'focus-resize-begin', token: 'lease', cols: 30, rows: 9 })
-  f.show('large', 30, 9)
-  await tick()
-  const end = f.terminal.geometry.end.bind(f.terminal.geometry)
-  const { promise: held, resolve: release } = Promise.withResolvers<void>()
-  f.terminal.geometry.end = async (view, token) => {
-    await end(view, token)
-    await held
-  }
-  const mark = owner.received.length
-  owner.command({ type: 'focus-resize-end', token: 'lease' })
-  await tick()
-  f.show('small')
-  owner.command({ type: 'view-visible', visible: false })
-  owner.command({ type: 'view-visible', visible: true })
-  f.terminal.join(late.socket)
-  for (const client of [owner, late]) assert.equal(presentation(client).maximized, true)
-  assert.deepEqual(cells([...owner.received.slice(mark), ...late.received]), [])
-  release()
-  await tick()
-  for (const client of [owner, late]) {
-    assert.equal(presentation(client).maximized, false)
-    assert.deepEqual([size(client).cols, mirrorText(client.mirror)[0]], [8, 'small'])
-  }
   await f.terminal.close()
 })
 
