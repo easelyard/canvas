@@ -81,13 +81,14 @@ export function useNotePaste(
   /** Let the reader choose how rich text comes in. */
   async function pasteRich(current: Editor, rich: RichPaste) {
     if (!files.admit()) return
-    const range = noteRange(current.state)
-    const release = props.holdKeyboard?.()
+    const range = files.hold(current)
+    const releaseKeyboard = props.holdKeyboard?.()
     choice = new AbortController()
     const chosen = await chooseRichPaste(rich, choice.signal, room(current, range))
+    files.release(range)
     if (chosen?.files.length) void pasteRichNote(props.owner, range, chosen, props.insertAttachment)
     else if (chosen) files.insert({ ...range, content: chosen.preview, attachments: [] })
-    release?.(true)
+    releaseKeyboard?.(true)
   }
 
   function pasteText(current: Editor, text: string) {

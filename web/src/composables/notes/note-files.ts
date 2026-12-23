@@ -80,21 +80,37 @@ export function useNoteFiles(editor: () => Editor | undefined, props: Readonly<N
     else start(range, files[0]!)
   }
 
+  /** Places in the text that wait for the reader: a file to choose, or the form of a paste. */
+  const held = new Set<NoteRange>()
+  /** The selection, which keeps to its text through later edits until it is released. */
+  function hold(current: Editor) {
+    const range = noteRange(current.state)
+    held.add(range)
+    return range
+  }
+  const release = (range: NoteRange) => held.delete(range)
+
   const picker = useFileDialog({ multiple: false, reset: true })
   /** What waits for the native picker. */
   let choice:
-    { range: NoteRange; signal: AbortSignal; release?: (returned: boolean) => void } | undefined
+    | { range: NoteRange; signal: AbortSignal; releaseKeyboard?: (returned: boolean) => void }
+    | undefined
   function choose() {
     const current = editor()
     if (!current?.isEditable) return
-    const release = props.holdKeyboard?.()
-    choice = { range: noteRange(current.state), signal: apiContext().signal, release }
+    choice = {
+      range: hold(current),
+      signal: apiContext().signal,
+      releaseKeyboard: props.holdKeyboard?.(),
+    }
     picker.open()
   }
   function endChoice() {
     const ended = choice
     choice = undefined
-    ended?.release?.(true)
+    if (!ended) return
+    release(ended.range)
+    ended.releaseKeyboard?.(true)
     return ended
   }
   picker.onChange((files) => {
@@ -114,11 +130,13 @@ export function useNoteFiles(editor: () => Editor | undefined, props: Readonly<N
     admit,
     insert,
     addTransfer,
+    hold,
+    release,
     choose,
     /** Keep pending places on their text through an edit, before the view draws it. */
     map(transaction: Transaction) {
       if (upload.value && isUploadTarget()) mapNoteRange(upload.value, transaction)
-      if (choice) mapNoteRange(choice.range, transaction)
+      for (const range of held) mapNoteRange(range, transaction)
     },
     dragOver(event: DragEvent) {
       if (!hasFileTransfer(event.dataTransfer)) return
