@@ -109,7 +109,12 @@ class Viewer extends EventEmitter {
 
 async function fixture(
   t: TestContext,
-  options: { free?: () => number; quiet?: boolean; segmentMs?: number } = {},
+  options: {
+    free?: () => number
+    quiet?: boolean
+    segmentMs?: number
+    streamed?: () => boolean
+  } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-recording-'))
   const store = new Store(join(root, 'canvas.db')),
@@ -150,6 +155,7 @@ async function fixture(
       store,
       assets,
       terminals,
+      streamed: () => options.streamed?.() ?? false,
       directory: join(root, 'recordings'),
       freeSpace: async () => options.free?.() ?? 1e12,
       segmentMs: options.segmentMs ?? 150,
@@ -157,7 +163,7 @@ async function fixture(
       reopenMs: [20],
     })
   const recordings = make()
-  const app = testApp(store, { assets, recordings, live: { current: () => null } })
+  const app = testApp(store, { assets, recordings })
   store.access.addSession('owner')
   t.after(async () => {
     await recordings.close()
@@ -355,6 +361,20 @@ test('near its cap a recording says so; told to go on it passes it; else it stop
       f.store.assets.views().filter((asset) => asset.provenance.kind === 'recording').length === 2,
     'and is saved',
   )
+})
+
+test('a window whose stream began while its recording was starting is not recorded', async (t) => {
+  let streamed = false
+  const f = await fixture(t, { streamed: () => streamed })
+  const release = f.hold()
+  const starting = f.request({ action: 'start', mode: 'normal', input: false })
+  await wait(40)
+  streamed = true
+  release()
+  const refused = await starting
+  assert.equal(refused.status, 409)
+  assert.equal((await refused.json()).code, 'live-active')
+  assert.equal(f.recordings.current(f.terminalId), null)
 })
 
 test('a disk without room for a save refuses a recording, and stops one in time to save it', async (t) => {

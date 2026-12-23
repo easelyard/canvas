@@ -48,6 +48,7 @@ const REOPEN_MS = [2_000, 4_000, 8_000, 15_000, 30_000, 60_000]
 
 const refusals = {
   'recording-active': 'This terminal is already being recorded',
+  'live-active': 'This terminal is being streamed',
   'recording-disk-full': 'Not enough disk space to record',
   'recording-unavailable': 'This terminal cannot be recorded now',
 } as const
@@ -82,6 +83,8 @@ export class RecordingService {
     store: Store
     assets: AssetStore
     terminals: RecordingTerminals
+    /** Whether a window is being streamed: it is recorded or streamed, never both. */
+    streamed(terminalId: string): boolean
     /** Where recordings are written as they are made, beside the rest of Canvas's data. */
     directory: string
     /** Bytes free on the disk that holds `directory`. */
@@ -121,14 +124,12 @@ export class RecordingService {
   }
 
   async start(terminalId: string, mode: RecordingMode, input: boolean) {
-    if (this.stopping) throw new RecordingError('recording-unavailable')
-    if (this.recorders.has(terminalId)) throw new RecordingError('recording-active')
+    this.requireFree(terminalId)
     await mkdir(this.options.directory, { recursive: true, mode: 0o700 })
     if ((await this.free()) < DISK_RESERVE) throw new RecordingError('recording-disk-full')
     const terminal = await this.options.terminals.open(terminalId)
     // From here on nothing waits until the recorder is the window's, so two starts make one.
-    if (this.stopping) throw new RecordingError('recording-unavailable')
-    if (this.recorders.has(terminalId)) throw new RecordingError('recording-active')
+    this.requireFree(terminalId)
     const recorder = new Recorder(
       join(this.options.directory, randomUUID()),
       {
@@ -156,6 +157,11 @@ export class RecordingService {
       this.publish(terminalId)
       throw new RecordingError('recording-unavailable')
     }
+  }
+  private requireFree(terminalId: string) {
+    if (this.stopping) throw new RecordingError('recording-unavailable')
+    if (this.recorders.has(terminalId)) throw new RecordingError('recording-active')
+    if (this.options.streamed(terminalId)) throw new RecordingError('live-active')
   }
   /** Runs a save the server waits for if it stops meanwhile. */
   private track<T>(save: Promise<T>): Promise<T> {

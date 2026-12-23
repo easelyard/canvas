@@ -69,16 +69,12 @@ export const liveApi = new Hono<AppEnv>()
     }
   })
   .post('/api/terminals/:terminalId/live', validateTerminalParams, async (c) => {
-    const { store, live, recordings } = c.var.app
+    const { store, live } = c.var.app
     const { terminalId } = c.req.valid('param')
     const request = actionSchema.parse(await c.req.json())
     store.directory.require(terminalId)
     switch (request.action) {
       case 'start':
-        // A window is recorded or streamed, never both: the record control leaves the stream out
-        // while it does, and the server refuses one that gets past it.
-        if (recordings.current(terminalId))
-          return c.json({ error: 'This terminal is being recorded', code: 'recording-active' }, 409)
         return c.json(await live.start(terminalId, request.server, request.stream))
       case 'stop':
         return c.json(await live.stop(terminalId))

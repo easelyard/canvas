@@ -51,6 +51,7 @@ const MAX_BUFFERED = 1024 * 1024
 
 const refusals = {
   'live-active': 'This terminal is already being streamed',
+  'recording-active': 'This terminal is being recorded',
   'live-unavailable': 'This terminal cannot be streamed now',
   'live-unauthorized': 'Canvas is not authorized on that server',
   'live-server-unknown': 'That server is not known to Canvas',
@@ -183,6 +184,8 @@ export class LiveService {
   constructor(options: {
     store: Store
     terminals: Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
+    /** Whether a window is being recorded: it is recorded or streamed, never both. */
+    recorded(terminalId: string): boolean
     /** How the service reaches a server, for a test to stand in for one. */
     connect?(url: string): LiveSocket
     /** The server's API, and the wait before a dropped stream attaches again, for a test. */
@@ -325,13 +328,11 @@ export class LiveService {
    * opened if no browser shows it, and held as a recording holds one.
    */
   async start(terminalId: string, serverId: string, streamId?: string): Promise<LiveDescriptor> {
-    if (this.stopping) throw new LiveError('live-unavailable')
-    if (this.sessions.has(terminalId)) throw new LiveError('live-active')
+    this.requireFree(terminalId)
     const server = this.known(serverId)
     const installId = this.credential(server)
     const terminal = await this.options.terminals.open(terminalId)
-    if (this.stopping) throw new LiveError('live-unavailable')
-    if (this.sessions.has(terminalId)) throw new LiveError('live-active')
+    this.requireFree(terminalId)
     let answer
     try {
       answer = streamId
@@ -345,9 +346,10 @@ export class LiveService {
     const page = livePageUrl(answer.url),
       socket = streamSocket(answer.ws_producer_url)
     if (!page || !socket) throw new LiveError('live-refused')
-    if (this.stopping || terminal.closed || !this.options.store.directory.find(terminalId))
+    if (terminal.closed || !this.options.store.directory.find(terminalId))
       throw new LiveError('live-unavailable')
-    if (this.sessions.has(terminalId)) throw new LiveError('live-active')
+    // From here on nothing waits until the session is the window's.
+    this.requireFree(terminalId)
     const session: Session = {
       terminalId,
       serverId,
@@ -384,6 +386,12 @@ export class LiveService {
     session.pulse.unref()
     this.publish(terminalId)
     return this.current(terminalId)!
+  }
+
+  private requireFree(terminalId: string) {
+    if (this.stopping) throw new LiveError('live-unavailable')
+    if (this.sessions.has(terminalId)) throw new LiveError('live-active')
+    if (this.options.recorded(terminalId)) throw new LiveError('recording-active')
   }
 
   /** Ends the window's stream, telling the server its run is finished. */

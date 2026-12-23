@@ -98,15 +98,20 @@ store.on('change', (normalGeometryChanged: boolean) => {
 })
 // An Asset's arrival is a notice like any other: one channel says everything worth interrupting for.
 store.on('asset-push', (notice: Omit<CanvasNotification, 'id'>) => terminals.announce(notice))
-const recordings = new RecordingService({
+const recordings: RecordingService = new RecordingService({
   store,
   assets,
   terminals,
+  streamed: (terminalId) => !!live.current(terminalId),
   directory: join(dataDir, 'recordings'),
 })
 void recordings.resume()
 // Live streams to asciinema servers, held as a recording is: by the window, without a browser.
-const live = new LiveService({ store, terminals })
+const live = new LiveService({
+  store,
+  terminals,
+  recorded: (terminalId) => !!recordings.current(terminalId),
+})
 const uploads = new UploadService(terminals, store)
 // A session holding a window locks every browser's input to it, and its recording marks that.
 const automation = new AutomationService({

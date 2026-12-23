@@ -54,6 +54,7 @@ export async function recordWindow(window: { terminalId: string }, request: Reco
 /** Why the server refused, by its code, in this browser's language. */
 const refusals: Record<string, string> = {
   'recording-active': 'terminal.recording.active',
+  'live-active': 'terminal.live.active',
   'recording-disk-full': 'terminal.recording.diskFull',
   'recording-unavailable': 'terminal.recording.unavailable',
 }

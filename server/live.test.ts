@@ -135,9 +135,11 @@ async function fixture(t: TestContext, reopenMs = [1]) {
       },
     )
   }) as typeof fetch
+  let recorded = false
   const service = new LiveService({
     store,
     terminals,
+    recorded: () => recorded,
     fetch: fetchImpl,
     connect: (url) => {
       const socket = new TestSocket(url)
@@ -162,6 +164,9 @@ async function fixture(t: TestContext, reopenMs = [1]) {
     sockets,
     requests,
     published,
+    set recorded(value: boolean) {
+      recorded = value
+    },
     set answer(value: Record<string, unknown> | undefined) {
       answers.answer = value
     },
@@ -225,6 +230,15 @@ test('a window is streamed once at a time, and every viewer hears of it', async 
   assert.equal(live.type, 'live')
   assert.equal(live.live?.url, 'https://asciinema.example/s/9')
   assert.equal(live.live?.serverId, 'asciinema.org')
+})
+
+test('a window whose recording began while its stream was starting is not streamed', async (t) => {
+  const f = await fixture(t)
+  const starting = f.service.start(f.terminalId, 'asciinema.org')
+  f.recorded = true
+  await assert.rejects(starting, refusal('recording-active'))
+  assert.equal(f.service.current(f.terminalId), null)
+  assert.equal(f.sockets.length, 0)
 })
 
 test('stopping ends the run the server was told about, not just the socket', async (t) => {
