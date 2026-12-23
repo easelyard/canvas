@@ -85,20 +85,3 @@ export function stepOffset(
   }
   return selected() ? undefined : offset
 }
-
-/** Whether an Asset card may handle ← and → to step between sibling files. */
-export function canStepAssetCard(state: {
-  showingFile: boolean
-  siblings: number
-  mobilePreview: boolean
-  editing: boolean
-  blocked: boolean
-}): boolean {
-  return (
-    state.showingFile &&
-    state.siblings > 1 &&
-    !state.mobilePreview &&
-    !state.editing &&
-    !state.blocked
-  )
-}

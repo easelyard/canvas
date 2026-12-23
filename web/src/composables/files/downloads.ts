@@ -15,7 +15,7 @@ export interface DownloadPreview {
   mime: string
   originPreview?: boolean
   /** An Asset's site shows in place of a file; a file with no preview shows only after a step. */
-  preview: FilePreview | 'site'
+  kind: FilePreview | 'site'
   url: string
   /** The Asset the file is of, at `path`, so a page of its site can show the site, and a step
    * can reach the files beside it. */
@@ -32,18 +32,18 @@ export const downloadPreview = computed(() => previews.value[0])
 export const downloadPreviewCount = computed(() => previews.value.length)
 export function previewVideo(item: DownloadPreview) {
   if (item === downloadPreview.value)
-    previews.value = [{ ...item, preview: 'video' }, ...previews.value.slice(1)]
+    previews.value = [{ ...item, kind: 'video' }, ...previews.value.slice(1)]
 }
 export function dismissDownloadPreview() {
   previews.value = previews.value.slice(1)
 }
 
 /** Present an already-staged file in the browser that requested it. */
-export async function presentDownload(file: Omit<DownloadPreview, 'preview'>, download = false) {
-  const preview = filePreview(file)
-  if (!download && preview !== 'file') {
+export async function presentDownload(file: Omit<DownloadPreview, 'kind'>, download = false) {
+  const kind = filePreview(file)
+  if (!download && kind !== 'file') {
     if (previews.value.some((item) => item.id === file.id && item.url === file.url)) return
-    previews.value = [...previews.value, { ...file, preview }]
+    previews.value = [...previews.value, { ...file, kind }]
     return
   }
   await downloadMedia(file.url, file.filename)
@@ -53,7 +53,7 @@ export async function presentDownload(file: Omit<DownloadPreview, 'preview'>, do
 export function assetFilePreview(
   asset: AssetView,
   file: AssetFileView,
-): Omit<DownloadPreview, 'preview'> {
+): Omit<DownloadPreview, 'kind'> {
   const filename = assetFileName(file.path)
   return {
     id: `${asset.id}:${file.path}:${file.current.version}`,
@@ -72,7 +72,7 @@ export function stepDownloadPreview(file: AssetFileView) {
   if (!current?.asset) return
   const next = assetFilePreview(current.asset, file)
   previews.value = [
-    { ...next, preview: filePreview(next), group: current.group ?? current.id },
+    { ...next, kind: filePreview(next), group: current.group ?? current.id },
     ...rest,
   ]
 }
@@ -90,7 +90,7 @@ export function presentSite(asset: AssetView, entry?: string) {
       size: 0,
       mime: 'text/html',
       url: '',
-      preview: 'site',
+      kind: 'site',
       asset,
       ...(entry ? { entry } : {}),
     },

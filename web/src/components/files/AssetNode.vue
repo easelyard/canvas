@@ -37,7 +37,7 @@ import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
 import { isMarkup } from '../../utils/files/markup'
 import { originPreviewItem, textTools } from '../../utils/files/text-tools'
-import { cardRows, levelFiles } from '../../utils/files/asset-tree'
+import { cardRows } from '../../utils/files/asset-tree'
 import {
   assetHolding,
   deleteAsset,
@@ -49,13 +49,14 @@ import {
   useAssets,
   type AssetDisplay,
 } from '../../composables/files/assets'
+import { useFileSteps } from '../../composables/files/file-steps'
 import { useFolderView } from '../../composables/files/asset-folders'
 import { presentSite, reportDownloadError } from '../../composables/files/downloads'
 import { downloadMedia } from '../../composables/files/media'
 import { notify } from '../../composables/notify'
 import { editAssetDetails, editAssetOwner } from '../../composables/files/dialogs'
 import { copyAssetPull } from '../../composables/files/asset-transfer'
-import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
+import { stepOffset } from '../../utils/files/preview-step'
 
 const { t, n } = useI18n()
 const format = useTimeFormat()
@@ -113,40 +114,37 @@ const path = computed(() =>
     ? blobUrl({ hash: version.value.hash, filename: filename.value })
     : '',
 )
-// Previous and next go through the files beside the one shown, in its folder, as the tree lists
-// them, as a preview's do.
-const order = computed(() => (file.value ? levelFiles(asset.value.files, file.value.path) : []))
-const position = computed(() => order.value.findIndex((item) => item.path === file.value?.path))
+const { position, count, beside } = useFileSteps(
+  () => asset.value.files,
+  () => file.value?.path,
+)
+/** By its buttons, which a click reaches by reading the card, or by a key, which also keeps focus. */
 function step(offset: -1 | 1, keyboard = false) {
-  const next = order.value[position.value + offset]
+  const next = beside(offset)
   if (!next) return
-  // A stepper click already reads the card. Keyboard navigation also restores file focus.
   if (keyboard) {
     readAsset(asset.value)
     open(next.path)
   } else shown.value = next.path
 }
+/** Whether ← and → are the card's: nothing lies over it, and its layout is not being edited. */
+const keysStep = computed(
+  () =>
+    count.value > 1 &&
+    !mobilePreview.value &&
+    !layout.editing.value &&
+    !shell.modalOpen &&
+    !shell.sidebarOpen &&
+    !shell.connectionsOpen &&
+    !shell.featurePage &&
+    !cardMenuOpen.value,
+)
 function onStepKeydown(event: KeyboardEvent) {
-  if (
-    !canStepAssetCard({
-      showingFile: showingFile.value,
-      siblings: order.value.length,
-      mobilePreview: mobilePreview.value,
-      editing: layout.editing.value,
-      blocked:
-        shell.modalOpen ||
-        shell.sidebarOpen ||
-        shell.connectionsOpen ||
-        !!shell.featurePage ||
-        cardMenuOpen.value,
-    })
-  )
-    return
-  const offset = stepOffset(event)
+  const offset = keysStep.value ? stepOffset(event) : undefined
   if (!offset) return
   // Handle stepping before VueFlow's node wrapper consumes arrow keys to nudge selected cards.
   event.stopPropagation()
-  if (!order.value[position.value + offset]) return
+  if (!beside(offset)) return
   event.preventDefault()
   step(offset, true)
 }
@@ -474,8 +472,8 @@ const summary = computed(() =>
         />
       </div>
     </CardContent>
-    <nav v-if="showingFile && order.length > 1" v-card-control class="asset-step">
-      <FileStepper :position="position" :count="order.length" small @step="step" />
+    <nav v-if="count > 1" v-card-control class="asset-step">
+      <FileStepper :position="position" :count="count" small @step="step" />
     </nav>
     <footer v-if="!showingFile || single" class="asset-place">
       <template v-if="place">
