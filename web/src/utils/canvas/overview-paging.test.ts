@@ -136,12 +136,12 @@ test('page fitting centers the whole window with breathing room and never change
     )
     assert.ok(window.width * view.zoom < frame.width)
     assert.ok(window.height * view.zoom < frame.height)
-    assert.ok(view.zoom <= 2)
+    assert.ok(view.zoom <= 1)
   }
   assert.deepEqual(window, original)
   assert.equal(
     pageViewport(page('small', 'one', 0, 0, 300, 200), { width: 1366, height: 900 }).zoom,
-    2,
+    1,
   )
 })
 

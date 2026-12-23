@@ -1,4 +1,4 @@
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { normalizeApiBase, parseInstanceLink } from '../../utils/instances/instance-url.ts'
 import { canvasHref } from '../../utils/canvas/canvas-location.ts'
@@ -58,10 +58,13 @@ export const activeInstanceKey = computed(
   () => `${activeInstance.value.id}:${activeInstance.value.base}`,
 )
 export const hasActiveInstance = computed(() => !!activeInstance.value.base)
+/** Changes on every active-instance snapshot; local state can belong to one revision even if its id returns. */
+export const activeInstanceRevision = ref(0)
 watch(
   activeInstance,
   (instance) => {
     activeInstanceId.value = instance.id
+    activeInstanceRevision.value++
   },
   { immediate: true, flush: 'sync' },
 )

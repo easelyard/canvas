@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -26,6 +27,7 @@ import '../../assets/css/sidebar.css'
 
 // Where to go: the working set, every canvas, and the connections behind them.
 const { t } = useI18n()
+const router = useRouter()
 const [DefineNavigation, ReuseNavigation] = createReusableTemplate()
 const scene = useCanvasScene()
 const { workspace, session, shell, view } = scene
@@ -56,20 +58,31 @@ const automation = useAutomation()
 const prompts = computed(() => automation.summary.value?.prompts.length ?? 0)
 const { workspaceInert } = scene.focus
 
-/** One agent list is open at a time. */
-const openAgents = ref('')
-const agentList = (key: string) => ({
-  open: openAgents.value === key,
-  'onUpdate:open': (open: boolean) => {
-    if (open) openAgents.value = key
-    else if (openAgents.value === key) openAgents.value = ''
-  },
-})
-watch([current, apiRevision, () => shell.sidebarDrawer], () => {
-  openAgents.value = ''
-})
+/** One agent list is open at a time, and only for the row it was opened on. */
+const agentScope = computed(
+  () => `${current.value ?? ''}\n${apiRevision.value}\n${shell.sidebarDrawer}`,
+)
+const openAgents = ref({ key: '', scope: '', navigation: router.currentRoute.value })
+const closeAgents = () => {
+  openAgents.value = { key: '', scope: '', navigation: router.currentRoute.value }
+}
+const agentOpen = (key: string) =>
+  openAgents.value.key === key &&
+  openAgents.value.scope === agentScope.value &&
+  openAgents.value.navigation === router.currentRoute.value
+const agentList = (key: string) => {
+  const scope = agentScope.value,
+    navigation = router.currentRoute.value
+  return {
+    open: agentOpen(key),
+    'onUpdate:open': (open: boolean) => {
+      if (open) openAgents.value = { key, scope, navigation }
+      else if (agentOpen(key)) closeAgents()
+    },
+  }
+}
 watch([() => shell.sidebarOpen, () => shell.fullscreen && shell.sidebarDrawer], ([open]) => {
-  if (!open) openAgents.value = ''
+  if (!open) closeAgents()
   scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
   scene.menus.featureMenu.value = ''
 })

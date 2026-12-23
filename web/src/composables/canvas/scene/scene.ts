@@ -226,7 +226,7 @@ export function createCanvasScene(): CanvasScene {
     shell.sidebarOpen = false
     if (!shell.featurePage && canvasId === route.canvasId.value) {
       scene.morph.cancel()
-      await scene.focus.close()
+      await scene.focus.dismiss()
       if (target) await scene.camera.locate(target)
       return
     }
@@ -253,7 +253,7 @@ export function createCanvasScene(): CanvasScene {
     scene.windows.cancelReveal()
     if (to.name !== 'canvas' || !scene.reveal.target(next, false)) scene.reveal.cancel()
     if (!switching) {
-      await scene.focus.close()
+      await scene.focus.dismiss()
       return true
     }
     if (scene.focus.cardId.value) void edits.flushNotes(String(from.params.canvas))
@@ -322,7 +322,7 @@ export function createCanvasScene(): CanvasScene {
       if (page && !features.includes(page))
         void router.replace({ name: 'canvas', query: router.currentRoute.value.query })
       if (!features.includes('assets') && scene.focus.card.value?.type === 'asset')
-        void scene.focus.closeCard()
+        void scene.focus.dismissCard()
     },
     { immediate: true },
   )
@@ -379,10 +379,10 @@ export function createCanvasScene(): CanvasScene {
     }
     if (event.key !== 'Escape') return
     if (shell.sidebarOpen) shell.sidebarOpen = false
-    else if (scene.focus.terminal.value) void scene.focus.closeTerminal()
+    else if (scene.focus.terminal.value) void scene.focus.restoreTerminal()
     else if (scene.focus.cardId.value) {
       event.preventDefault()
-      void scene.focus.closeCard()
+      void scene.focus.restoreCard()
     } else shell.connectionsOpen = false
   })
 

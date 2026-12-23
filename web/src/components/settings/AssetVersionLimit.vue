@@ -16,6 +16,7 @@ import { formatBytes } from '../../utils/files/bytes'
 const { t, n } = useI18n()
 const workspace = useWorkspaceStore()
 const saved = computed(() => workspace.settings?.assetVersionLimit ?? 0)
+// Switching the limit off keeps the last number; a new saved limit replaces the draft.
 const draft = ref<number | undefined>(saved.value || DEFAULT_ASSET_VERSION_LIMIT)
 watch(saved, (value) => {
   if (value) draft.value = value

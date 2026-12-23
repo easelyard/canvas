@@ -67,7 +67,7 @@ import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
 const { t, n } = useI18n()
 const format = useTimeFormat()
 const props = defineProps<{ id: string; data: AssetData }>()
-const { shell, graph, cards, layout } = useCanvasScene()
+const { shell, graph, cards, layout, focus } = useCanvasScene()
 const asset = computed(() => props.data.asset)
 const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
@@ -85,6 +85,11 @@ const shown = useLocalStorage<string | null>(
   { writeDefaults: false, listenToStorageChanges: false },
 )
 const versionShown = ref<number>()
+// The shown file can change from an Asset update as well as from the tree, stepper and menu.
+watch(
+  () => file.value?.path,
+  () => (versionShown.value = undefined),
+)
 // How this card lists its files, icons by default, and the folder its icons stand in.
 const display = useLocalStorage<AssetDisplay>(
   () => `${assetFileKey(props.data.instanceKey, props.id)}:display`,
@@ -104,10 +109,6 @@ const folderView = useFolderView(() => rows.value, folder)
 const single = computed(() => asset.value.files.length === 1)
 const file = computed<AssetFileView | undefined>(() =>
   single.value ? asset.value.files[0] : asset.value.files.find((item) => item.path === shown.value),
-)
-watch(
-  () => file.value?.path,
-  () => (versionShown.value = undefined),
 )
 const version = computed(
   () =>
@@ -235,11 +236,21 @@ const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value
 const filesContent = ref<InstanceType<typeof CardContent>>()
 // Whether the file or the list holds focus: the card is active while either does.
 const cardActive = useCardActive(layoutRoot)
+const assetReady = computed(() => {
+  if (mobilePreview.value || editing.value) return false
+  return file.value && version.value ? !!view.value : !!filesContent.value
+})
 // A press anywhere on the card makes it active: the file shown, or the list of files.
-useCardActivation(layoutRoot, () => {
-  if (mobilePreview.value || editing.value) return
-  if (file.value) view.value?.focus()
-  else filesContent.value?.focus()
+useCardActivation(layoutRoot, {
+  card: { kind: 'asset', id: props.id },
+  surface: () => (props.data.focus ? 'maximized' : 'canvas'),
+  ready: assetReady,
+  requests: focus.requests,
+  activate: () => {
+    if (!assetReady.value) return
+    if (file.value && version.value) view.value?.focus()
+    else filesContent.value?.focus()
+  },
 })
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(showingFile.value && kind.value === 'text'
@@ -475,6 +486,7 @@ const summary = computed(() =>
     </CardHeader>
     <FileView
       v-if="file && version"
+      :key="path"
       ref="view"
       v-model:formatted="formatted"
       v-model:highlighted="highlighted"

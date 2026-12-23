@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -10,7 +10,7 @@ import { activeInstance } from '../../composables/instances/instances'
 import { formatInstanceLink } from '../../utils/instances/instance-url'
 import InstanceQrShare from './InstanceQrShare.vue'
 
-const props = defineProps<{ open: boolean; username: string }>()
+const props = defineProps<{ username: string }>()
 const emit = defineEmits<{ close: []; saved: [username: string] }>()
 const { t } = useI18n()
 const formId = useId()
@@ -24,7 +24,7 @@ const shareLink = computed(() =>
     username: props.username,
   }),
 )
-const name = ref(''),
+const name = ref(props.username),
   currentPassword = ref(''),
   password = ref(''),
   confirmation = ref('')
@@ -37,23 +37,6 @@ const ready = computed(
     !!currentPassword.value &&
     (!password.value || (password.value.length >= 8 && password.value === confirmation.value)) &&
     (name.value.trim() !== props.username || !!password.value),
-)
-watch(
-  () => props.open,
-  (open) => {
-    sharing.value = false
-    error.value = ''
-    currentPassword.value = ''
-    password.value = ''
-    confirmation.value = ''
-    if (open) name.value = props.username
-  },
-)
-watch(
-  () => activeInstance.value.id,
-  () => {
-    sharing.value = false
-  },
 )
 async function showShare(value: boolean) {
   sharing.value = value
@@ -100,7 +83,6 @@ async function save() {
 
 <template>
   <UModal
-    v-if="open"
     :open="true"
     :title="t(sharing ? 'account.shareQr' : 'account.title')"
     :dismissible="!saving"

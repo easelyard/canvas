@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
@@ -14,7 +14,7 @@ import InstancePicker from '../components/instances/InstancePicker.vue'
 import InstanceSetup from '../components/instances/InstanceSetup.vue'
 import {
   activeInstance,
-  activeInstanceId,
+  activeInstanceRevision,
   hasActiveInstance,
   instances,
 } from '../composables/instances/instances'
@@ -26,9 +26,13 @@ const { t } = useI18n()
 const router = useRouter()
 const session = useSessionStore(),
   shell = useShellStore()
-const password = ref('')
-watch(activeInstanceId, () => {
-  password.value = ''
+const passwordEdit = ref({ instance: activeInstanceRevision.value, value: '' })
+const password = computed({
+  get: () =>
+    passwordEdit.value.instance === activeInstanceRevision.value ? passwordEdit.value.value : '',
+  set: (value) => {
+    passwordEdit.value = { instance: activeInstanceRevision.value, value }
+  },
 })
 async function signIn() {
   if (await session.login(password.value)) password.value = ''

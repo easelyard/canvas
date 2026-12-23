@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import { write } from '../../api/api'
 import { notify } from '../../composables/notify'
@@ -24,11 +24,8 @@ const {
   unit?: string
 }>()
 const shown = () => Math.round(value / scale)
+// The parent keys this control by its value, so a new snapshot starts a fresh draft.
 const draft = ref<number | undefined>(shown())
-watch(
-  () => value,
-  () => (draft.value = shown()),
-)
 
 async function save() {
   draft.value ??= shown()

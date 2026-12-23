@@ -137,7 +137,7 @@ export default {
   pagedBrowsing: '逐窗浏览',
   snapToGrid: '网格吸附',
   zoomOut: '缩小',
-  centerWindow: '居中终端',
+  actualSize: '实际大小',
   fitCanvas: '适合画布',
   fitWindow: '适合当前卡片',
   zoomIn: '放大',

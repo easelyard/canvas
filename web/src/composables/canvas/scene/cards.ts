@@ -66,7 +66,7 @@ export function useCardActions(scene: CanvasScene) {
     if (!node) return
     // A window's own actions (scan, canvases, rename, close) run from useWindowActions.
     if (action === 'remove') void remove(id)
-    else if (action === 'unfocus') void scene.focus.closeTerminal()
+    else if (action === 'unfocus') void scene.focus.restoreTerminal()
     else if (action === 'focus') {
       if (scene.paging.active.value) scene.paging.showWindow(node)
       scene.camera.queueResize()
@@ -77,7 +77,7 @@ export function useCardActions(scene: CanvasScene) {
   function cardAction(action: string, id: string) {
     if (action === 'settings') scene.dialogs.settings()
     else if (action === 'remove') void remove(id)
-    else if (action === 'unfocus') void scene.focus.closeCard()
+    else if (action === 'unfocus') void scene.focus.restoreCard()
     else if (action === 'focus') {
       scene.menus.canvas.value = false
       scene.focus.maximizeCard(id)

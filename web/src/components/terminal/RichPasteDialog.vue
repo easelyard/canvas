@@ -34,9 +34,11 @@ watch(richPasteRequest, () => {
   split.value = false
   attachments.value = 'markdown'
 })
-watch(markdown, (enabled) => {
+function setMarkdown(value: boolean | 'indeterminate') {
+  const enabled = value === true
+  markdown.value = enabled
   if (!enabled && attachments.value === 'markdown') attachments.value = 'path'
-})
+}
 const attachmentItems = computed(() => [
   { label: t('terminal.richPaste.links'), value: 'markdown' as const, disabled: !markdown.value },
   { label: t('terminal.richPaste.paths'), value: 'path' as const },
@@ -112,7 +114,12 @@ const content = {
         <template v-else>{{ preview }}</template>
       </div>
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <UCheckbox v-if="canConvert" v-model="markdown" :label="t('terminal.richPaste.markdown')" />
+        <UCheckbox
+          v-if="canConvert"
+          :model-value="markdown"
+          :label="t('terminal.richPaste.markdown')"
+          @update:model-value="setMarkdown"
+        />
         <UCheckbox
           v-if="editor && model?.attachments.length"
           v-model="keep"

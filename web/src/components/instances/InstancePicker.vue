@@ -10,7 +10,7 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import {
   activeInstance,
-  activeInstanceKey,
+  activeInstanceRevision,
   importInstance,
   instances,
   removeInstance,
@@ -40,11 +40,21 @@ const props = defineProps<{
 const emit = defineEmits<{ connect: []; account: []; signOut: [] }>()
 const { t } = useI18n()
 const currentBuild = computed(() => instanceBuild(activeInstance.value))
-const open = ref(false),
-  working = ref(false),
+const working = ref(false),
   error = ref('')
 const scanning = ref(false),
   scanned = ref<InstanceLink>()
+const openState = ref({ instance: activeInstanceRevision.value, open: false })
+const open = computed({
+  get: () => openState.value.instance === activeInstanceRevision.value && openState.value.open,
+  set: (value) => {
+    openState.value = { instance: activeInstanceRevision.value, open: value }
+    if (!value) {
+      scanning.value = false
+      scanned.value = undefined
+    }
+  },
+})
 function rescan() {
   scanned.value = undefined
   scanning.value = true
@@ -82,23 +92,6 @@ const canSubmit = computed(
 const displayedBuild = computed(() =>
   needsProbe.value ? probe.result.value?.build : draftBuild.value?.build,
 )
-watch(
-  open,
-  (value) => {
-    if (!value) {
-      scanning.value = false
-      scanned.value = undefined
-    }
-  },
-  { flush: 'sync' },
-)
-watch(
-  activeInstanceKey,
-  () => {
-    open.value = false
-  },
-  { flush: 'sync' },
-)
 watch([canSubmit, scanned], ([ready, details]) => {
   if (ready && details) void submit()
 })
@@ -127,6 +120,7 @@ function edit(add = false) {
   const { id, name, base } = activeInstance.value
   Object.assign(draft, add ? { id: '', name: '', base: '' } : { id, name, base })
   error.value = ''
+  scanning.value = false
   scanned.value = undefined
   open.value = true
 }

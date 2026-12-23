@@ -59,7 +59,8 @@ const currentAgents = computed(() => props.agents?.() ?? []),
 watch(
   () => (open.value ? currentAgents.value : undefined),
   (current) => {
-    if (!current) {
+    if (!current?.length) {
+      if (current) close()
       openedKeys.value = []
       pinned.value = false
       return
@@ -117,12 +118,6 @@ function go(agent: CanvasAgent) {
   close()
   emit('go', { terminalId: agent.terminalId, paneId: agent.pane.id })
 }
-watch(
-  () => currentAgents.value.length,
-  (count) => {
-    if (!count) close()
-  },
-)
 const content = computed(() => ({
   'aria-label': t('canvasUi.agentsInCanvas', { name: props.name }),
   side: 'right' as const,

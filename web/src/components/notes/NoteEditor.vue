@@ -309,6 +309,7 @@ function fail(key: string) {
 function editor() {
   return input.value?.editor
 }
+const ready = computed(() => !!editor())
 // Tiptap reads `editable` only when it is created.
 watch(
   () => props.readOnly,
@@ -636,6 +637,7 @@ const menu = computed<DropdownMenuItem[]>(() => {
   return items
 })
 defineExpose({
+  ready,
   single,
   menu,
   offset,

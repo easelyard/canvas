@@ -26,7 +26,6 @@ import type { FeaturePage } from '../../../stores/shell.ts'
 import type { CanvasScene } from './scene.ts'
 
 type JumpFocus = 'terminal' | 'button' | undefined
-const FOCUS_ATTEMPTS = 30
 
 /** Going to a particular window: from a notification, the sidebar, or a card's canvas jump. */
 export function useWindowReveal(scene: CanvasScene) {
@@ -100,7 +99,7 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!(await scene.layout.leave()) || !isCurrentApi(context) || !prepare()) return
     cancel()
     const started = intent
-    if (canvasId === scene.route.canvasId.value) await scene.focus.close()
+    if (canvasId === scene.route.canvasId.value) await scene.focus.dismiss()
     if (!isCurrentApi(context) || started !== intent) return
     if (!online(target) || !holds(canvasId, target)) return
     reveal.value = { canvasId, target, pending: true }
@@ -158,7 +157,7 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!found) return
     const context = apiContext(),
       started = intent
-    await scene.focus.close()
+    await scene.focus.dismiss()
     if (!isCurrentApi(context) || started !== intent) return
     const window = { terminalId: found.window.id, paneId: found.pane?.id }
     const placed = scene.canvas.value?.nodes.find(
@@ -332,29 +331,11 @@ export function useWindowReveal(scene: CanvasScene) {
     scene.presence.activity(card.id)
     const { terminalId } = done.anchor
     scene.focus.selected.value = { terminalId }
-    if (!done.focus) return
+    if (!done.focus || scene.focus.maximized.value) return
     // The cached terminal moves into the destination card; keep keyboard context there.
-    const restore = (attempt = 0) => {
-      if (
-        jumping.value ||
-        scene.route.canvasId.value !== done.canvasId ||
-        scene.focus.maximized.value
-      )
-        return
-      const button = document.querySelector<HTMLButtonElement>(
-        `.vue-flow__node[data-id="${CSS.escape(card.id)}"] .card-${done.direction}-canvas`,
-      )
-      const focused =
-        done.focus === 'terminal'
-          ? focusWindow(terminalId)
-          : !!button &&
-            ((button.disabled ? button.closest<HTMLElement>('.vue-flow__node') : button)?.focus({
-              preventScroll: true,
-            }),
-            true)
-      if (!focused && attempt < FOCUS_ATTEMPTS) requestAnimationFrame(() => restore(attempt + 1))
-    }
-    restore()
+    const cardRef = { kind: 'terminal' as const, id: card.id }
+    if (done.focus === 'terminal') scene.focus.requestFocus(cardRef, 'canvas')
+    else scene.focus.requestFocus(cardRef, 'canvas', `.card-${done.direction}-canvas`)
   }
 
   // Remember which canvas each native window was last used on.

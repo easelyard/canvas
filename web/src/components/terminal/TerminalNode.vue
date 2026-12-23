@@ -39,7 +39,11 @@ import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
+import {
+  cardFocusRequest,
+  useCardActivation,
+  useCardActive,
+} from '../../composables/canvas/card-activation'
 import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
@@ -146,18 +150,24 @@ function returnToTerminal() {
 }
 const stoppingAppId = ref('')
 const stoppingApp = computed(() => stoppingAppId.value === app.value?.id)
-const captureError = ref('')
+const captureFailure = ref({ appId: '', message: '' })
+const captureError = computed(() =>
+  captureFailure.value.appId === app.value?.id ? captureFailure.value.message : '',
+)
 async function stopCapturedApp() {
   const current = app.value
   if (!current || stoppingApp.value) return
   stoppingAppId.value = current.id
-  captureError.value = ''
+  captureFailure.value = { appId: '', message: '' }
   try {
     await api(`/api/captured-apps/${current.id}/stop`, { method: 'POST', body: '{}' })
     if (app.value?.id === current.id) setCaptureVisible(props.data.terminalId, false)
   } catch (error) {
     if (app.value?.id === current.id)
-      captureError.value = error instanceof Error ? error.message : String(error)
+      captureFailure.value = {
+        appId: current.id,
+        message: error instanceof Error ? error.message : String(error),
+      }
   } finally {
     if (stoppingAppId.value === current.id) stoppingAppId.value = ''
   }
@@ -208,13 +218,41 @@ const maximizedElsewhere = computed(
 const cardActive = useCardActive(layoutRoot)
 // A desktop header's actions are hidden until hovered or focused. Mount the
 // menu and its shortcuts on first use and keep them for the life of the card.
-const actionsReady = ref(false)
+const actionsShown = ref(false)
+const surface = computed(() => (props.data.focus ? 'maximized' : 'canvas'))
+const focusRequest = computed(() =>
+  cardFocusRequest(
+    scene.focus.requests.request.value,
+    { kind: 'terminal', id: props.id },
+    surface.value,
+  ),
+)
+const actionsReady = computed(() => actionsShown.value || !!focusRequest.value?.control)
 const captureContent = ref<InstanceType<typeof CardContent>>()
+const terminalMounted = ref(false)
+const terminalReady = computed(
+  () =>
+    terminalMounted.value &&
+    !editing.value &&
+    !closed.value &&
+    (!showApp.value || !!captureContent.value),
+)
 // A press anywhere on the card makes it active: the app's body while it shows, else the terminal.
-useCardActivation(layoutRoot, () => {
-  if (mobilePreview.value || editing.value || closed.value) return
-  if (showApp.value) captureContent.value?.focus()
-  else terminal?.focus()
+useCardActivation(layoutRoot, {
+  card: { kind: 'terminal', id: props.id },
+  surface,
+  ready: terminalReady,
+  requests: scene.focus.requests,
+  activate: () => {
+    if (editing.value || closed.value) return
+    // A touch preview is read-only: its card frame holds focus, not its content.
+    if (mobilePreview.value) {
+      layoutRoot.value?.focus({ preventScroll: true })
+      return
+    }
+    if (showApp.value) captureContent.value?.focus()
+    else terminal?.focus()
+  },
 })
 useRetainedFrame(captureHost, () =>
   app.value && trustedApp.value
@@ -367,12 +405,6 @@ function jumpCanvas(direction: 'previous' | 'next', event: MouseEvent) {
   )
 }
 let terminal: ReturnType<typeof mountTerminal> | undefined
-watch(
-  () => app.value?.id,
-  () => {
-    captureError.value = ''
-  },
-)
 watch(showApp, (value) => terminal?.setAppShowing(value))
 watch(editing, (value) => terminal?.setEditing(value), { flush: 'sync' })
 let ownedPresentation = false
@@ -631,6 +663,7 @@ function inView() {
 function mount() {
   start?.cancel()
   start = undefined
+  terminalMounted.value = false
   if (!host.value || !keepTerminal.value) return
   start = terminalStarts.request(
     props.data.focus || hasTerminalFrame(props.data),
@@ -663,6 +696,7 @@ function mount() {
       )
       terminal.setAppShowing(showApp.value)
       terminal.setEditing(editing.value)
+      terminalMounted.value = true
       if (mobileFocus.value && !showApp.value) {
         if (status.value.touchMode === 'select') terminal.setTouchMode('scroll')
         // A named pane takes focus through reveal once the runtime confirms it.
@@ -684,6 +718,7 @@ watch([zoom, () => props.data.focus], () => {
 watch(settings, (value) => terminal?.setSettings(value), { flush: 'sync' })
 watch([keepTerminal, () => props.data.mobile, () => props.data.focus], async () => {
   start?.cancel()
+  terminalMounted.value = false
   terminal?.dispose()
   terminal = undefined
   await nextTick()
@@ -692,6 +727,7 @@ watch([keepTerminal, () => props.data.mobile, () => props.data.focus], async () 
 onBeforeUnmount(() => {
   clearPreviewTap()
   start?.cancel()
+  terminalMounted.value = false
   terminal?.dispose()
 })
 function action(name: string) {
@@ -872,8 +908,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
       '--capture-toolbar-height': `${captureToolbarHeight}px`,
     }"
     :aria-label="`${label} · ${data.subtitle}`"
-    @pointerenter.once="actionsReady = true"
-    @focusin.once="actionsReady = true"
+    @pointerenter.once="actionsShown = true"
+    @focusin.once="actionsShown = true"
   >
     <CardHeader
       class="terminal-header drag-handle"

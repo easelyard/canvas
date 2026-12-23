@@ -54,13 +54,6 @@ const binary = ref<'file' | 'video'>()
 const preview = computed<FilePreview>(
   () => binary.value ?? filePreview({ filename: props.filename }),
 )
-watch(
-  () => props.path,
-  () => {
-    binary.value = undefined
-    imageFailed.value = false
-  },
-)
 const pdfPreview = navigator.pdfViewerEnabled
 const {
   url,

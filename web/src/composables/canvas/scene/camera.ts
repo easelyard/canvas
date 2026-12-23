@@ -199,10 +199,20 @@ export function useCanvasCamera(scene: CanvasScene) {
   async function fit() {
     if (!nodes.value.length) return
     navigationFit.value = undefined
-    if (scene.paging.active.value) return scene.paging.fit(true)
     const target = fitsCard.value && fitTarget.value
     fittedCard.value = !!target
     if (target ? await centre(target, true) : await fitAll()) landed(target ? target.id : '')
+  }
+  /** Return to 100 % around the point at the centre of the view. */
+  async function actualSize() {
+    if (!nodes.value.length) return
+    clearFit()
+    const area = scene.paging.frame()
+    if (!area) return
+    const viewport = getViewport()
+    const x = (area.width / 2 - viewport.x) / viewport.zoom
+    const y = (area.height / 2 - viewport.y) / viewport.zoom
+    if (await panTo({ x: area.width / 2 - x, y: area.height / 2 - y, zoom: 1 }, true)) landed()
   }
   async function zoom(step: typeof zoomIn) {
     clearFit()
@@ -397,10 +407,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   )
   function nodesInitialized() {
     // VueFlow mounts new node components after its own node-store update.
-    // Waiting for that mount keeps focus from falling back to the document body.
     void nextTick().then(() => {
-      scene.windows.focusNewNote()
-      scene.windows.focusCreated()
       void scene.reveal.show()
     })
   }
@@ -496,6 +503,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     preserveFitTarget,
     clearFit,
     fit,
+    actualSize,
     fitAll,
     panTo,
     manipulate,

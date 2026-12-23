@@ -13,7 +13,7 @@ test('focus and creation find a card by its public terminal id', () => {
   assert.match(terminal, /:data-terminal-id="data\.terminalId"/)
   assert.match(focus, /element\.dataset\.terminalId/)
   assert.doesNotMatch(focus, /dataset\.connectionId/)
-  assert.match(windows, /\[data-terminal-id=/)
+  assert.match(windows, /requestFocus\(\{ kind: 'terminal', id: terminalId \}, 'canvas'\)/)
 })
 
 test('the Overview create tile carries the key its reveal handler reads', () => {

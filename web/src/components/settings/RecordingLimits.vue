@@ -18,7 +18,7 @@ const limits = [
 <template>
   <SettingLimit
     v-for="{ key, label, scale, max } in limits"
-    :key="key"
+    :key="`${key}:${settings[key]}`"
     group="recording"
     :name="key"
     :value="settings[key]"

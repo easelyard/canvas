@@ -13,12 +13,15 @@ type Frame = { width: number; height: number }
 type Bounds = Pick<OverviewPage, 'x' | 'y' | 'width' | 'height'>
 const center = (page: Bounds) => ({ x: page.x + page.width / 2, y: page.y + page.height / 2 })
 
+/** Automatic framing never enlarges a window past its native size. */
+const MAX_FIT_ZOOM = 1
+
 /** The native window keeps its dimensions; only the canvas camera moves. */
 export function pageViewport(page: Bounds, frame: Frame, padding = 16): CanvasViewport {
   const zoom = Math.max(
     0.08,
     Math.min(
-      2,
+      MAX_FIT_ZOOM,
       (frame.width - padding * 2) / page.width,
       (frame.height - padding * 2) / page.height,
     ),

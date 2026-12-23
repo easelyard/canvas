@@ -16,7 +16,7 @@ import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue
 import AssetNode from '../components/files/AssetNode.vue'
 import { useAutomationPrompts } from '../composables/workspace/automation'
 import AccountDialog from '../components/instances/AccountDialog.vue'
-import { activeInstance } from '../composables/instances/instances'
+import { activeInstance, activeInstanceRevision } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
 import { notify } from '../composables/notify'
 import NoteNode from '../components/notes/NoteNode.vue'
@@ -185,7 +185,8 @@ watch(
       @error="notify.error"
     />
     <AccountDialog
-      :open="shell.accountOpen"
+      v-if="shell.accountOpen"
+      :key="activeInstanceRevision"
       :username="session.username"
       @close="shell.accountOpen = false"
       @saved="(name) => (session.username = name)"

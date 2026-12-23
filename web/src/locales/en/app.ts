@@ -139,7 +139,7 @@ export default {
   pagedBrowsing: 'Terminal browsing',
   snapToGrid: 'Snap to grid',
   zoomOut: 'Zoom out',
-  centerWindow: 'Center terminal',
+  actualSize: 'Actual size',
   fitCanvas: 'Fit canvas',
   fitWindow: 'Fit focused card',
   zoomIn: 'Zoom in',

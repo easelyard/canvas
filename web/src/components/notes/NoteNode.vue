@@ -43,7 +43,7 @@ const NoteEditor = lazySurface(
 const { t } = useI18n()
 
 const props = defineProps<{ id: string; data: NoteData }>()
-const { edits, graph, cards, layout } = useCanvasScene()
+const { edits, graph, cards, layout, focus } = useCanvasScene()
 const agentEdit = useAutomationEdit('note', () => props.id)
 const held = computed(() => !!agentEdit.value?.active)
 const layoutRoot = ref<HTMLElement>()
@@ -77,9 +77,18 @@ const title = ref(props.data.title)
 const content = ref(props.data.content)
 const progress = computed(() => noteProgress(content.value))
 const editingTitle = ref(false)
+const noteReady = computed(
+  () => !mobilePreview.value && !editing.value && !editingTitle.value && !!noteEditor.value?.ready,
+)
 // A press anywhere on the note makes it active: its editor takes focus where it last was.
-useCardActivation(layoutRoot, () => {
-  if (!mobilePreview.value && !editing.value && !editingTitle.value) noteEditor.value?.resume()
+useCardActivation(layoutRoot, {
+  card: { kind: 'note', id: props.id },
+  surface: () => (props.data.focus ? 'maximized' : 'canvas'),
+  ready: noteReady,
+  requests: focus.requests,
+  activate: () => {
+    if (noteReady.value) noteEditor.value?.resume()
+  },
 })
 const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)

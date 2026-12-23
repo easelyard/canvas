@@ -3,7 +3,6 @@ import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { segment, write } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
-import { focusWindow } from '../../terminal/terminals.ts'
 import { confirmAction } from '../../workspace/dialogs.ts'
 import type { Canvas, RuntimeSnapshot, TerminalCanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
@@ -21,7 +20,6 @@ type CreatedWindow = {
   canvasId: string
   terminalId: string
 }
-const FOCUS_ATTEMPTS = 30
 const runtimePath = (runtimeId: string) => `/api/runtimes/${segment(runtimeId)}`
 
 /** Native spaces and windows: creating them, and bringing a new one into view. */
@@ -33,7 +31,6 @@ export function useCanvasWindows(scene: CanvasScene) {
   const creating = reactive(new Set<string>())
   /** The window just created here, until it has been shown and focused. */
   const pendingCreated = shallowRef<CreatedWindow>()
-  let cameraReady = false
   let intent = 0
   /** The last window used in Overview; a new space is created beside its space. */
   let lastInteraction: string | undefined
@@ -96,22 +93,30 @@ export function useCanvasWindows(scene: CanvasScene) {
           : origin === 'overview' &&
             scene.paging.current.value?.id === pageBefore &&
             !scene.focus.terminal.value)
-      if (wanted()) {
-        cameraReady = false
-        pendingCreated.value = target
-      }
+      if (wanted()) pendingCreated.value = target
       await workspace.refresh()
       if (!wanted() || pendingCreated.value !== target) return
       scene.graph.rebuild()
-      if (destination?.focusedId && destination.created)
-        scene.focus.terminal.value = destination.created
-      await nextTick()
-      if (!scene.focus.terminal.value) {
-        const point = scene.paging.active.value ? { page: terminalId } : { fitNodeId: terminalId }
-        if (!(await scene.camera.locate(point)) || pendingCreated.value !== target) return
+      if (destination?.focusedId && destination.created) {
+        scene.focus.maximizeTerminal(destination.created)
+      } else {
+        await nextTick()
+        if (!scene.focus.terminal.value) {
+          const point = scene.paging.active.value ? { page: terminalId } : { fitNodeId: terminalId }
+          if (!(await scene.camera.locate(point)) || pendingCreated.value !== target) return
+          const request = scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas')
+          void request.then((taken) => {
+            if (pendingCreated.value !== target) return
+            const current = scene.focus.requests.request.value
+            const surface = scene.focus.terminal.value?.id === terminalId ? 'maximized' : 'canvas'
+            const waiting =
+              current?.card.kind === 'terminal' &&
+              current.card.id === terminalId &&
+              current.surface === surface
+            if (taken || !waiting) pendingCreated.value = undefined
+          })
+        }
       }
-      cameraReady = true
-      focusCreated()
     } finally {
       creating.delete(id)
     }
@@ -205,56 +210,6 @@ export function useCanvasWindows(scene: CanvasScene) {
     })
   }
 
-  /** Focus the created window once its card has its native size and is on screen. */
-  function focusCreated(attempt = 0, target = pendingCreated.value) {
-    if (
-      !target ||
-      target !== pendingCreated.value ||
-      target.canvasId !== scene.route.canvasId.value ||
-      !cameraReady
-    )
-      return
-    const retry = () => {
-      if (attempt < FOCUS_ATTEMPTS) requestAnimationFrame(() => focusCreated(attempt + 1, target))
-    }
-    if (shell.modalOpen) return retry()
-    const focused = scene.focus.terminal.value
-    if (focused?.id !== target.terminalId) {
-      const page = scene.paging.pages.value.find((page) => page.id === target.terminalId)
-      if (!page || Math.abs(page.height - workspace.windowSize(target.terminalId).height) > 0.02)
-        return retry()
-    }
-    const card = document.querySelector<HTMLElement>(
-      `[data-terminal-id="${target.terminalId}"].terminal-card`,
-    )
-    if (!card?.checkVisibility() || !(shell.mobile || focusWindow(target.terminalId)))
-      return retry()
-    if (shell.mobile) card.focus({ preventScroll: true })
-    void nextTick().then(() => {
-      if (pendingCreated.value !== target) return
-      if (card.contains(document.activeElement)) pendingCreated.value = undefined
-      else retry()
-    })
-  }
-  function focusNewNote(attempt = 0) {
-    const id = scene.focus.pending.note
-    if (!id) return
-    if (!scene.canvas.value?.nodes.some((node) => node.id === id)) {
-      scene.focus.pending.note = ''
-      return
-    }
-    const editor = document.querySelector<HTMLElement>(
-      `[data-note-id="${id}"] [contenteditable="true"]`,
-    )
-    if (editor?.checkVisibility()) {
-      editor.focus()
-      if (document.activeElement === editor) {
-        scene.focus.pending.note = ''
-        return
-      }
-    }
-    if (attempt < FOCUS_ATTEMPTS) requestAnimationFrame(() => focusNewNote(attempt + 1))
-  }
   /** Add a note at the centre of the view and start typing in it. */
   async function addNote() {
     if (!(await scene.layout.leave())) return
@@ -277,11 +232,9 @@ export function useCanvasWindows(scene: CanvasScene) {
         scene.focus.maximizeCard(added.id)
         return
       }
-      scene.focus.pending.note = added.id
       await nextTick()
       setNodes(nodes.value.map((node) => ({ ...node, selected: node.id === added.id })))
-      await nextTick()
-      requestAnimationFrame(() => focusNewNote())
+      scene.focus.requestFocus({ kind: 'note', id: added.id }, 'canvas')
     } catch (reason) {
       notify.error(reason)
     } finally {
@@ -326,8 +279,6 @@ export function useCanvasWindows(scene: CanvasScene) {
     createWindow,
     editSpace,
     editWindow,
-    focusCreated,
-    focusNewNote,
     addNote,
   }
 }

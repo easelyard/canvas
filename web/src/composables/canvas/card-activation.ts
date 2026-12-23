@@ -1,4 +1,12 @@
-import { computed, watch, type Ref } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  toValue,
+  watchPostEffect,
+  type MaybeRefOrGetter,
+  type Ref,
+} from 'vue'
 import { useDocumentFocus } from '../document-focus.ts'
 
 // A card is active or not, nothing in between: active while focus is anywhere in it, as a window
@@ -14,23 +22,109 @@ import { useDocumentFocus } from '../document-focus.ts'
 //
 // Each card says how its content takes focus, since that differs: a terminal focuses its input,
 // a note its editor at the caret, an Asset its file or its list.
+
+export type CardKind = 'terminal' | 'note' | 'asset'
+export interface CardRef {
+  kind: CardKind
+  id: string
+}
+/** The same card can be shown on the canvas or maximized over it. */
+export type CardSurface = 'canvas' | 'maximized'
+
+/**
+ * A one-shot request to put focus in a card: its content, or a control named by a selector
+ * inside it (a header button). The card that matches the request and can take focus claims it.
+ */
+export interface CardFocusRequest {
+  card: CardRef
+  surface: CardSurface
+  control?: string
+}
+
+/** The scene's pending focus request, as cards see it. */
+export interface CardFocusRequests {
+  readonly request: Readonly<Ref<CardFocusRequest | undefined>>
+  /** A card took the focus its request asked for. */
+  settle(request: CardFocusRequest): void
+}
+
+export interface CardActivation {
+  card: MaybeRefOrGetter<CardRef>
+  surface: MaybeRefOrGetter<CardSurface>
+  /** Whether the card's content can take focus now; a card waiting for its content says false. */
+  ready?: MaybeRefOrGetter<boolean>
+  /** Put focus in the card's content. */
+  activate: () => void
+  requests: CardFocusRequests
+}
+
+/** The pending request when it names this card and surface. */
+export function cardFocusRequest(
+  request: CardFocusRequest | undefined,
+  card: CardRef,
+  surface: CardSurface,
+): CardFocusRequest | undefined {
+  return request &&
+    request.card.kind === card.kind &&
+    request.card.id === card.id &&
+    request.surface === surface
+    ? request
+    : undefined
+}
+
 const activators = new WeakMap<Element, () => void>()
 
-/** Makes `root` a card whose content `activate` focuses. */
-export function useCardActivation(root: Ref<HTMLElement | undefined>, activate: () => void) {
-  watch(
-    root,
-    (element, _, cleanup) => {
-      if (!element) return
-      activators.set(element, activate)
-      element.dataset.cardRoot = ''
-      cleanup(() => {
-        activators.delete(element)
-        delete element.dataset.cardRoot
-      })
-    },
-    { immediate: true, flush: 'post' },
-  )
+/**
+ * Makes `root` a card whose content `activate` focuses, and hands it the focus requests it claims:
+ * a request claims only its card, its surface, and (for content) a card whose content is ready.
+ * The DOM focus is the one imperative side effect, applied after the render that makes the card
+ * claimable.
+ */
+export function useCardActivation(root: Ref<HTMLElement | undefined>, options: CardActivation) {
+  const pending = computed(() => {
+    const request = cardFocusRequest(
+      options.requests.request.value,
+      toValue(options.card),
+      toValue(options.surface),
+    )
+    if (!request) return
+    if (!request.control && options.ready !== undefined && !toValue(options.ready)) return
+    return request
+  })
+
+  onMounted(() => {
+    const element = root.value
+    if (!element) return
+    activators.set(element, options.activate)
+    element.dataset.cardRoot = ''
+  })
+  onBeforeUnmount(() => {
+    const element = root.value
+    if (!element) return
+    activators.delete(element)
+    delete element.dataset.cardRoot
+  })
+
+  watchPostEffect(() => {
+    const request = pending.value
+    const element = root.value
+    if (!request || !element) return
+    if (request.control) {
+      const control = element.querySelector<HTMLElement>(request.control)
+      if (!control) return
+      if (control.matches(':disabled')) {
+        const frame = element.closest<HTMLElement>('.vue-flow__node')
+        if (!frame) return
+        frame.focus({ preventScroll: true })
+      } else control.focus({ preventScroll: true })
+    } else options.activate()
+    const active = document.activeElement
+    if (
+      active &&
+      (element.contains(active) || element.closest('.vue-flow__node')?.contains(active))
+    )
+      options.requests.settle(request)
+  })
 }
 
 /**
