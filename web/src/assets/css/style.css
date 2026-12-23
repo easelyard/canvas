@@ -16,10 +16,6 @@
 :root[data-interactive-widget='overlays-content'] {
   --canvas-viewport-height: max(0px, calc(100dvh - env(keyboard-inset-height, 0px)));
 }
-/* A terminal's layout stays inside it instead of walking the page. */
-.terminal-surface {
-  contain: layout size;
-}
 .app-shell .note-content {
   font-family: var(--content-font-family);
   font-feature-settings: var(--content-font-features);
@@ -294,13 +290,9 @@ html {
   background: var(--surface);
   box-shadow: var(--card-shadow);
 }
-.terminal-card {
-  background: var(--terminal-bg);
-}
 .terminal-header {
   position: relative;
   color: var(--ui-text);
-  --ui-primary: var(--program-color);
   height: var(--card-header-height);
   min-height: var(--card-header-height);
   display: flex;
@@ -380,28 +372,6 @@ html {
 .terminal-header:active {
   cursor: grabbing;
 }
-.terminal-name {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--ui-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 1;
-}
-.terminal-host {
-  flex: 1;
-  min-height: 0;
-  padding: 0;
-  overflow: clip;
-  cursor: text;
-}
-.terminal-card.unavailable {
-  border-style: dashed;
-  opacity: 0.65;
-}
-
 .focus-overlay {
   position: fixed;
   inset: var(--window-controls-height) 0 0;
@@ -411,9 +381,6 @@ html {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.focus-overlay .terminal-name {
-  font-size: var(--text-sm);
 }
 ::-webkit-scrollbar {
   width: 0.25rem;
@@ -451,37 +418,6 @@ html {
   border-radius: 50%;
   background: var(--program-color, var(--control-edge));
 }
-.terminal-card {
-  --frame-rest: color-mix(in srgb, var(--program-color) 70%, var(--frame-edge));
-  border-color: var(--frame-rest);
-}
-@media (hover: hover) {
-  .terminal-card:hover {
-    --frame-rest: var(--program-color, var(--control-edge));
-  }
-}
-.terminal-card.card-focused {
-  --frame-rest: color-mix(in srgb, var(--program-color) 82%, var(--frame-contrast));
-}
-.terminal-card.program-unknown:hover {
-  --frame-rest: var(--ui-color-neutral-500);
-}
-.terminal-card.program-unknown.card-focused {
-  --frame-rest: var(--ui-text-muted);
-}
-.terminal-card.card-active {
-  --frame-rest: color-mix(in srgb, var(--program-color) 60%, var(--frame-contrast));
-}
-.terminal-card.card-active.program-unknown {
-  --frame-rest: var(--ui-text-toned);
-}
-.terminal-card.card-active .terminal-header {
-  --terminal-tint: var(--terminal-active-tint);
-}
-.terminal-card:is(.card-active, :not(.program-unknown)) .terminal-header {
-  background: color-mix(in srgb, var(--program-color) var(--terminal-tint), var(--ui-bg-elevated));
-}
-
 .graph-wrap.has-background {
   background-image: none;
 }
@@ -681,11 +617,6 @@ html {
   height: 100%;
   overscroll-behavior: none;
 }
-.terminal-host.terminal-paused {
-  visibility: hidden;
-  pointer-events: none;
-}
-
 .mobile-layout.app-shell,
 .mobile-layout.login-screen {
   --mobile-width: var(--ui-viewport-width);
@@ -731,14 +662,6 @@ html {
   touch-action: none;
 }
 
-.mobile-layout .terminal-card:not(.card-focused) .terminal-host {
-  cursor: default;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.mobile-layout .terminal-card:not(.card-focused) .terminal-surface {
-  pointer-events: none;
-}
 .mobile-layout .terminal-header {
   cursor: default;
 }
@@ -757,11 +680,6 @@ html {
   border-radius: 0;
   box-shadow: none;
 }
-.terminal-mobile.card-focused .terminal-status-trigger {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-
 .mobile-layout .note-title {
   font-size: var(--text-base);
 }

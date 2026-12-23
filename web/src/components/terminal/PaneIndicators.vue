@@ -229,3 +229,10 @@ useEventListener(
     </template>
   </UPopover>
 </template>
+
+<style scoped>
+.terminal-mobile.card-focused .terminal-status-trigger {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+</style>

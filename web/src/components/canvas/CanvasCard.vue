@@ -164,3 +164,10 @@ function resizeEnd({ params: { width, height, x, y } }: Resize) {
     :height="data.height"
   />
 </template>
+
+<style>
+/* The library sets a resize cursor on each handle and line by its side. */
+.vue-flow__resize-control.resize-refused {
+  cursor: not-allowed !important;
+}
+</style>

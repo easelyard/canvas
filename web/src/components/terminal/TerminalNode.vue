@@ -576,7 +576,79 @@ function keepKeyboard(event: PointerEvent) {
   </CanvasCard>
 </template>
 
+<!-- Unscoped: the card and its header are CanvasCard's elements. -->
+<style>
+.terminal-card {
+  --frame-rest: color-mix(in srgb, var(--program-color) 70%, var(--frame-edge));
+  border-color: var(--frame-rest);
+  background: var(--terminal-bg);
+}
+@media (hover: hover) {
+  .terminal-card:hover {
+    --frame-rest: var(--program-color);
+  }
+}
+.terminal-card.card-focused {
+  --frame-rest: color-mix(in srgb, var(--program-color) 82%, var(--frame-contrast));
+}
+.terminal-card.program-unknown:hover {
+  --frame-rest: var(--ui-color-neutral-500);
+}
+.terminal-card.program-unknown.card-focused {
+  --frame-rest: var(--ui-text-muted);
+}
+.terminal-card.card-active {
+  --frame-rest: color-mix(in srgb, var(--program-color) 60%, var(--frame-contrast));
+}
+.terminal-card.card-active.program-unknown {
+  --frame-rest: var(--ui-text-toned);
+}
+.terminal-card.unavailable {
+  border-style: dashed;
+  opacity: 0.65;
+}
+/* The header has a theme of its own, which would bring that theme's primary colour. */
+.terminal-card .terminal-header {
+  --ui-primary: var(--program-color);
+}
+.terminal-card.card-active .terminal-header {
+  --terminal-tint: var(--terminal-active-tint);
+}
+.terminal-card:is(.card-active, :not(.program-unknown)) .terminal-header {
+  background: color-mix(in srgb, var(--program-color) var(--terminal-tint), var(--ui-bg-elevated));
+}
+</style>
+
 <style scoped>
+.terminal-name {
+  flex: 1;
+  color: var(--ui-text);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.card-active .terminal-name {
+  color: var(--ui-text-highlighted);
+  --window-title-color: var(--ui-text-toned);
+}
+.card-focused .terminal-name {
+  font-size: var(--text-sm);
+}
+.terminal-mobile.card-focused .terminal-name {
+  height: 2.75rem;
+  font-size: var(--text-base);
+}
+/* The chips give way before the title does, and neither reaches the actions beside them. */
+.terminal-chips {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 50%;
+}
+.terminal-chips:empty {
+  display: none;
+}
 .terminal-body {
   position: relative;
   flex: 1;
@@ -585,12 +657,38 @@ function keepKeyboard(event: PointerEvent) {
   flex-direction: column;
   overflow: clip;
 }
+.terminal-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
+  isolation: isolate;
+}
+.terminal-host[data-content-active='true'] {
+  cursor: text;
+}
+.terminal-mobile .terminal-host {
+  touch-action: none;
+}
+.terminal-mobile:not(.card-focused) .terminal-host {
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.terminal-mobile:not(.card-focused) .terminal-host :deep(.terminal-surface) {
+  pointer-events: none;
+}
 .closed .terminal-host {
   opacity: 0.45;
 }
-.terminal-host {
-  position: relative;
-  isolation: isolate;
+.terminal-host.terminal-paused {
+  visibility: hidden;
+  pointer-events: none;
+}
+.terminal-drop-target {
+  outline: 1px solid var(--ui-primary);
+  outline-offset: -3px;
+  background: color-mix(in srgb, var(--ui-primary) 3%, transparent);
 }
 .terminal-composer-enter-active,
 .terminal-composer-leave-active {
@@ -636,42 +734,5 @@ function keepKeyboard(event: PointerEvent) {
 }
 .terminal-card:not(.card-active) .terminal-host :deep(.terminal-grid) {
   cursor: inherit;
-}
-/* The chips give way before the title does, and neither reaches the actions beside them. */
-.terminal-chips {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 0.25rem;
-  min-width: 0;
-  max-width: 50%;
-}
-.terminal-chips:empty {
-  display: none;
-}
-.terminal-card.card-active .terminal-name {
-  color: var(--ui-text-highlighted);
-  --window-title-color: var(--ui-text-toned);
-}
-.terminal-drop-target {
-  outline: 1px solid var(--ui-primary);
-  outline-offset: -3px;
-  background: color-mix(in srgb, var(--ui-primary) 3%, transparent);
-}
-.terminal-mobile.card-focused .terminal-name {
-  height: 2.75rem;
-  font-size: var(--text-base);
-}
-.terminal-mobile.card-focused .terminal-host {
-  min-height: 0;
-  flex: 1;
-  touch-action: none;
-}
-</style>
-
-<style scoped>
-/* The library sets a resize cursor on each handle and line by its side. */
-:global(.vue-flow__resize-control.resize-refused) {
-  cursor: not-allowed !important;
 }
 </style>

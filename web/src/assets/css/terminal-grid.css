@@ -1,3 +1,7 @@
+/* A terminal's layout stays inside it instead of walking the page. */
+.terminal-surface {
+  contain: layout size;
+}
 /* The cell painter's grid: rows of boxes that tile the window. Sizes come from the painter as
    custom properties; colours of individual runs are inline. */
 .terminal-grid {
