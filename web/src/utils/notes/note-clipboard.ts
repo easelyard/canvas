@@ -2,8 +2,10 @@ import { divider, sectionText } from '../../../../shared/sections.ts'
 import { parseFileReference, type CanvasFileReference } from '../files/file-reference.ts'
 import type { Attachment } from '../../api/types.ts'
 import type { PastePart } from '../../../../shared/paste.ts'
-import { attachmentToken } from './note-document.ts'
-import { attachmentTokens as attachmentPattern } from '../../../../shared/attachment.ts'
+import {
+  attachmentToken,
+  attachmentTokens as attachmentPattern,
+} from '../../../../shared/attachment.ts'
 import { clipboardFormat } from '../clipboard-formats.ts'
 import { t } from '../../plugins/i18n.ts'
 

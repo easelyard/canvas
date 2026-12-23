@@ -1,6 +1,6 @@
 import { computed, nextTick } from 'vue'
 import { apiContext, isCurrentApi } from '../../api/api.ts'
-import { isMarkdownFile } from '../../utils/notes/markdown.ts'
+import { isMarkdownFile } from '../../utils/notes/markdown-file.ts'
 import { requestTrustedPreview } from '../files/trusted-preview.ts'
 import { captureTrusted, trustCapture } from './capture-trust.ts'
 import { setCaptureVisible } from './capture.ts'

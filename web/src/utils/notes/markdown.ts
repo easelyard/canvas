@@ -121,4 +121,3 @@ export async function parseFileMarkdown(text: string, resources?: MarkdownResour
   // The same grammars and themes the file reader colours code with, applied to the parsed tree.
   return highlightMarkdown(tree)
 }
-export { isMarkdownFile } from './markdown-file.ts'

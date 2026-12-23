@@ -1,13 +1,8 @@
 import { test } from 'node:test'
-import { divider } from '../../../../shared/sections.ts'
 import assert from 'node:assert/strict'
-import {
-  attachmentToken,
-  noteDocument,
-  noteProgress,
-  noteText,
-  serializeNote,
-} from './note-document.ts'
+import { attachmentToken } from '../../../../shared/attachment.ts'
+import { divider } from '../../../../shared/sections.ts'
+import { noteDocument, noteProgress, noteText, serializeNote } from './note-document.ts'
 
 const id = 'b80dd9e4-5825-4e89-8b5b-4dc8619a2783'
 test('notes preserve paragraphs, spaces, trailing lines and inline attachment order', () => {

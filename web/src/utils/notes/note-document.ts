@@ -2,12 +2,10 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/core'
 import { divider, markdownLines, sectionText } from '../../../../shared/sections.ts'
 import type { Attachment } from '../../api/types.ts'
-
 import {
   attachmentToken,
   attachmentTokens as attachmentPattern,
 } from '../../../../shared/attachment.ts'
-export { attachmentToken }
 
 export const NOTE_LIMIT = 200_000
 export const noteTask = /^- \[([ xX])\] /u

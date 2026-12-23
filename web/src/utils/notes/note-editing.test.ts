@@ -10,6 +10,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { closeHistory, history, undo } from '@tiptap/pm/history'
+import { attachmentToken } from '../../../../shared/attachment.ts'
 import {
   mapNoteRange,
   noteRange,
@@ -19,13 +20,7 @@ import {
   uploadPlaceholder,
 } from './note-editing.ts'
 import { NoteSelectionEnter } from './note-extensions.ts'
-import {
-  attachmentToken,
-  noteDocument,
-  noteOffset,
-  notePosition,
-  serializeNote,
-} from './note-document.ts'
+import { noteDocument, noteOffset, notePosition, serializeNote } from './note-document.ts'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const extensions = [
