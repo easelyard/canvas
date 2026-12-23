@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MarkdownDocument } from '@comark/vue'
 import type { MarkdownDocument as MarkdownTree } from 'comark'
@@ -29,6 +28,7 @@ import {
   ProseTr,
   ProseUl,
 } from '@nuxt/ui/components/prose'
+import { useReadingPosition } from '../../composables/files/reading-position'
 import { notify } from '../../composables/notify'
 import { processCodePreview } from '../../utils/files/code-preview'
 import type { CodePreviewResult } from '../../utils/files/code-preview-language'
@@ -114,95 +114,14 @@ const failed = ref(false),
   loading = ref(false)
 const readingElement = ref<HTMLElement>(),
   readingContent = ref<HTMLElement>()
-let restoreFrame = 0,
-  intentUntil = 0,
-  pointerDown = false,
-  layout = ''
-const geometry = (element: HTMLElement) =>
-  [element.clientWidth, element.clientHeight, element.scrollWidth, element.scrollHeight].join(':')
-function restoreReading() {
-  intentUntil = 0
-  pointerDown = false
-  cancelAnimationFrame(restoreFrame)
-  restoreFrame = requestAnimationFrame(() => {
-    restoreFrame = 0
-    const element = readingElement.value
-    if (
-      !props.reading ||
-      !element?.clientWidth ||
-      !element.clientHeight ||
-      loading.value ||
-      failed.value
-    )
-      return
-    // Browser clamping is only a presentation adjustment, never a saved user edit.
-    element.scrollLeft = props.reading.x
-    element.scrollTop = props.reading.y
-    layout = geometry(element)
-  })
-}
-function readingIntent(event: Event) {
-  if (props.readOnly || !props.reading || !readingElement.value || loading.value || failed.value)
-    return
-  if (
-    event instanceof KeyboardEvent &&
-    ![
-      'ArrowUp',
-      'ArrowDown',
-      'ArrowLeft',
-      'ArrowRight',
-      'PageUp',
-      'PageDown',
-      'Home',
-      'End',
-      ' ',
-    ].includes(event.key)
-  )
-    return
-  intentUntil = performance.now() + 1200
-  if (event.type === 'pointerdown') pointerDown = true
-}
-function rememberReading() {
-  const element = readingElement.value
-  if (!element || !props.reading || props.readOnly || loading.value || failed.value || restoreFrame)
-    return
-  if (geometry(element) !== layout) {
-    restoreReading()
-    return
-  }
-  if (!pointerDown && performance.now() > intentUntil) return
-  intentUntil = performance.now() + 1200
-  emit('reading', { x: element.scrollLeft, y: element.scrollTop })
-}
-useResizeObserver([readingElement, readingContent], restoreReading)
-useEventListener(readingElement, 'wheel', readingIntent, { passive: true })
-useEventListener(readingElement, 'pointerdown', readingIntent, { passive: true })
-useEventListener(readingElement, 'keydown', readingIntent)
-useEventListener(readingElement, 'scroll', rememberReading, { passive: true })
-useEventListener(readingElement, 'scrollend', () => {
-  intentUntil = 0
-})
-useEventListener(window, ['pointerup', 'pointercancel', 'blur'], () => {
-  pointerDown = false
-})
-watch(
-  [
-    readingElement,
-    readingContent,
-    renderMarkdown,
-    () => view.value.wrap,
-    () => props.text,
-    loading,
-    code,
-  ],
-  restoreReading,
-  { flush: 'post' },
+useReadingPosition(
+  readingElement,
+  readingContent,
+  () => props.reading,
+  (position) => {
+    if (!props.readOnly) emit('reading', position)
+  },
 )
-onBeforeUnmount(() => {
-  cancelAnimationFrame(restoreFrame)
-  pointerDown = false
-  intentUntil = 0
-})
 // KaTeX and its stylesheet load only when a document renders math.
 const KatexMath = defineAsyncComponent(() =>
   Promise.all([
