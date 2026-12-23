@@ -107,8 +107,7 @@ function setColor(color: NoteColor) {
       items: menu,
       shortcuts: data.focus ? ['zoom'] : [],
       canvases: true,
-      removable: true,
-      removeLabel: t('panels.note.remove'),
+      remove: t('panels.note.remove'),
     }"
     :progress="progress"
     :preview="mobilePreview"

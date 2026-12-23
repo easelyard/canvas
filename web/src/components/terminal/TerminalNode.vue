@@ -218,11 +218,8 @@ function keepKeyboard(event: PointerEvent) {
       priority: terminalHeaderOrder,
       trailing: terminalHeaderTrailing,
       attention,
-      removable: !data.overview,
       disabled: closed && !data.focus,
-      removeLabel: t('terminal.action.removeFromCanvas'),
-      maximizeLabel: t('terminal.action.focus'),
-      restoreLabel: t('terminal.action.restore'),
+      remove: data.overview ? undefined : t('terminal.action.removeFromCanvas'),
       moreLabel: t('terminal.action.windowActions'),
       lazy: !closed && recording.kind.value === 'idle',
     }"

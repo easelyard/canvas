@@ -226,8 +226,7 @@ const summary = computed(() =>
       shortcuts,
       priority: ['copy', 'versions', 'zoom'],
       canvases: true,
-      removable: true,
-      removeLabel: t('panels.file.remove'),
+      remove: t('panels.file.remove'),
     }"
     :preview="mobilePreview"
     :ready="!!(fileView ?? filesContent)"

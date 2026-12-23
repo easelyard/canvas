@@ -9,7 +9,7 @@ import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/termina
 // The header of a maximized terminal on this phone, with the camera's column as the display
 // settings give it: the real header and the real actions, so what it shows is what a card shows.
 const { t } = useI18n()
-const props = defineProps<{ overview: boolean; captured?: boolean }>()
+const props = defineProps<{ captured?: boolean }>()
 // A shown capture app has none of the terminal's own shortcuts.
 const shortcuts = computed(() => (props.captured ? [] : ['keyboard', 'zoom', 'composer', 'assets']))
 const icons: Record<string, string> = {
@@ -30,7 +30,6 @@ const icons: Record<string, string> = {
           :items="[]"
           expanded
           mobile
-          :removable="!overview"
           :shortcuts="shortcuts"
           :priority="terminalHeaderOrder"
           :trailing="terminalHeaderTrailing"

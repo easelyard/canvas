@@ -30,11 +30,9 @@ export interface CardActions {
    * rest of its window's actions (useWindowActions), so only a note or an Asset asks for it here.
    */
   canvases?: boolean
-  removable?: boolean
+  /** The words for removing the card; without them it cannot be removed. */
+  remove?: string
   disabled?: boolean
-  removeLabel?: string
-  maximizeLabel?: string
-  restoreLabel?: string
   moreLabel?: string
   /** Mount them on the card's first use (CanvasCard). */
   lazy?: boolean
@@ -81,10 +79,10 @@ const menu = computed<DropdownMenuItem[][]>(() =>
             },
           ]
         : []),
-      ...(props.removable && props.expanded
+      ...(props.remove && props.expanded
         ? [
             {
-              label: props.removeLabel || t('common.close'),
+              label: props.remove,
               icon: 'i-lucide-x',
               onSelect: () => emit('remove'),
             },
@@ -164,24 +162,16 @@ const { open, surface } = useCardSurface({
         class="card-maximize"
         :icon="expanded ? 'i-lucide-minimize' : 'i-lucide-maximize'"
         :disabled="disabled"
-        :title="
-          expanded
-            ? restoreLabel || t('common.returnToCanvas')
-            : maximizeLabel || t('common.maximize')
-        "
-        :aria-label="
-          expanded
-            ? restoreLabel || t('common.returnToCanvas')
-            : maximizeLabel || t('common.maximize')
-        "
+        :title="t(expanded ? 'common.returnToCanvas' : 'common.maximize')"
+        :aria-label="t(expanded ? 'common.returnToCanvas' : 'common.maximize')"
         @click="emit('toggle')"
       />
       <UButton
-        v-if="removable && !expanded"
+        v-if="remove && !expanded"
         class="card-remove"
         icon="i-lucide-x"
-        :title="removeLabel || t('common.close')"
-        :aria-label="removeLabel || t('common.close')"
+        :title="remove"
+        :aria-label="remove"
         @click="emit('remove')"
       />
     </UTheme>

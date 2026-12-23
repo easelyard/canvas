@@ -100,7 +100,6 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     <!-- The same layer, later in the document: the cutout preview paints above dialogs. -->
     <div v-if="shell.settingsOpen && shell.mobile && hasSafeTop" class="overlay-root">
       <CutoutPreview
-        :overview="!scene.custom.value"
         :captured="!!focus.terminal.value && !!capturedApp(focus.terminal.value.id)?.visible"
       />
     </div>

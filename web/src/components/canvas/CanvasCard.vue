@@ -143,7 +143,7 @@ function resizeEnd() {
           aria-hidden="true"
           class="shrink-0"
           :style="{
-            width: `calc((2rem + 0.25rem) * ${(actions.shortcuts?.length ?? 0) + (actions.removable ? 3 : 2)} - 0.25rem)`,
+            width: `calc((2rem + 0.25rem) * ${(actions.shortcuts?.length ?? 0) + (actions.remove ? 3 : 2)} - 0.25rem)`,
           }"
         />
       </template>
