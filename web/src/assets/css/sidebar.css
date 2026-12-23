@@ -195,23 +195,28 @@
   align-items: center;
   border-top: 1px solid var(--scene-line);
   min-height: 3.5rem;
-  padding: 0.75rem 0.25rem;
+  padding: 0.5rem 0.25rem;
   gap: var(--sidebar-gap);
 }
 .sidebar-account {
   display: grid;
-  grid-template-columns: var(--sidebar-rail) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   text-align: left;
   gap: 0.5rem;
   min-width: 0;
   font-size: var(--text-xs);
-  padding: 0;
+  /* The avatar starts where the navigation icons do. */
+  padding: 0.25rem calc((var(--sidebar-rail) - var(--sidebar-icon)) / 2);
   border-radius: calc(var(--ui-radius) * 1.5);
 }
 .sidebar-account:hover,
 .sidebar-account[aria-expanded='true'] {
   background: color-mix(in oklab, var(--ui-bg-inverted) 10%, transparent);
+}
+.sidebar-avatar {
+  width: calc(var(--sidebar-rail) - 0.25rem);
+  height: calc(var(--sidebar-rail) - 0.25rem);
 }
 .sidebar-account > span:nth-child(2) {
   overflow: hidden;
@@ -248,7 +253,7 @@
   font-size: var(--text-xs);
 }
 .sidebar-open .sidebar-footer {
-  padding: 0.5rem 0;
+  padding: 0.25rem 0;
   min-height: 3.75rem;
 }
 .sidebar-open .sidebar-account {

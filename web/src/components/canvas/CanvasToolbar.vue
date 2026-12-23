@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ActualSizeIcon from '../ActualSizeIcon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { segment, write } from '../../api/api'
 import { notify } from '../../composables/notify'
@@ -106,7 +107,7 @@ const control = (title: string, pressed?: boolean) => ({
         key="actual"
         v-bind="control(t('app.actualSize'))"
         class="canvas-actual"
-        label="100%"
+        :icon="ActualSizeIcon"
         :disabled="!scene.graph.nodes.value.length"
         @click="camera.actualSize"
       />

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useEventListener, useResizeObserver, useTimeoutFn } from '@vueuse/core'
+import ActualSizeIcon from '../ActualSizeIcon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTheme from '@nuxt/ui/components/Theme.vue'
 
@@ -62,7 +63,7 @@ const nextPreset = computed(() => {
 const presetIcons = {
   fit: 'i-lucide-fullscreen',
   cover: 'i-lucide-expand',
-  actual: 'i-lucide-square-equal',
+  actual: ActualSizeIcon,
 }
 const nextLabel = computed(() => t(`panels.image.${nextPreset.value ?? 'fit'}`))
 const canPan = computed(

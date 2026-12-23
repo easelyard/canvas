@@ -1042,6 +1042,21 @@ html {
   :is(.canvas-morph-leave, .canvas-morph-start) :is(.canvas-background, .canvas-heading) {
     opacity: 0;
   }
+  /* The minimap moves as one, a sixth as far as the cards. */
+  :is(.canvas-morph-leave, .canvas-morph-start, .canvas-morph-enter) .minimap-surface {
+    --map-shift: calc(var(--canvas-morph-shift) / 6);
+  }
+  .canvas-morph-start .minimap-surface {
+    opacity: 0;
+    translate: 0 var(--map-shift);
+  }
+  .canvas-morph-leave .minimap-surface {
+    opacity: 0;
+    translate: 0 calc(var(--map-shift) * -1);
+  }
+  :is(.canvas-morph-leave, .canvas-morph-enter) .minimap-surface {
+    transition: opacity var(--canvas-motion), translate var(--canvas-motion);
+  }
   .canvas-morph-start :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state) {
     opacity: 0;
     translate: 0 var(--canvas-morph-shift);

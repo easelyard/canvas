@@ -366,8 +366,7 @@ function release(event: PointerEvent) {
 .compact:not(.expanded) .minimap-surface {
   position: absolute;
   bottom: 2rem;
-  left: 50%;
-  translate: -50% 0;
+  left: calc(50% - 5rem);
   width: 10rem;
   height: 6.5rem;
   pointer-events: none;

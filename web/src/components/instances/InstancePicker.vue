@@ -274,7 +274,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
       :title="`${device.name} · ${username} · ${activeInstance.name}`"
       :aria-label="`${device.name} · ${t('account.title')}: ${username} · ${activeInstance.name}`"
     >
-      <UAvatar :src="device.avatar" :alt="device.name" class="size-[var(--sidebar-rail)]" />
+      <UAvatar :src="device.avatar" :alt="device.name" class="sidebar-avatar" />
       <span>
         {{ device.name }}
         <small>{{ username }} · {{ activeInstance.name }}</small>
