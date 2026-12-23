@@ -13,12 +13,12 @@ export const onlyOnCanvas = {
 export function usePointerDismiss(
   open: Ref<boolean>,
   trigger: MaybeComputedElementRef,
-  options: { event?: 'pointerdown' | 'click'; outside?: (event: Event) => boolean } = {},
+  options: { outside?: (event: Event) => boolean } = {},
 ) {
   let dismissed = false
   useEventListener(
     computed(() => (open.value ? document : undefined)),
-    options.event || 'pointerdown',
+    'pointerdown',
     (event: Event) => {
       const anchor = unrefElement(trigger)
       const contentId = anchor?.getAttribute('aria-controls')

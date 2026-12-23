@@ -10,7 +10,7 @@ import { ask } from '../../composables/dialogs'
 import { instanceMenuClass, useInstanceMenu } from '../../composables/instances/instance-menu'
 import { activeInstance } from '../../composables/instances/instances'
 import { notify } from '../../composables/notify'
-import { usePointerDismiss } from '../../composables/pointer-dismiss'
+import { onlyOnCanvas, usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useSessionStore } from '../../stores/session'
 import { useShellStore } from '../../stores/shell'
 import DeviceSettings from '../devices/DeviceSettings.vue'
@@ -22,12 +22,7 @@ const { t } = useI18n()
 const session = useSessionStore()
 const { accountMenuOpen: open } = storeToRefs(useShellStore())
 const { items: instanceItems, switching } = useInstanceMenu()
-const dismiss = usePointerDismiss(open, useTemplateRef('trigger'), {
-  // Reka owns the whole menu tree, including portalled submenus. Only canvas
-  // gestures need capture dismissal because they can stop native bubbling.
-  outside: (event) =>
-    event.target instanceof Element && !!event.target.closest('.graph-wrap, .focus-overlay'),
-})
+const dismiss = usePointerDismiss(open, useTemplateRef('trigger'), onlyOnCanvas)
 const items = computed<DropdownMenuItem[][]>(() => [
   [
     {
