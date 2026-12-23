@@ -11,7 +11,7 @@ import {
   type ConnectConfig,
 } from './config.ts'
 import { openStream, runOperation } from './internal/machine.ts'
-import { build, dial, handshake, Refused, type Frames } from './internal/socket.ts'
+import { build, dial, handshake, Refused, unreachable, type Frames } from './internal/socket.ts'
 import { replaceSelf } from './internal/update.ts'
 import { CanvasError, UsageError } from './errors.ts'
 
@@ -39,6 +39,8 @@ export async function pairCanvas(url: string, options: { replace?: boolean } = {
     method: 'POST',
     headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ connectionId: existing?.connectionId }),
+  }).catch(() => {
+    throw unreachable()
   })
   if (response.status === 409 && existing) throw new CanvasError(alreadyPaired(existing.name))
   if (response.status === 401)

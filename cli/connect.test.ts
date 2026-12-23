@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createServer as createHttpServer } from 'node:http'
+import { createServer as createNetServer } from 'node:net'
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,6 +40,11 @@ async function pairServer(
   const { port } = server.address() as { port: number }
   return { url: `http://127.0.0.1:${port}`, requests }
 }
+
+/** Startup code for a CLI whose deadlines, all of 15 seconds and more, pass in a moment. */
+const hurried = `const wait = globalThis.setTimeout
+globalThis.setTimeout = (run, ms, ...args) => wait(run, ms >= 15_000 ? 1_500 : ms, ...args)
+`
 
 /** A private XDG configuration home for the CLI this process calls in it. */
 async function configHome(t: TestContext) {
@@ -247,8 +253,8 @@ async function machineServer(
 }
 
 /** Runs the CLI on this machine against an endpoint it is configured for. */
-const runCli = (home: string, configDirectory: string, args: string[]) =>
-  runNode(cliArgs(args), {
+const runCli = (home: string, configDirectory: string, args: string[], hooks?: string) =>
+  runNode(cliArgs(args, hooks), {
     cwd: home,
     env: {
       ...machineEnvironment(home, configDirectory),
@@ -309,6 +315,44 @@ test('another build is fetched, installed under its hash and re-executed with th
   assert.deepEqual(JSON.parse(result.stdout), ['open', 'https://example.test/page'])
   const installed = join(machine.home, '.local/share/canvas/cli', digest, 'canvas.mjs')
   assert.deepEqual(await readFile(installed), bytes)
+})
+
+test('a Canvas that cannot be reached is said to be so, without socket details', async (t) => {
+  const closed = createNetServer().listen(0, '127.0.0.1')
+  await once(closed, 'listening')
+  const { port } = closed.address() as { port: number }
+  await closed[Symbol.asyncDispose]()
+  const url = `http://127.0.0.1:${port}`
+  const machine = await pairMachine(t, url)
+  for (const args of [
+    ['open', 'https://example.test/page'],
+    ['connect', 'pair', `${url}/#pair=${code}`],
+  ]) {
+    const result = await runCli(machine.home, machine.configDirectory, args)
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /^canvas: cannot reach Canvas; check that the server is running/u)
+    assert.doesNotMatch(result.stderr, new RegExp(`ECONNREFUSED|${port}|${code}`, 'u'))
+  }
+})
+
+test('a Canvas that never answers fails the command in time', { timeout: 30_000 }, async (t) => {
+  // One accepts the connection and says nothing; the other opens the WebSocket and stays silent.
+  const frozen = createNetServer((socket) => void socket.resume().on('error', () => {}))
+  const silent = createHttpServer()
+  const sockets = new WebSocketServer({ server: silent })
+  t.after(async () => {
+    for (const socket of sockets.clients) socket.terminate()
+    await silent[Symbol.asyncDispose]()
+    await frozen[Symbol.asyncDispose]()
+  })
+  for (const server of [frozen, silent]) {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const { port } = server.address() as { port: number }
+    const machine = await pairMachine(t, `http://127.0.0.1:${port}`)
+    const result = await runCli(machine.home, machine.configDirectory, ['assets', 'ls'], hurried)
+    assert.deepEqual([result.code, result.stderr], [1, 'canvas: Canvas did not answer in time\n'])
+  }
 })
 
 test('a damaged build is refused before anything runs', async (t) => {

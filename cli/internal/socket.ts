@@ -32,6 +32,12 @@ let buildPromise: Promise<Build> | undefined
 /** The same, read once: replacing the installed file does not change what runs. */
 export const build = () => (buildPromise ??= ownBuild())
 
+/** How long Canvas may take to answer a socket this machine dials. */
+const ANSWER_MS = 15_000
+
+export const unreachable = () =>
+  new CanvasError('cannot reach Canvas; check that the server is running')
+
 export function dial(endpoint: ConnectEndpoint): WebSocket {
   if ('unix' in endpoint)
     return new WebSocket(`ws://localhost${CONNECT_PATH}`, {
@@ -49,6 +55,7 @@ export function send(socket: WebSocket, frame: ClientFrame) {
 /** Dials the stream `id` the server asked for: this machine's identity first, then which stream it is. */
 export async function dialStream(config: ConnectConfig, id: string): Promise<WebSocket> {
   const socket = dial(config.endpoint)
+  using _ = setTimeout(() => socket.terminate(), ANSWER_MS)
   await new Promise<void>((resolve, reject) => {
     const closed = () => reject(new CanvasError('Canvas connection closed'))
     socket.once('open', () => resolve())
@@ -88,10 +95,15 @@ export function handshake(socket: WebSocket, config: ConnectConfig, role: HelloF
     const fail = (error: Error) => {
       if (answered) return
       answered = true
+      clearTimeout(timer)
       socket.off('message', receive)
       socket.off('close', closed)
       reject(error)
     }
+    const timer = setTimeout(() => {
+      fail(new CanvasError('Canvas did not answer in time'))
+      socket.terminate()
+    }, ANSWER_MS)
     const closed = (code: number, reason: Buffer) => {
       const text = reason.toString()
       fail(
@@ -111,6 +123,7 @@ export function handshake(socket: WebSocket, config: ConnectConfig, role: HelloF
       if (answered) return frames.push(frame)
       if (frame.type !== 'ready' && frame.type !== 'upgrade') return
       answered = true
+      clearTimeout(timer)
       socket.off('close', closed)
       // A command socket's stream takes over the socket itself; other roles keep this listener
       // as the one dispatcher until their consumer arrives.
@@ -119,7 +132,7 @@ export function handshake(socket: WebSocket, config: ConnectConfig, role: HelloF
     }
     socket.on('message', receive)
     socket.once('close', closed)
-    socket.once('error', fail)
+    socket.once('error', () => fail(unreachable()))
     socket.once('open', () => {
       void (async () => {
         send(socket, { type: 'auth', token: config.token })
