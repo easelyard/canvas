@@ -122,7 +122,7 @@ const start = () =>
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t('terminal.live.title')"
     :ui="{
       content: 'terminal-live-dialog [--dialog-width:27rem]',
@@ -301,24 +301,22 @@ const start = () =>
       >
         {{ t('terminal.live.start') }}
       </UButton>
-      <template v-else>
-        <span class="live-actions">
-          <UButton
-            :href="control.state.value.url"
-            external
-            target="_blank"
-            rel="noopener noreferrer"
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-external-link"
-          >
-            {{ t('terminal.live.open') }}
-          </UButton>
-          <UButton color="error" :loading="control.busy.value" @click="emit('stop')">
-            {{ t('terminal.live.stop') }}
-          </UButton>
-        </span>
-      </template>
+      <span v-else class="live-actions">
+        <UButton
+          :href="control.state.value.url"
+          external
+          target="_blank"
+          rel="noopener noreferrer"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-external-link"
+        >
+          {{ t('terminal.live.open') }}
+        </UButton>
+        <UButton color="error" :loading="control.busy.value" @click="emit('stop')">
+          {{ t('terminal.live.stop') }}
+        </UButton>
+      </span>
     </template>
   </UModal>
 </template>
