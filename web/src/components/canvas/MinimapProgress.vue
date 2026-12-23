@@ -65,3 +65,41 @@ const layers = computed(() => progressLayers(props.progress, { x: props.x, width
     />
   </g>
 </template>
+
+<style scoped>
+.minimap-progress-rest {
+  fill: var(--progress-rest);
+}
+.minimap-progress-glint {
+  stop-color: var(--progress-glint);
+}
+.minimap-progress-edge {
+  stroke: var(--progress-mark);
+  stroke-width: 1.5;
+}
+.minimap-progress-sweep {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .minimap-progress-sweep {
+    display: inline;
+    transform-box: fill-box;
+    animation: minimap-progress-sweep 1.8s linear infinite;
+  }
+  .minimap-progress-sweep.reverse {
+    animation-direction: reverse;
+  }
+  .minimap-progress[data-state='paused'] .minimap-progress-rest {
+    animation: progress-breath 3.6s ease-in-out infinite reverse;
+  }
+}
+/* The band is SWEEP_BAND of the filled part, so it crosses it in one fixed travel. */
+@keyframes minimap-progress-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(calc(100% / 0.3));
+  }
+}
+</style>

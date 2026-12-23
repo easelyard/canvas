@@ -312,6 +312,50 @@ function release(event: PointerEvent) {
 .minimap-surface :deep(svg) {
   display: block;
 }
+.minimap-surface :deep(.vue-flow__minimap-mask) {
+  pointer-events: none;
+  fill: color-mix(in oklab, var(--ui-bg-muted) 36%, transparent);
+  stroke: var(--ui-text);
+  stroke-width: 1.35;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  shape-rendering: geometricPrecision;
+}
+.minimap-surface :deep(:is(.minimap-card, .minimap-card-backing)) {
+  shape-rendering: geometricPrecision;
+  rx: 1.25%;
+  ry: 1.85%;
+}
+.minimap-card-backing {
+  fill: var(--surface);
+}
+.vue-flow__minimap-node {
+  cursor: pointer;
+  pointer-events: all;
+  stroke: var(--surface);
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vue-flow__minimap-node {
+    transition:
+      fill var(--duration) ease-out,
+      stroke var(--duration) ease-out;
+  }
+}
+/* Keep the terminal status hue. Small map tiles need a lighter fill than text on white. */
+.minimap-window {
+  fill: oklch(from currentColor 74% clamp(0.055, c, 0.115) h);
+}
+.minimap-preview,
+.vue-flow__minimap-node:hover {
+  filter: brightness(1.25);
+}
+.minimap-preview,
+.minimap-current {
+  stroke: var(--ui-text);
+  stroke-width: 1.25;
+}
 .minimap-anchor:not(.expanded) .minimap-expand {
   position: absolute;
   z-index: 1;

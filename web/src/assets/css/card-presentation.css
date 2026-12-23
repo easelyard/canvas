@@ -78,11 +78,6 @@
     transition-duration: var(--duration);
     transition-timing-function: ease-out;
   }
-  .vue-flow__minimap-node {
-    transition:
-      fill var(--duration) ease-out,
-      stroke var(--duration) ease-out;
-  }
 }
 
 /* Invisible resize grips sit above card content; corners keep diagonal priority. */
