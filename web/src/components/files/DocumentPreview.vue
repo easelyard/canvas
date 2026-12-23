@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UApp from '@nuxt/ui/components/App.vue'
@@ -12,10 +12,12 @@ import TrustedPreviewDialog from './TrustedPreviewDialog.vue'
 import { readTextPreview } from '../../utils/files/text-preview'
 import { requestTrustedPreview } from '../../composables/files/trusted-preview'
 import { uiLocale } from '../../plugins/i18n'
+import { isHtmlFile } from '../../utils/files/markup'
+import { originPreviewItem, textTools } from '../../utils/files/text-tools'
 import { documentLocation } from '../../utils/files/document-location'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useDocumentInputMode } from '../../composables/files/document-input'
-import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
+import { initialFileMode, type FileMode } from '../../composables/files/file-view'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 const { t } = useI18n()
 const document = documentLocation(location.href),
@@ -24,24 +26,16 @@ const resources = document?.resources
 const mobile = useDocumentInputMode(useMobileLayout()),
   narrow = useMediaQuery('(max-width: 37.5rem)')
 const compact = computed(() => mobile.value || narrow.value)
-const rendered = ref(true),
-  wrap = ref(false),
-  formatted = ref(false),
-  highlighted = ref(true)
+const view = shallowRef<FileMode>(initialFileMode)
 const text = ref(''),
   loading = ref(true),
   error = ref(false),
   truncated = ref(false)
 const controller = new AbortController()
-const menu = useTextPreviewActions(
-  filename,
-  { rendered, wrap, formatted, highlighted },
-  {
-    originPreview: () => /\.html?$/i.test(filename),
-    hideSite: () => !/\.html?$/i.test(filename),
-    preview: openOriginal,
-  },
-)
+const menu = computed(() => [
+  ...textTools(filename, view),
+  ...(isHtmlFile(filename) ? [originPreviewItem({ available: true, open: openOriginal })] : []),
+])
 const { open: documentOpen, surface: documentSurface } = useCardSurface({
   trigger: useTemplateRef('documentTrigger'),
   mobile: () => !!mobile.value,
@@ -116,13 +110,10 @@ onBeforeUnmount(() => controller.abort())
       </p>
       <TextPreview
         v-else
-        v-model:formatted="formatted"
-        v-model:highlighted="highlighted"
+        v-model:view="view"
         :text="text"
         :filename="filename"
         :resources="resources"
-        :rendered="rendered"
-        :wrap="wrap"
       />
       <p v-if="truncated" role="status">{{ t('panels.preview.truncated') }}</p>
     </main>

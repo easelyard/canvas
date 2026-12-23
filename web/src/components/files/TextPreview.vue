@@ -30,35 +30,36 @@ import {
   ProseUl,
 } from '@nuxt/ui/components/prose'
 import { notify } from '../../composables/notify'
-import { processCodePreview, type CodePreviewResult } from '../../utils/files/code-preview'
+import { processCodePreview } from '../../utils/files/code-preview'
+import type { CodePreviewResult } from '../../utils/files/code-preview-language'
 import {
   isMarkdownFile,
   parseFileMarkdown,
   type MarkdownResources,
 } from '../../utils/notes/markdown'
+import { isHtmlFile } from '../../utils/files/markup'
 import HtmlPreview from './HtmlPreview.vue'
 import DocumentLink from './DocumentLink.vue'
-import type { ReadingPosition } from '../../composables/files/file-view'
+import type { FileMode, ReadingPosition } from '../../composables/files/file-view'
 
 const props = withDefaults(
   defineProps<{
     text: string
     filename: string
     resources?: MarkdownResources
-    rendered?: boolean
-    wrap?: boolean
     reading?: ReadingPosition
     readOnly?: boolean
   }>(),
-  { rendered: true, wrap: false, readOnly: false },
+  { readOnly: false },
 )
-const formatted = defineModel<boolean>('formatted', { required: true })
-const highlighted = defineModel<boolean>('highlighted', { required: true })
+const view = defineModel<FileMode>('view', { required: true })
 const emit = defineEmits<{ reading: [position: ReadingPosition] }>()
 const { t } = useI18n()
-const markdown = computed(() => isMarkdownFile(props.filename))
-const renderHtml = computed(() => props.rendered && /\.html?$/iu.test(props.filename))
-const renderMarkdown = computed(() => props.rendered && markdown.value)
+const rendered = computed(() => view.value.mode === 'rendered')
+const renderHtml = computed(() => rendered.value && isHtmlFile(props.filename))
+const renderMarkdown = computed(() => rendered.value && isMarkdownFile(props.filename))
+const formatted = computed(() => view.value.formatted)
+const highlighted = computed(() => view.value.highlighted)
 const code = shallowRef<CodePreviewResult>()
 const processing = ref(false)
 watch(
@@ -85,12 +86,16 @@ watch(
       )
       if (controller.signal.aborted) return
       code.value = result
-      if (result.formatError) formatted.value = false
-      if (result.highlightError) highlighted.value = false
-      if (result.formatError || result.highlightError)
+      if (result.formatError || result.highlightError) {
+        view.value = {
+          ...view.value,
+          formatted: formatted.value && !result.formatError,
+          highlighted: highlighted.value && !result.highlightError,
+        }
         notify.warning(
           t(result.formatError ? 'panels.preview.formatFailed' : 'panels.preview.highlightFailed'),
         )
+      }
     } catch {
       // A transient worker or chunk failure shows plain text without changing preferences.
       if (controller.signal.aborted) return
@@ -185,7 +190,7 @@ watch(
     readingElement,
     readingContent,
     renderMarkdown,
-    () => props.wrap,
+    () => view.value.wrap,
     () => props.text,
     loading,
     code,
@@ -264,7 +269,7 @@ watch(
       v-else-if="!renderMarkdown"
       ref="readingElement"
       class="text-preview-source outline-primary/25 -outline-offset-3 focus-visible:outline-3"
-      :class="{ 'text-preview-wrap': wrap, shiki: !!code?.tokens }"
+      :class="{ 'text-preview-wrap': view.wrap, shiki: !!code?.tokens }"
       :aria-label="filename"
       tabindex="0"
     ><span ref="readingContent" class="text-preview-lines"><template v-if="code?.tokens"><span v-for="(token, index) in code.tokens" :key="index" :style="token.style">{{ token.text }}</span></template><template v-else>{{ code?.text ?? text }}</template></span></pre>

@@ -3,8 +3,6 @@ import {
   type CodePreviewRequest,
   type CodePreviewResult,
 } from './code-preview-language.ts'
-export { textCapabilities } from './code-preview-language.ts'
-export type { CodePreviewRequest, CodePreviewResult } from './code-preview-language.ts'
 
 let worker: Worker | undefined,
   sequence = 0

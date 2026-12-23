@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useHeaderCapacity } from '../../composables/header-capacity'
 import CardHeader from '../canvas/CardHeader.vue'
@@ -28,6 +28,8 @@ import {
   previewVideo,
 } from '../../composables/files/downloads'
 import { levelFiles } from '../../utils/files/asset-tree'
+import { isMarkup } from '../../utils/files/markup'
+import { originPreviewItem, textTools } from '../../utils/files/text-tools'
 import { castControlBar, castPreloadBytes } from '../../utils/files/cast'
 import { previewDialogKey, previewPreparing, stepOffset } from '../../utils/files/preview-step'
 import {
@@ -40,7 +42,7 @@ import { lazySurface } from '../../utils/lazy-surface'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
 import { useMobileViewport } from '../../composables/viewport'
-import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
+import { initialFileMode, type FileMode } from '../../composables/files/file-view'
 import { useOriginPreview } from '../../composables/files/origin-preview'
 import { assetSite, downloadSite } from '../../composables/files/site-preview'
 import { sitePage } from '@easelyard/whiteboard'
@@ -75,10 +77,7 @@ const loading = ref(false)
 const error = ref<string | Error>('')
 const truncated = ref(false)
 const expanded = ref(false)
-const rendered = ref(true),
-  wrap = ref(false),
-  formatted = ref(false),
-  highlighted = ref(true)
+const view = shallowRef<FileMode>(initialFileMode)
 const sitePreview = useOriginPreview()
 const assetsEnabled = computed(() => useViewStore().features.includes('assets'))
 function previewSite() {
@@ -125,20 +124,25 @@ const sitePagePath = computed(() => {
     ? sitePage(assetSite(item.asset), item.path)
     : undefined
 })
-function toggleSite() {
-  site.value = site.value ? undefined : { entry: sitePagePath.value }
-}
-const textActions = useTextPreviewActions(
-  () => downloadPreview.value?.filename || '',
-  { rendered, wrap, formatted, highlighted },
-  {
-    originPreview: () => downloadPreview.value?.originPreview,
-    busy: sitePreview.busy,
-    preview: previewSite,
-    site: () => (sitePagePath.value !== undefined ? !!site.value : undefined),
-    toggleSite,
+const siteItem = computed<DropdownMenuItem>(() => ({
+  slot: 'site',
+  label: t('panels.site.preview'),
+  icon: 'i-lucide-globe',
+  type: 'checkbox',
+  checked: !!site.value,
+  onUpdateChecked: (shown) => {
+    site.value = shown ? { entry: sitePagePath.value } : undefined
   },
-)
+}))
+const textActions = computed(() => {
+  const filename = downloadPreview.value?.filename ?? ''
+  const tools = site.value ? [] : textTools(filename, view)
+  if (sitePagePath.value !== undefined) return [...tools, siteItem.value]
+  if (!isMarkup(filename)) return tools
+  const available = !!downloadPreview.value?.originPreview
+  const busy = sitePreview.busy.value
+  return [...tools, originPreviewItem({ available, busy, open: previewSite })]
+})
 const textShortcuts = computed(() =>
   downloadPreview.value?.preview === 'text' && !loading.value && !error.value
     ? textActions.value.map((item) => item.slot!)
@@ -309,10 +313,7 @@ watch(
     site.value =
       preview?.preview === 'site' ? (preview.entry ? { entry: preview.entry } : {}) : undefined
     imageSize.value = undefined
-    rendered.value = true
-    wrap.value = false
-    formatted.value = false
-    highlighted.value = true
+    view.value = initialFileMode
     loading.value = preview?.preview === 'image' || preview?.preview === 'video'
     if (preview?.preview === 'text') void loadText()
   },
@@ -569,14 +570,7 @@ onBeforeUnmount(() => request?.abort())
           <PreviewStatus v-else overlay :message="t('panels.preview.pdfUnavailable')" />
         </template>
         <template v-else-if="downloadPreview.preview === 'text' && !site && !loading && !error">
-          <TextPreview
-            v-model:formatted="formatted"
-            v-model:highlighted="highlighted"
-            :text="text"
-            :filename="downloadPreview.filename"
-            :rendered="rendered"
-            :wrap="wrap"
-          />
+          <TextPreview v-model:view="view" :text="text" :filename="downloadPreview.filename" />
           <div v-if="truncated" class="download-preview-truncated">
             {{ t('panels.preview.truncated') }}
           </div>

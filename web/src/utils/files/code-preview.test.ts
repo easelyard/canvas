@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { processCodePreview } from './code-preview.ts'
 import {
   textCapabilities,
-  processCodePreview,
   type CodePreviewRequest,
   type CodePreviewResult,
-} from './code-preview.ts'
+} from './code-preview-language.ts'
 import { MAX_HIGHLIGHT_TOKENS, processCode } from './code-preview-process.ts'
 
 const request = (filename: string, text: string, format = false, highlight = false) => ({
@@ -15,20 +15,18 @@ const request = (filename: string, text: string, format = false, highlight = fal
   highlight,
 })
 
-test('text capabilities distinguish formatting, highlighting and actual HTML files', () => {
-  assert.deepEqual(textCapabilities('report.HTML'), { format: true, highlight: true, html: true })
+test('text capabilities distinguish formatting and highlighting', () => {
+  assert.deepEqual(textCapabilities('report.HTML'), { format: true, highlight: true })
   assert.deepEqual(textCapabilities('/path/component.vue'), {
     format: true,
     highlight: true,
-    html: false,
   })
   assert.deepEqual(textCapabilities('scripts/example.py'), {
     format: false,
     highlight: true,
-    html: false,
   })
   for (const name of ['README', 'notes.txt', 'html', 'archive.html.gz'])
-    assert.deepEqual(textCapabilities(name), { format: false, highlight: false, html: false })
+    assert.deepEqual(textCapabilities(name), { format: false, highlight: false })
 })
 
 test('plain and disabled processing returns original text without creating a worker', async () => {

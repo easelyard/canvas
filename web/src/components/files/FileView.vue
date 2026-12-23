@@ -8,7 +8,7 @@ import {
   readTextPreview,
 } from '../../utils/files/text-preview'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
-import type { ReadingPosition } from '../../composables/files/file-view'
+import type { FileMode, ReadingPosition } from '../../composables/files/file-view'
 import TextPreview from './TextPreview.vue'
 import OfficePreview from './OfficePreview.vue'
 import MediaPreview from './MediaPreview.vue'
@@ -38,13 +38,10 @@ const props = defineProps<{
   readOnly?: boolean
   mobile?: boolean
   zoom?: number
-  rendered: boolean
-  wrap: boolean
   /** Where the reader left off in this text, as `useFileView` keeps it. */
   reading?: ReadingPosition
 }>()
-const formatted = defineModel<boolean>('formatted', { required: true })
-const highlighted = defineModel<boolean>('highlighted', { required: true })
+const view = defineModel<FileMode>('view', { required: true })
 const emit = defineEmits<{
   reading: [value: ReadingPosition]
   step: [offset: -1 | 1]
@@ -218,12 +215,9 @@ onBeforeUnmount(() => {
       />
       <TextPreview
         v-else
-        v-model:formatted="formatted"
-        v-model:highlighted="highlighted"
+        v-model:view="view"
         :text="text"
         :filename="filename"
-        :rendered="rendered"
-        :wrap="wrap"
         :reading="reading"
         :read-only="readOnly"
         @reading="(value) => emit('reading', value)"

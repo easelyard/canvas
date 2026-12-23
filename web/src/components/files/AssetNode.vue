@@ -25,18 +25,18 @@ import FileStepper from './FileStepper.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import CardContent from '../canvas/CardContent.vue'
 import { cardMenuOpen } from '../../composables/canvas/card-menu'
-import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useOriginPreview } from '../../composables/files/origin-preview'
 import { assetSite } from '../../composables/files/site-preview'
 import { sitePage } from '@easelyard/whiteboard'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
 import { useTimeFormat } from '../../composables/time-format'
-import { isMarkdownFile } from '../../utils/notes/markdown'
 import { activeInstance } from '../../composables/instances/instances'
 import { copyCanvasFile } from '../../composables/files/file-transfer'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
+import { isMarkup } from '../../utils/files/markup'
+import { originPreviewItem, textTools } from '../../utils/files/text-tools'
 import { cardRows, levelFiles } from '../../utils/files/asset-tree'
 import {
   assetHolding,
@@ -68,7 +68,7 @@ const zoom = useContentZoom(() => props.data.zoomKey)
 // Which file this browser shows of this card, and which of its versions; one file shows at once.
 function open(path: string) {
   shown.value = path
-  if (!mobilePreview.value) void nextTick(() => view.value?.focus())
+  if (!mobilePreview.value) void nextTick(() => fileView.value?.focus())
 }
 const shown = useLocalStorage<string | null>(
   () => assetFileKey(props.data.instanceKey, props.id),
@@ -155,14 +155,11 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (props.data.focus) onStepKeydown(event)
 })
 
-const view = ref<InstanceType<typeof FileView>>()
-const kind = computed(() => view.value?.preview)
-const markup = computed(
-  () =>
-    kind.value === 'text' && (isMarkdownFile(filename.value) || /\.html?$/iu.test(filename.value)),
-)
+const fileView = ref<InstanceType<typeof FileView>>()
+const kind = computed(() => fileView.value?.preview)
+const markup = computed(() => kind.value === 'text' && isMarkup(filename.value))
 const viewKey = computed(() => `${props.id}:${file.value?.path ?? ''}`)
-const { rendered, wrap, formatted, highlighted, reading, remember } = useFileView(
+const { view, reading, remember } = useFileView(
   () => props.data.instanceKey,
   () => props.data.canvasId,
   viewKey,
@@ -185,18 +182,14 @@ const page = computed(() =>
     ? sitePage(plan.value, file.value.path)
     : undefined,
 )
-const textActions = useTextPreviewActions(
-  () => filename.value,
-  { rendered, wrap, formatted, highlighted },
-  {
-    originPreview: () => !!version.value?.originPreview,
-    busy: sitePreview.busy,
-    // An Asset's own page previews as its site from the menu; only a file read from a connection
-    // previews from its original directory.
-    hideSite: () => !version.value?.originPreview,
-    preview: previewSite,
-  },
-)
+// An Asset's own page previews as its site from the menu; only a file read from a connection
+// previews from its original directory.
+const textActions = computed(() => [
+  ...textTools(filename.value, view),
+  ...(markup.value && version.value?.originPreview
+    ? [originPreviewItem({ available: true, busy: sitePreview.busy.value, open: previewSite })]
+    : []),
+])
 const siteItem = computed<DropdownMenuItem | undefined>(() =>
   plan.value
     ? {
@@ -357,8 +350,8 @@ const summary = computed(() =>
       removeLabel: t('panels.file.remove'),
     }"
     :preview="mobilePreview"
-    :ready="!!(view ?? filesContent)"
-    :focus-content="() => (view ?? filesContent)?.focus()"
+    :ready="!!(fileView ?? filesContent)"
+    :focus-content="() => (fileView ?? filesContent)?.focus()"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
     @click.capture="readAsset(asset)"
@@ -423,9 +416,8 @@ const summary = computed(() =>
     <FileView
       v-if="file && version"
       :key="path"
-      ref="view"
-      v-model:formatted="formatted"
-      v-model:highlighted="highlighted"
+      ref="fileView"
+      v-model:view="view"
       :path="path"
       :filename="filename"
       :size="version.size"
@@ -433,8 +425,6 @@ const summary = computed(() =>
       :read-only="mobilePreview"
       :mobile="data.mobile"
       :zoom="data.focus ? zoom : 100"
-      :rendered="rendered"
-      :wrap="wrap"
       :reading="reading"
       @reading="remember"
       @step="step($event, true)"

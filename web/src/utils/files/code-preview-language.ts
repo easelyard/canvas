@@ -41,6 +41,5 @@ export function textCapabilities(filename: string) {
   return {
     format: !!language && language in parsers,
     highlight: !!language,
-    html: language === 'html',
   }
 }

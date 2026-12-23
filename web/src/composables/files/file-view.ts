@@ -1,4 +1,5 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
+import { dequal } from 'dequal'
 import { useLocalStorage, type UseStorageOptions } from '@vueuse/core'
 
 export interface ReadingPosition {
@@ -10,6 +11,12 @@ export interface FileMode {
   wrap: boolean
   formatted: boolean
   highlighted: boolean
+}
+export const initialFileMode: FileMode = {
+  mode: 'rendered',
+  wrap: false,
+  formatted: false,
+  highlighted: true,
 }
 export interface FileReading {
   source: ReadingPosition
@@ -130,32 +137,16 @@ export function useFileView(
       },
     },
   )
-  const view = computed(() => fileMode(mode.value, toValue(renderable)))
-  const update = (patch: Partial<FileMode>) => {
-    if (!canPersist()) return
-    const next = fileMode({ ...view.value, ...patch }, toValue(renderable))
-    mode.value =
-      JSON.stringify(next) === JSON.stringify(fileMode(undefined, toValue(renderable)))
-        ? null
-        : next
-  }
+  const view = computed({
+    get: () => fileMode(mode.value, toValue(renderable)),
+    set(value: FileMode) {
+      if (!canPersist()) return
+      const next = fileMode(value, toValue(renderable))
+      mode.value = dequal(next, fileMode(undefined, toValue(renderable))) ? null : next
+    },
+  })
   return {
-    rendered: computed({
-      get: () => view.value.mode === 'rendered',
-      set: (value: boolean) => update({ mode: value ? 'rendered' : 'source' }),
-    }),
-    wrap: computed({
-      get: () => view.value.wrap,
-      set: (value: boolean) => update({ wrap: value }),
-    }),
-    formatted: computed({
-      get: () => view.value.formatted,
-      set: (value: boolean) => update({ formatted: value }),
-    }),
-    highlighted: computed({
-      get: () => view.value.highlighted,
-      set: (value: boolean) => update({ highlighted: value }),
-    }),
+    view,
     reading: computed(() => fileReading(positions.value)[view.value.mode]),
     remember(value: ReadingPosition) {
       if (!canPersist()) return

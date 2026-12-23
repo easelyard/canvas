@@ -11,6 +11,7 @@ import {
   useFileView,
   assetCardKeys,
   assetFileKey,
+  type FileMode,
 } from './file-view.ts'
 
 function storage(): Storage {
@@ -40,6 +41,11 @@ function browser(localStorage: Storage) {
   // VueUse accepts an isolated window; this plain store uses its custom storage event.
   globalThis.Storage ??= class {} as typeof Storage
   return { window: Object.assign(new EventTarget(), { localStorage }) as Window }
+}
+
+/** One tool changes one part of the view. */
+function set({ view }: ReturnType<typeof useFileView>, change: Partial<FileMode>) {
+  view.value = { ...view.value, ...change }
 }
 
 test('file preference serializers retain only the intended modes and bounded reading positions', () => {
@@ -80,30 +86,30 @@ test('a file shares modes across canvases while source/rendered positions belong
   )!
   assert.equal(store.length, 0)
   first.remember({ x: 0, y: 430 })
-  first.rendered.value = false
-  first.wrap.value = true
-  first.formatted.value = true
-  first.highlighted.value = false
+  set(first, { mode: 'source' })
+  set(first, { wrap: true })
+  set(first, { formatted: true })
+  set(first, { highlighted: false })
   first.remember({ x: 80, y: 920 })
   const second = scope.run(() =>
     useFileView('instance', 'second', 'node', true, () => true, options),
   )!
-  assert.equal(second.rendered.value, false)
-  assert.equal(second.wrap.value, true)
-  assert.equal(second.formatted.value, true)
-  assert.equal(second.highlighted.value, false)
+  assert.equal(second.view.value.mode, 'source')
+  assert.equal(second.view.value.wrap, true)
+  assert.equal(second.view.value.formatted, true)
+  assert.equal(second.view.value.highlighted, false)
   assert.deepEqual(second.reading.value, { x: 0, y: 0 })
   second.remember({ x: 12, y: 270 })
-  second.rendered.value = true
+  set(second, { mode: 'rendered' })
   second.remember({ x: 0, y: 500 })
-  assert.equal(first.rendered.value, false, 'an already mounted reader is not moved by a peer')
+  assert.equal(first.view.value.mode, 'source', 'an already mounted reader is not moved by a peer')
   assert.deepEqual(first.reading.value, { x: 80, y: 920 })
   const restored = scope.run(() =>
     useFileView('instance', 'first', 'node', true, () => true, options),
   )!
-  assert.equal(restored.rendered.value, true)
+  assert.equal(restored.view.value.mode, 'rendered')
   assert.deepEqual(restored.reading.value, { x: 0, y: 430 })
-  restored.rendered.value = false
+  set(restored, { mode: 'source' })
   assert.deepEqual(restored.reading.value, { x: 80, y: 920 })
   assert.equal(store.length, 3, 'one object mode plus two canvas reading records')
   scope.stop()
@@ -120,36 +126,36 @@ test('reactive keys switch reading references and objects without leaking previo
   const view = scope.run(() =>
     useFileView(instance, canvas, node, renderable, () => true, options),
   )!
-  view.wrap.value = true
+  set(view, { wrap: true })
   view.remember({ x: 10, y: 800 })
   canvas.value = 'second'
-  assert.equal(view.wrap.value, true)
+  assert.equal(view.view.value.wrap, true)
   assert.deepEqual(view.reading.value, { x: 0, y: 0 })
   view.remember({ x: 20, y: 400 })
   node.value = 'two'
-  assert.equal(view.wrap.value, false)
-  assert.equal(view.rendered.value, true)
+  assert.equal(view.view.value.wrap, false)
+  assert.equal(view.view.value.mode, 'rendered')
   assert.deepEqual(view.reading.value, { x: 0, y: 0 })
   assert.equal(store.getItem(fileModeKey('a', 'two')), null)
   node.value = 'one'
   canvas.value = 'first'
-  assert.equal(view.wrap.value, true)
+  assert.equal(view.view.value.wrap, true)
   assert.deepEqual(view.reading.value, { x: 10, y: 800 })
   const before = [...Array(store.length)].map((_, i) => [
     store.key(i),
     store.getItem(store.key(i)!),
   ])
   renderable.value = false
-  assert.equal(view.rendered.value, false)
+  assert.equal(view.view.value.mode, 'source')
   renderable.value = true
-  assert.equal(view.rendered.value, true)
+  assert.equal(view.view.value.mode, 'rendered')
   assert.deepEqual(
     [...Array(store.length)].map((_, i) => [store.key(i), store.getItem(store.key(i)!)]),
     before,
     'capability/default changes never write',
   )
   instance.value = 'b'
-  assert.equal(view.wrap.value, false)
+  assert.equal(view.view.value.wrap, false)
   assert.deepEqual(view.reading.value, { x: 0, y: 0 })
   scope.stop()
 })
@@ -159,12 +165,12 @@ test('default modes and zero reading positions remove their own record only', ()
     scope = effectScope(),
     options = browser(store)
   const view = scope.run(() => useFileView('a', 'canvas', 'node', true, () => true, options))!
-  view.wrap.value = true
-  view.highlighted.value = false
+  set(view, { wrap: true })
+  set(view, { highlighted: false })
   view.remember({ x: 10, y: 20 })
   assert.equal(store.length, 2)
-  view.wrap.value = false
-  view.highlighted.value = true
+  set(view, { wrap: false })
+  set(view, { highlighted: true })
   assert.equal(store.getItem(fileModeKey('a', 'node')), null)
   assert.notEqual(store.getItem(fileReadingKey('a', 'canvas', 'node')), null)
   view.remember({ x: 0, y: 0 })
@@ -179,13 +185,13 @@ test('a removed reference cannot resurrect modes or positions during child unmou
   const view = scope.run(() =>
     useFileView('a', 'canvas', 'node', true, () => current, browser(store)),
   )!
-  view.wrap.value = true
+  set(view, { wrap: true })
   view.remember({ x: 0, y: 400 })
   current = false
   pruneFileViews('a', [], store)
   view.remember({ x: 0, y: 500 })
-  view.wrap.value = false
-  view.rendered.value = false
+  set(view, { wrap: false })
+  set(view, { mode: 'source' })
   assert.equal(store.length, 0)
   scope.stop()
   assert.equal(store.length, 0)
@@ -196,8 +202,8 @@ test('pruning one reference preserves object modes and other references; Undo re
     scope = effectScope(),
     options = browser(store)
   const first = scope.run(() => useFileView('a', 'first', 'node', true, () => true, options))!
-  first.rendered.value = false
-  first.wrap.value = true
+  set(first, { mode: 'source' })
+  set(first, { wrap: true })
   first.remember({ x: 23, y: 740 })
   const second = scope.run(() => useFileView('a', 'second', 'node', true, () => true, options))!
   second.remember({ x: 0, y: 330 })
@@ -210,8 +216,8 @@ test('pruning one reference preserves object modes and other references; Undo re
   assert.equal(store.getItem(fileReadingKey('a', 'first', 'node')), null)
   const restored = effectScope(),
     reader = restored.run(() => useFileView('a', 'second', 'node', true, () => true, options))!
-  assert.equal(reader.rendered.value, false)
-  assert.equal(reader.wrap.value, true)
+  assert.equal(reader.view.value.mode, 'source')
+  assert.equal(reader.view.value.wrap, true)
   assert.deepEqual(reader.reading.value, { x: 0, y: 330 })
   restored.stop()
   pruneFileViews('a', [], store)
@@ -263,9 +269,9 @@ test('invalid or unavailable storage does not break reading; reading records nev
   const view = scope.run(() =>
     useFileView('a', 'canvas', 'node', true, () => true, browser(store)),
   )!
-  assert.equal(view.rendered.value, true)
+  assert.equal(view.view.value.mode, 'rendered')
   assert.deepEqual(view.reading.value, { x: 2, y: 10 })
-  view.wrap.value = true
+  set(view, { wrap: true })
   view.remember({ x: 0, y: 25 })
   assert.deepEqual(JSON.parse(store.getItem(fileReadingKey('a', 'canvas', 'node'))!), {
     source: { x: 20, y: 55 },
@@ -283,8 +289,8 @@ test('invalid or unavailable storage does not break reading; reading records nev
   const local = scope.run(() =>
     useFileView('a', 'canvas', 'node', true, () => true, browser(blocked)),
   )!
-  local.wrap.value = true
-  assert.equal(local.wrap.value, true)
+  set(local, { wrap: true })
+  assert.equal(local.view.value.wrap, true)
   assert.doesNotThrow(() => pruneFileViews('a', [], blocked))
   scope.stop()
 })
@@ -297,7 +303,7 @@ test('an Asset card keeps a view per shown file, and Undo retains every one of t
     const view = scope.run(() =>
       useFileView('a', 'canvas', `card:${path}`, true, () => true, options),
     )!
-    view.wrap.value = true
+    set(view, { wrap: true })
     view.remember({ x: 0, y: 120 })
   }
   store.setItem(assetFileKey('a', 'card'), JSON.stringify('notes.md'))
@@ -319,9 +325,9 @@ test('a card that learns its file renders only after mounting keeps the saved Re
   const renderable = ref(false)
   const scope = effectScope()
   const view = scope.run(() => useFileView('a', 'canvas', 'card', renderable, () => true, options))!
-  assert.equal(view.rendered.value, false, 'nothing renders before the file is known')
+  assert.equal(view.view.value.mode, 'source', 'nothing renders before the file is known')
   renderable.value = true
-  assert.equal(view.rendered.value, true, 'the saved mode applies once it can')
-  assert.equal(view.wrap.value, true)
+  assert.equal(view.view.value.mode, 'rendered', 'the saved mode applies once it can')
+  assert.equal(view.view.value.wrap, true)
   scope.stop()
 })

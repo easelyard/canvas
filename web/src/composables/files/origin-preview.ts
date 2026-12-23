@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { isHtmlFile } from '../../utils/files/markup.ts'
 import { api, apiContext, apiUrl, isCurrentApi } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { notify } from '../notify.ts'
@@ -9,7 +10,7 @@ export function useOriginPreview() {
   const busy = ref(false)
   /** `body` names which of a resource's files to preview, beside the API base. */
   function open(path: string, filename: string, body: Record<string, unknown> = {}) {
-    if (/\.html?$/iu.test(filename))
+    if (isHtmlFile(filename))
       requestTrustedPreview(filename, () => {
         void launch(path, filename, body)
       })
