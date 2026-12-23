@@ -8,6 +8,8 @@ export const CONNECT_PATH = '/api/connect'
 export const CONNECTION_REPLACED = 4001
 /** How often the server pings a foreground socket; either end takes missed ones for a lost link. */
 export const HEARTBEAT_MS = 30_000
+/** How long Canvas keeps a file's browser preview that nobody requests anything of. */
+export const PREVIEW_IDLE_MS = 30 * 60_000
 
 /** What a Canvas build is called: its version, and the CLI bundle it ships. */
 export interface Build {

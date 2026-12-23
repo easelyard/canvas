@@ -5,6 +5,7 @@ import { normalizeCapturePublicBase } from './capture-address.ts'
 import { machines } from './machine.ts'
 import { connectionKey, type FileOrigin, type Connection } from './model.ts'
 import type { Store } from './state.ts'
+import { PREVIEW_IDLE_MS } from '../shared/connect.ts'
 
 export class OriginPreviewError extends Error {
   readonly code
@@ -41,7 +42,7 @@ export class OriginPreviewService {
   private readonly captures
   private readonly idleTtlMs
 
-  constructor(store: Store, captures: CaptureService, idleTtlMs = 30 * 60_000) {
+  constructor(store: Store, captures: CaptureService, idleTtlMs = PREVIEW_IDLE_MS) {
     this.store = store
     this.captures = captures
     this.idleTtlMs = idleTtlMs

@@ -7,7 +7,13 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { createWebSocketStream, type WebSocket } from 'ws'
-import type { MachineRequest, OpenFrame, RunFrame, StreamRequest } from '../../shared/connect.ts'
+import {
+  PREVIEW_IDLE_MS,
+  type MachineRequest,
+  type OpenFrame,
+  type RunFrame,
+  type StreamRequest,
+} from '../../shared/connect.ts'
 import { isLoopbackHost } from '../../shared/loopback.ts'
 import { isSocketPath } from '../../shared/socket-path.ts'
 import { localCoreSocket } from '../../server/core/endpoint.ts'
@@ -51,6 +57,10 @@ async function startPreview(file: string) {
     throw new CanvasError('Preview did not start')
   }
   const id = randomUUID()
+  // Canvas stops an idle preview first; this ends one whose stop never arrived.
+  const idle = setTimeout(stopPreview, 2 * PREVIEW_IDLE_MS, id)
+  server.on('request', () => idle.refresh())
+  server.once('close', () => clearTimeout(idle))
   previews.set(id, server)
   return { id, port: address.port, path: '/' + quoteSegment(basename(target)) }
 }
