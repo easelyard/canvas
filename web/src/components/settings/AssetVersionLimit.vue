@@ -37,33 +37,42 @@ async function measure() {
 }
 void measure().catch(() => {})
 
-let saving = false
+const confirmPrune = ({ versions, bytes }: Versions, submit: () => Promise<unknown>) =>
+  confirmAction({
+    title: t('settings.pruneTitle'),
+    description: t('settings.pruneDescription', versions, {
+      named: { count: n(versions), size: formatBytes(bytes, n) },
+    }),
+    danger: true,
+    button: t('settings.prune'),
+    submit,
+  })
+
+/** The limit last asked for, while it is being saved. */
+let wanted: number | undefined
+/** One save at a time: a click on the switch also ends an edit of the number, and comes after it. */
 async function save(limit: number | undefined) {
   if (limit === undefined) return restore()
-  if (saving || limit === saved.value) return
-  saving = true
-  const apply = async () => {
-    await write('/api/settings', 'PATCH', { assetVersionLimit: limit })
-    await measure()
-  }
+  const saving = wanted !== undefined
+  wanted = limit
+  if (saving) return
+  let current = saved.value
   try {
-    const lowering = limit > 0 && (!saved.value || limit < saved.value)
-    const removed = lowering ? await beyond(limit) : undefined
-    if (!removed?.versions) return await apply()
-    const done = await confirmAction({
-      title: t('settings.pruneTitle'),
-      description: t('settings.pruneDescription', removed.versions, {
-        named: { count: n(removed.versions), size: formatBytes(removed.bytes, n) },
-      }),
-      danger: true,
-      button: t('settings.prune'),
-      submit: apply,
-    })
-    if (!done) restore()
+    while (wanted !== current) {
+      const next: number = wanted
+      const lowering = next > 0 && (!current || next < current)
+      const removed = lowering ? await beyond(next) : undefined
+      if (wanted !== next) continue
+      const apply = () => write('/api/settings', 'PATCH', { assetVersionLimit: next })
+      if (!removed?.versions) await apply()
+      else if (!(await confirmPrune(removed, apply))) return restore()
+      current = next
+      void measure().catch(() => {})
+    }
   } catch (reason) {
     notify.error(reason)
   } finally {
-    saving = false
+    wanted = undefined
   }
 }
 </script>
