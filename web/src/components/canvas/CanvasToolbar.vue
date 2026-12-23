@@ -126,14 +126,13 @@ const control = (title: string, pressed?: boolean) => ({
   position: relative;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 0.25rem;
 }
 .sidebar .canvas-toolbar {
   border-top: 1px solid var(--scene-line);
   padding: 0.5rem 0.5rem;
 }
-/* Reserve the wider set of tools so both modes share one stable row. */
+/* Reserve the wider set of tools so both modes share one stable size. */
 .sidebar-drawer .canvas-toolbar:has(.canvas-paging) {
   min-width: min(16rem, calc(var(--ui-viewport-width) - 0.5rem));
 }
@@ -141,12 +140,12 @@ const control = (title: string, pressed?: boolean) => ({
   min-width: min(22rem, 100% - 1.25rem);
 }
 .canvas-toolbar > button {
-  flex: 1 1 0;
-  justify-content: center;
-}
-.sidebar .canvas-toolbar > button {
+  /* One row: where the interface scale leaves less room, the tools share it. */
+  flex: 1 1 auto;
+  width: 2.5rem;
   min-width: 0;
   padding-inline: 0;
+  justify-content: center;
 }
 .mobile-layout .canvas-toolbar {
   position: absolute;
