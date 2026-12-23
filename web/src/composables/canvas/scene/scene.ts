@@ -166,13 +166,6 @@ export function createCanvasScene(): CanvasScene {
     },
     error: notify.error,
   })
-  watch(
-    scene.removalUndo.count,
-    (count) => {
-      shell.pinnedToasts = count
-    },
-    { immediate: true },
-  )
 
   // State first; the parts below only read one another lazily.
   scene.focus = useCardFocus(scene)

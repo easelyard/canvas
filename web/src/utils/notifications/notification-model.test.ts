@@ -1,17 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  attentionSummary,
+  attentionCount,
   faviconStatus,
   isCanvasNotification,
   isNotice,
   notificationCurrent,
-  notificationKey,
   notificationPresent,
   notificationStands,
   notificationTarget,
 } from './notification-model.ts'
-import type { CanvasNotification } from '../../../../shared/notification.ts'
+import { notificationKey, type CanvasNotification } from '../../../../shared/notification.ts'
 import type { ProgramStatus, RuntimeSnapshot } from '../../api/types.ts'
 
 const event: CanvasNotification = {
@@ -51,16 +50,9 @@ const topology: RuntimeSnapshot[] = [
   },
 ]
 
-test('badge counts native terminals once across panes and retains the most urgent state', () => {
-  assert.deepEqual(attentionSummary(topology), { count: 2, status: 'attention' })
-  assert.deepEqual(attentionSummary([...topology, ...topology]), {
-    count: 2,
-    status: 'attention',
-  })
-  assert.deepEqual(attentionSummary([{ ...topology[0]!, error: 'offline' }]), {
-    count: 0,
-    status: undefined,
-  })
+test('the badge counts each window with something to look at once, however many panes ask', () => {
+  assert.equal(attentionCount(topology), 2)
+  assert.equal(attentionCount([{ ...topology[0]!, error: 'offline' }]), 0)
 })
 test('notifications locate a pane within its terminal', () => {
   const target = notificationTarget(event, topology)
@@ -137,7 +129,7 @@ test('the favicon shows the most urgent status of the runtimes online, attention
     const quiet = structuredClone(topology)
     quiet[0]!.spaces[0]!.terminals = [{ id: 'window', name: 'Window', status, panes: [] }]
     assert.equal(faviconStatus(quiet), status)
-    assert.deepEqual(attentionSummary(quiet), { count: 0, status: undefined })
+    assert.equal(attentionCount(quiet), 0)
   }
   assert.equal(faviconStatus([{ ...topology[0]!, status: 'offline' }]), undefined)
   assert.equal(faviconStatus([{ ...topology[0]!, error: 'offline' }]), undefined)
@@ -186,6 +178,6 @@ test("a program's notice stands while its window does; an agent's attention whil
 
 test('quieted terminals stay out of the badge and the favicon', () => {
   const masked = (terminalId: string) => terminalId === 'window'
-  assert.deepEqual(attentionSummary(topology, masked), { count: 1, status: 'done' })
+  assert.equal(attentionCount(topology, masked), 1)
   assert.equal(faviconStatus(topology, masked), 'done')
 })

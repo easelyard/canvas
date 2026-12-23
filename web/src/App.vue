@@ -54,7 +54,8 @@ const touchTheme = {
       :toaster="{
         portal: notificationPortal || false,
         position: notificationAtTop ? 'top-right' : 'bottom-right',
-        max: 4 + shell.pinnedToasts,
+        // NoticeHost limits the toasts shown.
+        max: Infinity,
         // One stack that opens on hover, which also pauses every toast's countdown.
         expand: false,
         ui: {

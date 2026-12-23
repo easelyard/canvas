@@ -75,29 +75,22 @@ export function syncNotificationFocus(
   })
 }
 
-/** The last foreground tab owns the app badge; another tab cannot clear it. */
-export function updateNotificationBadge(
-  owner: string,
-  count: number,
-  claim = false,
-  release = false,
-) {
-  const badge = navigator as Navigator & {
-    setAppBadge?(count: number): Promise<void>
-    clearAppBadge?(): Promise<void>
-  }
-  if (!badge.setAppBadge || !badge.clearAppBadge) return Promise.resolve()
+/** The last foreground tab owns the app badge; another tab cannot change it. */
+export function updateNotificationBadge(owner: string, count: number, claim: boolean) {
+  if (!('setAppBadge' in navigator)) return Promise.resolve()
   return locked(badgeKey, async () => {
-    const stored = read(badgeKey),
-      previous = (await ownerAlive(stored)) ? stored : undefined
-    if (release) {
-      if (stored !== owner) return
-      localStorage.removeItem(badgeKey)
-      await badge.clearAppBadge!()
-      return
-    }
-    if (claim || !previous) localStorage.setItem(badgeKey, JSON.stringify(owner))
-    if (read(badgeKey) === owner) await (count ? badge.setAppBadge!(count) : badge.clearAppBadge!())
+    const stored = read(badgeKey)
+    if (claim || !(await ownerAlive(stored))) localStorage.setItem(badgeKey, JSON.stringify(owner))
+    else if (stored !== owner) return
+    await (count ? navigator.setAppBadge(count) : navigator.clearAppBadge())
+  })
+}
+/** Clears the badge this tab owns; the tabs left claim it when they hear of it. */
+export function releaseNotificationBadge(owner: string) {
+  return locked(badgeKey, async () => {
+    if (read(badgeKey) !== owner) return
+    localStorage.removeItem(badgeKey)
+    await navigator.clearAppBadge()
   })
 }
 export function isBadgeOwnerChange(event: StorageEvent) {

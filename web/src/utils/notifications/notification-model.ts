@@ -1,6 +1,6 @@
 import { isCompletionToken, sameCompletion } from '../../../../shared/completion.ts'
-import { notificationKey, type CanvasNotification } from '../../../../shared/notification.ts'
-import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
+import type { CanvasNotification } from '../../../../shared/notification.ts'
+import { aggregateStatus } from '../../../../shared/status.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 import { isReachable } from '../workspace/runtime-status.ts'
 
@@ -24,6 +24,10 @@ export function isCanvasNotification(value: unknown): value is CanvasNotificatio
 /** A notice Canvas raises about something that happened, not about a pane's state. */
 export const isNotice = (event: CanvasNotification) =>
   event.kind === 'asset' || event.kind === 'session' || event.kind === 'failure'
+
+/** An agent changed its status, which the windows listed show too. */
+export const isAgentStatus = (event: CanvasNotification) =>
+  event.kind === 'attention' || event.kind === 'done'
 
 function notificationLocation(event: CanvasNotification, topology: readonly RuntimeSnapshot[]) {
   const runtime = topology.find((runtime) => runtime.id === event.runtimeId)
@@ -76,57 +80,29 @@ export function notificationStands(
   )
 }
 
-export function attentionSummary(
-  topology: readonly RuntimeSnapshot[],
-  masked?: (terminalId: string) => boolean,
-) {
-  const terminals = new Map<string, 'attention' | 'done'>()
-  for (const connection of topology) {
-    if (!isReachable(connection)) continue
-    for (const space of connection.spaces)
-      for (const window of space.terminals) {
-        if (masked?.(window.id)) continue
-        const states = window.panes.length
-          ? window.panes.map((pane) => pane.status)
-          : [window.status]
-        const status = states.includes('attention')
-          ? 'attention'
-          : states.includes('done')
-            ? 'done'
-            : undefined
-        if (status) terminals.set(window.id, status)
-      }
-  }
-  return {
-    count: terminals.size,
-    status: [...terminals.values()].includes('attention')
-      ? 'attention'
-      : terminals.size
-        ? 'done'
-        : undefined,
-  } as const
-}
+type Masked = (terminalId: string) => boolean
 
-/** Favicon reflects every native state; the badge only counts actionable terminals. */
-export function faviconStatus(
-  topology: readonly RuntimeSnapshot[],
-  masked?: (terminalId: string) => boolean,
-): ProgramStatus | undefined {
-  const statuses = topology
+/** The statuses of each window online that is not masked, pane by pane. */
+const windowStatuses = (topology: readonly RuntimeSnapshot[], masked?: Masked) =>
+  topology
     .filter(isReachable)
-    .flatMap((connection) =>
-      connection.spaces.flatMap((space) =>
-        space.terminals
-          .filter((window) => !masked?.(window.id))
-          .flatMap((window) =>
-            window.panes.length ? window.panes.map((pane) => pane.status) : [window.status],
-          ),
-      ),
+    .flatMap((runtime) => runtime.spaces.flatMap((space) => space.terminals))
+    .filter((window) => !masked?.(window.id))
+    .map((window) =>
+      window.panes.length ? window.panes.map((pane) => pane.status) : [window.status],
     )
+
+/** How many windows have something to look at, which the app badge counts. */
+export const attentionCount = (topology: readonly RuntimeSnapshot[], masked?: Masked) =>
+  windowStatuses(topology, masked).filter(
+    (statuses) => statuses.includes('attention') || statuses.includes('done'),
+  ).length
+
+/** The most urgent status of all, which the tab's icon shows; none while no window is listed. */
+export function faviconStatus(topology: readonly RuntimeSnapshot[], masked?: Masked) {
+  const statuses = windowStatuses(topology, masked).flat()
   return statuses.length ? aggregateStatus(statuses) : undefined
 }
-
-export { notificationKey }
 
 /** A completion remains the same event after its shared read state becomes Idle. */
 export function notificationCurrent(

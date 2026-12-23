@@ -2,7 +2,6 @@
 import { computed, useTemplateRef, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import { useDark } from '@vueuse/core'
-import type { CanvasNotification } from '../../../shared/notification'
 import CanvasControls from '../components/canvas/CanvasControls.vue'
 import CanvasHeader from '../components/canvas/CanvasHeader.vue'
 import CanvasStage from '../components/canvas/CanvasStage.vue'
@@ -10,7 +9,6 @@ import FocusOverlay from '../components/canvas/FocusOverlay.vue'
 import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
 import { useAutomationPrompts } from '../composables/automation/automation'
-import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
 import { notify } from '../composables/notify'
 import NotificationCenter from '../components/notifications/NotificationCenter.vue'
@@ -22,7 +20,6 @@ import { capturedApp } from '../composables/terminal/capture'
 import DirectoryDialog from '../components/terminal/DirectoryDialog.vue'
 import RichPasteDialog from '../components/terminal/RichPasteDialog.vue'
 import { setTerminalTheme } from '../composables/terminal/terminal-presentation'
-import { terminalReadFocus } from '../composables/terminal/terminal-read-focus'
 import UrlDialog from '../components/terminal/UrlDialog.vue'
 import WindowContentDialog from '../components/terminal/WindowContentDialog.vue'
 import ConnectionsPanel from '../components/connections/ConnectionsPanel.vue'
@@ -37,10 +34,6 @@ watch(
   ([mode, dark]) => setTerminalTheme(mode ?? 'dark', dark ? 'dark' : 'light'),
   { immediate: true, flush: 'sync' },
 )
-// A notice is an ordinary notification whose target is somewhere other than a window.
-function openNotice(notice: CanvasNotification) {
-  void scene.reveal.openNotice(notice)
-}
 useAutomationPrompts()
 const { hasSafeTop } = useDisplayCutout()
 const stage = useTemplateRef('stage')
@@ -69,18 +62,7 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     ]"
     :data-content-font="appliedContentFont"
   >
-    <NotificationCenter
-      v-if="workspace.state"
-      :key="workspace.state.instanceId"
-      :instance-id="activeInstance.id"
-      :server-instance-id="workspace.state.instanceId"
-      :topology="workspace.topology"
-      :focus="terminalReadFocus"
-      :refresh="() => workspace.refresh(true)"
-      :actions-available="scene.reveal.available.value"
-      @open="openNotice"
-      @go="scene.reveal.goToNotification"
-    />
+    <NotificationCenter v-if="workspace.state" :key="workspace.state.instanceId" />
     <NotificationHost :portal="shell.overlayRoot" />
     <CanvasHeader v-if="!drawerHeader" :file-drop="stage?.fileDrop ?? undefined" />
     <main

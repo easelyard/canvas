@@ -1,5 +1,5 @@
 // Do not disturb, per browser and per instance: the pure rule lives with the other summaries;
-// this composable keeps the setting and exposes it for the active or a named instance.
+// this composable keeps the setting.
 import { computed } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { activeInstanceId } from '../instances/instances.ts'
@@ -16,19 +16,18 @@ function stateFor(instance: string, create: boolean): DndState {
   return (stored.value[instance] = empty())
 }
 
-/** The setting for one instance; the notifications name theirs, the interface uses the active one. */
-export function useDnd(instanceId?: string) {
-  const instance = computed(() => instanceId ?? activeInstanceId.value)
-  const state = computed(() => stateFor(instance.value, false))
+/** The setting for the active instance. */
+export function useDnd() {
+  const state = computed(() => stateFor(activeInstanceId.value, false))
   const windowMuted = (terminalId: string) => !!state.value.windows[terminalId]
   const canvasMuted = (canvasId: string) => !!state.value.canvases[canvasId]
   function setWindow(terminalId: string, muted: boolean) {
-    const current = stateFor(instance.value, true)
+    const current = stateFor(activeInstanceId.value, true)
     if (muted) current.windows[terminalId] = true
     else delete current.windows[terminalId]
   }
   function setCanvas(canvasId: string, muted: boolean) {
-    const current = stateFor(instance.value, true)
+    const current = stateFor(activeInstanceId.value, true)
     if (muted) current.canvases[canvasId] = true
     else delete current.canvases[canvasId]
   }

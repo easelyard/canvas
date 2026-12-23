@@ -1,21 +1,14 @@
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import type { CardRemovalUndo } from '../../../../shared/card-removal.ts'
-import {
-  api,
-  apiRevision,
-  ApiError,
-  isCurrentApi,
-  segment,
-  uuid,
-  type ApiContext,
-} from '../../api/api.ts'
+import { api, ApiError, isCurrentApi, segment, uuid, type ApiContext } from '../../api/api.ts'
 import { assetCardKeys, filePreferenceKeys } from '../files/file-view.ts'
 import { noteScrollKey } from '../notes/note-scroll.ts'
 import { cardZoomKey } from '../../utils/canvas/card-zoom.ts'
 import type { CanvasNode } from '../../api/types.ts'
 import { toastAction } from '../notify.ts'
+import { guardToasts } from '../toast-guard.ts'
 
 interface Removal {
   id: string
@@ -46,38 +39,20 @@ export function useCardRemovalUndo(options: {
 }) {
   const { t } = useI18n(),
     toast = useToast()
-  const entries = new Map<string, Removal>(),
-    count = ref(0)
+  const entries = new Map<string, Removal>()
   const current = (entry: Removal) => entries.get(entry.id) === entry && isCurrentApi(entry.context)
   const release = (entry: Removal) => {
     if (entries.get(entry.id) !== entry) return
     clearTimeout(entry.timer)
     entries.delete(entry.id)
-    count.value = entries.size
     toast.remove(entry.id)
     options.released(entry.context)
   }
-  const clear = () => {
+  // Nuxt UI publishes a toast a tick after it is added; one released meanwhile must not appear.
+  guardToasts('card-removal', (item) => entries.has(String(item.id)))
+  onBeforeUnmount(() => {
     for (const entry of entries.values()) release(entry)
-  }
-  // Nuxt UI queues additions until nextTick; stale queued notices must also be discarded.
-  watch(
-    [toast.toasts, apiRevision],
-    ([items]) => {
-      for (const entry of entries.values()) if (!isCurrentApi(entry.context)) release(entry)
-      // Keep active Undo notices after ordinary notifications so Nuxt's bounded
-      // queue evicts ordinary notices first. Each removal still owns its deadline.
-      const ordinary = items
-        .filter((item) => !String(item.id).startsWith('card-removal:'))
-        .slice(-4)
-      const undo = items.filter((item) => entries.has(String(item.id)))
-      const valid = [...ordinary, ...undo]
-      if (valid.length !== items.length || valid.some((item, index) => item !== items[index]))
-        toast.toasts.value = valid
-    },
-    { flush: 'sync' },
-  )
-  onBeforeUnmount(clear)
+  })
 
   async function restore(entry: Removal, undo: CardRemovalUndo) {
     if (!current(entry) || entry.restoring) return
@@ -124,8 +99,6 @@ export function useCardRemovalUndo(options: {
   }
 
   return {
-    count,
-    clear,
     release,
     begin(canvasId: string, node: CanvasNode, context: ApiContext) {
       if (
@@ -161,7 +134,6 @@ export function useCardRemovalUndo(options: {
         /* Retaining reading preferences is best effort. */
       }
       entries.set(entry.id, entry)
-      count.value = entries.size
       return entry
     },
     offer(

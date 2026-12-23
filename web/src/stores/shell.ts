@@ -47,8 +47,6 @@ export const useShellStore = defineStore('shell', () => {
     if (element instanceof HTMLElement) overlayRoot.value = element
     else if (!overlayRoot.value?.isConnected) overlayRoot.value = undefined
   }
-  /** Undo notices keep their own toast slots beside the ordinary ones. */
-  const pinnedToasts = ref(0)
   /** Any dialog, preview or menu surface that owns keyboard and pointer input. */
   const modalOpen = computed(
     () =>
@@ -102,7 +100,6 @@ export const useShellStore = defineStore('shell', () => {
     settingsOpen,
     scanTarget,
     featurePage,
-    pinnedToasts,
     overlayRoot,
     adoptOverlayRoot,
     modalOpen,
