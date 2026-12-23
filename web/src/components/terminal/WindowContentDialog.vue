@@ -36,7 +36,8 @@ const workspace = useWorkspaceStore()
 const result = shallowRef<{ scan: WindowContentScan; target: Target }>()
 const loading = ref(false)
 const opening = ref('')
-const error = shallowRef<string | Error>('')
+/** What went wrong last, and the operation that Retry repeats. */
+const failure = shallowRef<{ message: string; retry(): void }>()
 const assets = useAssets()
 /** Files chosen to keep as one Asset; Assets of this window can take them too. */
 const chosen = ref<string[]>([])
@@ -55,9 +56,6 @@ const { result: windowPage } = useAssetPage(() =>
     : undefined,
 )
 const windowAssets = computed(() => windowPage.value?.items ?? [])
-const errorMessage = computed(() =>
-  error.value instanceof Error ? error.value.message : error.value ? t(error.value) : '',
-)
 const panes = computed(
   () =>
     result.value?.scan.panes.map((pane) => ({
@@ -76,8 +74,10 @@ const panes = computed(
 )
 let scanRequest: AbortController | undefined
 let fileRequest: AbortController | undefined
-let retryItem: { item: FileItem; action: FileAction } | undefined
 
+function fail(reason: unknown, message: string, retry: () => void) {
+  failure.value = { message: reason instanceof Error ? reason.message : t(message), retry }
+}
 function cancelRequests() {
   scanRequest?.abort()
   scanRequest = undefined
@@ -90,8 +90,7 @@ async function scan() {
   const target = props.target
   cancelRequests()
   result.value = undefined
-  error.value = ''
-  retryItem = undefined
+  failure.value = undefined
   chosen.value = []
   addOpen.value = false
   if (!target) return
@@ -108,7 +107,7 @@ async function scan() {
     result.value = { scan: snapshot, target }
   } catch (reason) {
     if (scanRequest === current && !current.signal.aborted && props.target === target)
-      error.value = reason instanceof Error ? reason : 'panels.scan.failed'
+      fail(reason, 'panels.scan.failed', scan)
   } finally {
     if (scanRequest === current) {
       scanRequest = undefined
@@ -128,8 +127,7 @@ async function openFile(item: FileItem, action: FileAction = 'download') {
   const context = apiContext()
   const current = (fileRequest = new AbortController())
   opening.value = item.id
-  error.value = ''
-  retryItem = undefined
+  failure.value = undefined
   try {
     const file = await openWindowFile(
       windowPath(snapshot.target),
@@ -146,10 +144,8 @@ async function openFile(item: FileItem, action: FileAction = 'download') {
       return
     await presentDownload(file, action === 'download')
   } catch (reason) {
-    if (!current.signal.aborted && result.value === snapshot && props.target === snapshot.target) {
-      error.value = reason instanceof Error ? reason : 'panels.scan.openFailed'
-      retryItem = { item, action }
-    }
+    if (!current.signal.aborted && result.value === snapshot && props.target === snapshot.target)
+      fail(reason, 'panels.scan.openFailed', () => openFile(item, action))
   } finally {
     if (fileRequest === current) {
       fileRequest = undefined
@@ -157,16 +153,12 @@ async function openFile(item: FileItem, action: FileAction = 'download') {
     }
   }
 }
-function retry() {
-  if (retryItem) void openFile(retryItem.item, retryItem.action)
-  else void scan()
-}
 /** Keeps the chosen files as one new Asset of this window, or adds them to `to`. */
 async function save(to?: AssetView, replace = false): Promise<void> {
   const snapshot = result.value
   if (!snapshot || saving.value || !chosen.value.length) return
   saving.value = true
-  error.value = ''
+  failure.value = undefined
   try {
     const kept = await api<AssetView>(`${windowPath(snapshot.target)}/files/save`, {
       method: 'POST',
@@ -185,7 +177,7 @@ async function save(to?: AssetView, replace = false): Promise<void> {
     if (to && paths) {
       saving.value = false
       if ((await confirmAssetReplace(paths)) && result.value === snapshot) await save(to, true)
-    } else error.value = reason instanceof Error ? reason : 'panels.scan.openFailed'
+    } else fail(reason, 'panels.scan.openFailed', () => save(to, replace))
   } finally {
     saving.value = false
   }
@@ -204,7 +196,7 @@ async function openLink(item: Extract<WindowContentItem, { kind: 'link' }>) {
   if (!runtime) return
   const current = (fileRequest = new AbortController())
   opening.value = item.id
-  error.value = ''
+  failure.value = undefined
   try {
     const opened = await forwardSourceUrl(runtime.connectionId, item.url, context, current.signal)
     if (current.signal.aborted || result.value !== snapshot || props.target !== snapshot.target)
@@ -217,7 +209,7 @@ async function openLink(item: Extract<WindowContentItem, { kind: 'link' }>) {
     presentUrl({ id: uuid(), ...opened })
   } catch (reason) {
     if (!current.signal.aborted && result.value === snapshot)
-      error.value = reason instanceof Error ? reason : 'panels.scan.openFailed'
+      fail(reason, 'panels.scan.openFailed', () => openLink(item))
   } finally {
     if (fileRequest === current) {
       fileRequest = undefined
@@ -267,17 +259,17 @@ onBeforeUnmount(cancelRequests)
     </template>
     <template #body>
       <UAlert
-        v-if="error"
+        v-if="failure"
         color="error"
         variant="subtle"
-        :title="errorMessage"
+        :title="failure.message"
         :actions="[
           {
             label: t('common.retry'),
             color: 'neutral',
             variant: 'outline',
-            disabled: loading || !!opening,
-            onClick: retry,
+            disabled: loading || !!opening || saving,
+            onClick: failure.retry,
           },
         ]"
         role="alert"

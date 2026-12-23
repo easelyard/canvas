@@ -47,7 +47,6 @@ export default {
     untitled: '未命名',
     search: '输入流标识',
     copy: '复制地址',
-    copied: '地址已复制',
     open: '打开',
     active: '此终端已在直播',
     recorded: '此终端正在录屏',

@@ -47,7 +47,6 @@ export default {
     untitled: 'Untitled',
     search: 'Stream id',
     copy: 'Copy address',
-    copied: 'Address copied',
     open: 'Open',
     active: 'This terminal is already streamed',
     recorded: 'This terminal is being recorded',

@@ -10,6 +10,7 @@ import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
 import UModal from '../CanvasModal.vue'
 import LiveStreamRow from './LiveStreamRow.vue'
 import { useCardSurface } from '../../composables/canvas/card-surface'
+import { copyText } from '../../composables/clipboard'
 import { errorMessage, notify } from '../../composables/notify'
 import type { useLiveControl } from '../../composables/terminal/live-control'
 import {
@@ -263,11 +264,6 @@ async function start() {
     // The reason was said where the start was made.
   }
 }
-
-async function copy(value: string) {
-  await navigator.clipboard.writeText(value)
-  notify.brief(t('terminal.live.copied'))
-}
 </script>
 
 <template>
@@ -300,7 +296,7 @@ async function copy(value: string) {
           variant="ghost"
           size="sm"
           :aria-label="t('terminal.live.copy')"
-          @click="copy(control.state.value.url)"
+          @click="copyText(control.state.value.url)"
         />
       </div>
       <div v-else class="live-setup" :inert="working || undefined">
@@ -338,7 +334,7 @@ async function copy(value: string) {
         </div>
 
         <div v-if="phase === 'checking'" class="live-waiting" role="status">
-          <UIcon name="i-lucide-loader-circle" class="live-spin" />
+          <UIcon name="i-lucide-loader-circle" class="motion-safe:animate-spin" />
           <span>{{ t('terminal.live.checking') }}</span>
         </div>
         <div v-else-if="phase === 'unclaimed'" class="live-field">
@@ -358,7 +354,7 @@ async function copy(value: string) {
               variant="ghost"
               size="sm"
               :aria-label="t('terminal.live.copy')"
-              @click="copy(connectUrl)"
+              @click="copyText(connectUrl)"
             />
             <UButton
               :href="connectUrl"
@@ -505,14 +501,6 @@ async function copy(value: string) {
   gap: 0.375rem;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
-}
-.live-spin {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 .live-stream-failed {
   display: flex;
