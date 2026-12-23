@@ -2,14 +2,12 @@
 import AutomationBanner from '../automation/AutomationBanner.vue'
 import { useAutomationEdit } from '../../composables/automation/automation'
 import { vCardControl } from '../../composables/canvas/card-control'
-import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
-import UPopover from '@nuxt/ui/components/Popover.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, h, nextTick, ref, watch, useTemplateRef } from 'vue'
+import { computed, h, nextTick, ref } from 'vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import type { NoteData, NotePatch } from '../../api/types'
+import type { NoteColor, NoteData, NotePatch } from '../../api/types'
 import CanvasCard from '../canvas/CanvasCard.vue'
 import { noteProgress } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
@@ -17,8 +15,8 @@ import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
 import SaveStatus from '../SaveStatus.vue'
 import EditorActions from './EditorActions.vue'
+import NoteColorPicker from './NoteColorPicker.vue'
 import { noteColor } from '../../utils/status'
-import { useCardSurface } from '../../composables/canvas/card-surface'
 import CardContent from '../canvas/CardContent.vue'
 import { noteOwner } from '../../composables/notes/note-uploads'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
@@ -52,9 +50,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
     label: t('panels.note.rename'),
     disabled: held.value,
     icon: 'i-lucide-pencil',
-    onSelect: () => {
-      void rename()
-    },
+    onSelect: () => void rename(),
   },
   {
     label: t('common.settings'),
@@ -62,36 +58,12 @@ const menu = computed<DropdownMenuItem[]>(() => [
     onSelect: dialogs.settings,
   },
 ])
-const colors = ['yellow', 'blue', 'green', 'pink', 'neutral'] as const
-const title = ref(props.data.title)
-const content = ref(props.data.content)
-const progress = computed(() => noteProgress(content.value))
+const name = computed(() => props.data.title || t('panels.note.name'))
+const progress = computed(() => noteProgress(props.data.content))
 const editingTitle = ref(false)
 const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)
-const colorTrigger = useTemplateRef('colorTrigger')
-// Below the header's start, so the open picker never covers the title.
-const { open: colorOpen, surface: colorSurface } = useCardSurface({
-  trigger: colorTrigger,
-  mobile: () => !!props.data.mobile,
-  content: { side: 'bottom', align: 'start', sideOffset: 6 },
-})
-const color = computed(() => (colors.includes(props.data.color) ? props.data.color : 'yellow'))
-// Pending fields are merged above remote snapshots by the parent. Fields edited
-// in another browser can therefore update here without replacing a local draft.
-watch(
-  () => props.data.title,
-  (value) => {
-    title.value = value
-  },
-)
-watch(
-  () => props.data.content,
-  (value) => {
-    content.value = value
-  },
-)
-function emitChange(patch: NotePatch) {
+function change(patch: NotePatch) {
   if (!held.value) edits.editNote(props.id, patch)
 }
 function flush() {
@@ -114,9 +86,8 @@ function escapeTitle(event: KeyboardEvent) {
   event.stopPropagation()
   titleInput.value?.blur()
 }
-function setColor(value: (typeof colors)[number]) {
-  emitChange({ color: value })
-  colorOpen.value = false
+function setColor(color: NoteColor) {
+  change({ color })
   flush()
 }
 </script>
@@ -126,7 +97,7 @@ function setColor(value: (typeof colors)[number]) {
     :id="id"
     kind="note"
     :data="data"
-    :label="title || t('panels.note.name')"
+    :label="name"
     class="note-card"
     header-class="note-header"
     :actions="{
@@ -141,66 +112,24 @@ function setColor(value: (typeof colors)[number]) {
     :ready="!editingTitle && !held && !!noteEditor?.ready"
     :focus-content="() => noteEditor?.resume()"
     :data-note-id="id"
-    :style="{ '--note-color': noteColor(color), '--content-zoom': data.focus ? zoom / 100 : 1 }"
+    :style="{
+      '--note-color': noteColor(data.color),
+      '--content-zoom': data.focus ? zoom / 100 : 1,
+    }"
   >
     <template #header>
-      <UPopover v-bind="colorSurface" :ui="{ content: 'p-1' }">
-        <UButton
-          ref="colorTrigger"
-          v-card-control
-          :disabled="held"
-          color="neutral"
-          variant="ghost"
-          :size="data.mobile && data.focus ? 'xl' : 'md'"
-          square
-          class="note-color-trigger"
-          :class="data.mobile && data.focus && 'touch-target'"
-          :active="colorOpen"
-          active-color="primary"
-          active-variant="soft"
-          :title="t('panels.note.color')"
-          :aria-label="t('panels.note.color')"
-          @click.stop
-        >
-          <span class="grid size-5 place-items-center">
-            <span
-              class="note-color-dot size-2.5 rounded-full ring ring-scene"
-              :style="{ background: noteColor(color) }"
-            />
-          </span>
-        </UButton>
-        <template #content>
-          <div
-            class="flex items-center gap-0.5"
-            role="group"
-            :aria-label="t('panels.note.color')"
-            @pointerdown.stop
-          >
-            <UButton
-              v-for="item in colors"
-              :key="item"
-              color="neutral"
-              variant="ghost"
-              active-variant="soft"
-              :size="data.mobile ? 'xl' : 'md'"
-              square
-              :class="data.mobile && 'touch-target'"
-              :active="color === item"
-              :aria-label="t(`panels.note.colors.${item}`)"
-              :title="t(`panels.note.colors.${item}`)"
-              :aria-pressed="color === item"
-              @click="setColor(item)"
-            >
-              <span class="size-3.5 rounded-full" :style="{ background: noteColor(item) }" />
-            </UButton>
-          </div>
-        </template>
-      </UPopover>
+      <NoteColorPicker
+        :color="data.color"
+        :disabled="held"
+        :mobile="data.mobile"
+        :focused="data.focus"
+        @pick="setColor"
+      />
       <UInput
         v-if="editingTitle && !held"
         ref="titleField"
-        v-model="title"
         v-card-control
+        :model-value="data.title"
         variant="none"
         size="xs"
         class="note-title-input min-w-0 flex-1"
@@ -212,14 +141,12 @@ function setColor(value: (typeof colors)[number]) {
         }"
         :aria-label="t('panels.note.title')"
         maxlength="200"
-        @update:model-value="emitChange({ title })"
+        @update:model-value="change({ title: $event })"
         @blur="finishTitle"
         @keydown.enter.stop.prevent="titleInput?.blur()"
         @keydown.esc="escapeTitle"
       />
-      <span v-else class="note-title" :title="title || t('panels.note.name')" @dblclick="rename">
-        {{ title || t('panels.note.name') }}
-      </span>
+      <span v-else class="note-title" :title="name" @dblclick="rename">{{ name }}</span>
       <SaveStatus v-if="!data.mobile" :owner="owner.key" size="xs" />
     </template>
     <template #zoom>
@@ -230,19 +157,14 @@ function setColor(value: (typeof colors)[number]) {
       <AutomationBanner v-if="agentEdit" :edit="agentEdit" :read-only="mobilePreview" />
       <NoteEditor
         ref="noteEditor"
-        :content="content"
+        :content="data.content"
         :attachments="data.attachments || []"
         :owner="owner"
         :scroll-key="data.scrollKey"
         :can-persist="() => graph.persists(data)"
         :read-only="mobilePreview || held"
         :insert-attachment="insertAttachment"
-        @change="
-          (value: string) => {
-            content = value
-            emitChange({ content: value })
-          }
-        "
+        @change="change({ content: $event })"
         @flush="flush"
       />
     </CardContent>
