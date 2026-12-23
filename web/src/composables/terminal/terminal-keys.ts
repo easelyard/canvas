@@ -127,9 +127,9 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
     event.getModifierState('AltGraph')
   ) {
     // The input method owns every key of a composition, including copy and paste chords
-    // reported with real key codes by some Linux IME bridges.
+    // reported with real key codes by some Linux IME bridges. Modifiers stay latched for the
+    // character this key may still bring.
     session.nativeKey = undefined
-    setModifiers(session)
     return 'native'
   }
   if (takenOver(session)) return session.clipboard.key(event) ?? 'sent'
