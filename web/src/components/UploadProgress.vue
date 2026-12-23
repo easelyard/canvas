@@ -54,7 +54,7 @@ const percentage = computed(() =>
       v-if="active"
       :model-value="percentage"
       size="2xs"
-      :aria-label="t('terminal.upload.progress')"
+      :get-value-label="() => t('terminal.upload.progress')"
     />
   </div>
 </template>
