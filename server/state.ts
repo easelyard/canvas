@@ -68,7 +68,6 @@ interface RemovedCard {
   sessionId: string
   expiresAt: number
   restored: boolean
-  timer: ReturnType<typeof setTimeout>
 }
 const credentialHash = (value: string) => hash('sha256', value)
 
@@ -121,6 +120,7 @@ export class Store extends EventEmitter {
     this.assets = new AssetRecords(this)
     this.automation = new AutomationRecords(this)
     this.presence = new Presence(this)
+    this.on('sessions', () => this.forgetRemovals((item) => !this.hasSession(item.sessionId)))
     this.lastRead =
       Number(
         this.db
@@ -389,7 +389,7 @@ export class Store extends EventEmitter {
       })
     } else erase.run(kind, id)
     if (kind === 'canvas') {
-      this.cancelRemovals((item) => item.canvasId === id)
+      this.forgetRemovals((item) => item.canvasId === id)
       this.presence.forgetCanvas(id)
     }
     this.changed()
@@ -412,7 +412,6 @@ export class Store extends EventEmitter {
   }
   private unindex(closed: Set<string>) {
     for (const id of closed) this.terminals.delete(id)
-    this.cancelRemovals((item) => closed.has(item.node.id))
   }
   private saveDirectory(runtimeId: string, spaces: DirectorySpace[], closed: Set<string>) {
     using transaction = this.begin()
@@ -439,12 +438,8 @@ export class Store extends EventEmitter {
       this.automation.removeWindows(runtimeId, [...closed])
     }
   }
-  private cancelRemovals(matches: (item: RemovedCard) => boolean) {
-    for (const [token, item] of this.removals)
-      if (matches(item)) {
-        clearTimeout(item.timer)
-        this.removals.delete(token)
-      }
+  private forgetRemovals(matches: (item: RemovedCard) => boolean) {
+    for (const [token, item] of this.removals) if (matches(item)) this.removals.delete(token)
   }
   removeCard(
     canvasId: string,
@@ -456,29 +451,14 @@ export class Store extends EventEmitter {
     if (!canvas) return
     const index = canvas.nodes.findIndex((node) => node.id === nodeId)
     if (index < 0) return { canvas, undo: null, lastReference: false }
-    const node = canvas.nodes[index]!,
-      token = randomUUID(),
-      expiresAt = Date.now() + CARD_REMOVAL_UNDO_MS
-    const timer = setTimeout(() => this.removals.delete(token), CARD_REMOVAL_UNDO_MS)
-    timer.unref()
-    this.removals.set(token, {
-      canvasId,
-      node,
-      index,
-      sessionId,
-      expiresAt,
-      timer,
-      restored: false,
-    })
+    const node = canvas.nodes[index]!
     canvas.nodes.splice(index, 1)
-    try {
-      this.put('canvas', canvas)
-      this.emit('unplace', canvasId, nodeId)
-    } catch (error) {
-      clearTimeout(timer)
-      this.removals.delete(token)
-      throw error
-    }
+    this.put('canvas', canvas)
+    this.emit('unplace', canvasId, nodeId)
+    const token = randomUUID(),
+      expiresAt = Date.now() + CARD_REMOVAL_UNDO_MS
+    this.removals.set(token, { canvasId, node, index, sessionId, expiresAt, restored: false })
+    setTimeout(() => this.removals.delete(token), CARD_REMOVAL_UNDO_MS).unref()
     // Undo keeps a recoverable copy, but only live canvas references count here.
     // A terminal remains owned by its runtime even after its last canvas removal.
     // A note with no remaining cards stays in Notes.
@@ -489,7 +469,7 @@ export class Store extends EventEmitter {
       )
     return {
       canvas,
-      undo: { token, remainingMs: Math.max(0, expiresAt - Date.now()) },
+      undo: { token, remainingMs: CARD_REMOVAL_UNDO_MS },
       lastReference,
     }
   }
@@ -504,11 +484,9 @@ export class Store extends EventEmitter {
     )
       return
     const canvas = this.get<Canvas>('canvas', canvasId)
-    if (!canvas || isSystemCanvas(canvasId)) return
-    if (item.restored) return canvas
     const node = item.node
-    if (node.type === 'terminal' && !this.terminal(node.id)) return
-    if (node.type === 'asset' && !this.assets.get(node.id)) return
+    if (!canvas || !this.exists(node)) return
+    if (item.restored) return canvas
     const existing = canvas.nodes.some((current) => current.id === node.id)
     if (!existing) {
       if (canvas.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
@@ -524,6 +502,11 @@ export class Store extends EventEmitter {
     item.restored = true
     if (!existing) this.changed()
     return canvas
+  }
+  /** Whether what the card shows still exists. */
+  exists({ type, id }: CanvasNode): boolean {
+    if (type === 'terminal') return this.terminals.has(id)
+    return type === 'asset' ? !!this.assets.get(id) : this.hasNote(id)
   }
   private changed(normalGeometryChanged = false) {
     this.revision++
@@ -750,7 +733,6 @@ export class Store extends EventEmitter {
         this.upsert('canvas', canvas.id, { ...canvas, nodes })
     }
     transaction.commit()
-    this.cancelRemovals((item) => item.node.type === 'note' && item.node.id === id)
     this.changed()
   }
 
@@ -1119,16 +1101,13 @@ export class Store extends EventEmitter {
   }
   removeSession(id: string) {
     this.db.prepare('DELETE FROM sessions WHERE id=?').run(id)
-    this.cancelRemovals((item) => item.sessionId === id)
     this.emit('sessions')
   }
   removeOtherSessions(id: string) {
     this.db.prepare('DELETE FROM sessions WHERE id != ?').run(id)
-    this.cancelRemovals((item) => item.sessionId !== id)
     this.emit('sessions')
   }
   close() {
-    this.cancelRemovals(() => true)
     this.emit('close')
     this.presence.close()
     this.removeAllListeners()
