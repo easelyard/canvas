@@ -9,32 +9,19 @@
 //
 // The seam is the window's live terminal (live-terminal.ts): the recorder takes the grid Canvas
 // composed for it, as every browser does, and everything written into the window. A recorded
-// window is held open with no browser on it, which until 0.7.0 no window was; if it closes for
-// any reason but its removal, the recorder pauses and opens it again. Its clock stops meanwhile,
-// so neither a lost connection nor a restart leaves a gap in what it recorded.
+// window is held open with no browser on it; if it closes for any reason but its removal, the
+// recorder pauses and opens it again. Its clock stops meanwhile, so neither a lost connection nor
+// a restart leaves a gap in what it recorded.
 //
-// What is recorded goes to disk as it is recorded: segments of about ten seconds each, which each
-// start with a full frame, so a dashcam can drop its oldest and a recording that was cut short
-// by a crash is saved when the server next starts. The browsers on a window hold its state, as
-// they hold its capture: sent to each as it joins, and to all of them when it changes.
+// The browsers on a window hold its recording's state, as they hold its capture: sent to each as
+// it joins, and to all of them when it changes.
 import { randomUUID } from 'node:crypto'
-import {
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  rm,
-  statfs,
-  writeFile,
-  type FileHandle,
-} from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AssetStore } from './assets.ts'
 import { assetPath } from './asset-records.ts'
 import type { Store } from './state.ts'
-import type { LiveTerminal } from './live-terminal.ts'
 import type { TerminalManager } from './terminals.ts'
-import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type {
   RecordingDescriptor,
   RecordingMode,
@@ -42,21 +29,11 @@ import type {
   RecordingStop,
 } from '../shared/recording.ts'
 import { assetNameValue } from '../shared/assets.ts'
-import type { TerminalMode } from '../shared/terminal-theme.ts'
-import { logType, logIdentifier } from '../shared/log-line.ts'
+import { logIdentifier } from '../shared/log-line.ts'
 import { warn } from './log.ts'
 import { WindowFollower } from './window-follower.ts'
-import {
-  CastClock,
-  CastFrames,
-  capState,
-  castHeader,
-  castLine,
-  readInterval,
-  ringTrim,
-  withInterval,
-  type CastCode,
-} from './recording-cast.ts'
+import { metaName, Recorder, type RecordingMeta } from './recorder.ts'
+import { capState } from './recording-cast.ts'
 
 /** How long a segment runs before the next one starts with a full frame. */
 const SEGMENT_MS = 10_000
@@ -84,244 +61,11 @@ export class RecordingError extends Error {
   }
 }
 
-/** What a recording keeps of itself on disk, beside its segments. */
-interface Meta {
-  mode: RecordingMode
-  input: boolean
-  connectionId: string
-  runtimeId: string
-  terminalId: string
-  /** The connection's and window's names when last seen, for a save after either is gone. */
-  connection: string
-  window: string
-  startedAt: number
-  unlimited?: boolean
-}
-
-/** A segment's first line: the terminal it starts at, and when. */
-interface SegmentHead {
-  terminalTheme: TerminalMode
-  cols: number
-  rows: number
-  /** Wall-clock milliseconds, for the recording's timestamp. */
-  startedAt: number
-  /** Recording time in milliseconds when it began. */
-  at: number
-  /** Recording time of the event before its first: its intervals count from there. */
-  from: number
-}
-interface Segment extends SegmentHead {
-  index: number
-  /** Bytes of its events, not counting its first line. */
-  bytes: number
-}
-
-const segmentName = (index: number) => `${String(index).padStart(8, '0')}.seg`
-
 /** What a terminal needs of Canvas's terminals: to open a window, and to tell its viewers. */
 export type RecordingTerminals = Pick<
   TerminalManager,
   'open' | 'opened' | 'windowState' | 'publish' | 'announce'
 >
-
-/** One window's recording: what it writes, and to which segment. */
-class Recorder {
-  readonly segments: Segment[] = []
-  private file?: FileHandle
-  private pending = ''
-  private writes: Promise<void> = Promise.resolve()
-  failed = false
-  private readonly clock: CastClock
-  /** Recording time before the current attachment, and when that began. */
-  private base: number
-  private since?: number
-  private readonly frames: CastFrames
-  /** What each agent was last doing, for markers when it changes. */
-  private statuses?: Map<string, string>
-  nearCap = false
-  /** Recording time its viewers were last told its size at, so they hear of it every second. */
-  publishedAt = 0
-  /** What keeps it recording: the window it follows, and the tick that writes it. */
-  follower?: WindowFollower
-  timer?: ReturnType<typeof setInterval>
-
-  readonly directory
-  readonly meta
-
-  constructor(
-    directory: string,
-    meta: Meta,
-    size: { cols: number; rows: number },
-    /** The recording time of its last event, when it continues one already on disk. */
-    at = 0,
-  ) {
-    this.directory = directory
-    this.meta = meta
-    this.frames = new CastFrames(size, (code, data) => this.event(code, data))
-    this.base = at
-    this.clock = new CastClock(at)
-  }
-
-  /** Recording time: it stops while the window is away. */
-  now() {
-    return this.base + (this.since === undefined ? 0 : performance.now() - this.since)
-  }
-  get bytes() {
-    return this.segments.reduce((total, segment) => total + segment.bytes, 0)
-  }
-  /** Recording time from the first segment it keeps. */
-  get duration() {
-    return this.now() - (this.segments[0]?.at ?? 0)
-  }
-  descriptor(): RecordingDescriptor {
-    return {
-      mode: this.meta.mode,
-      startedAt: this.segments[0]?.startedAt ?? this.meta.startedAt,
-      input: this.meta.input,
-      bytes: this.bytes,
-      ms: Math.round(this.duration),
-      ...(this.nearCap ? { nearCap: true } : {}),
-      ...(this.meta.unlimited ? { unlimited: true } : {}),
-    }
-  }
-
-  /** Records the terminal until disposed; recording time stops while the window is away. */
-  attach(terminal: LiveTerminal): Disposable {
-    if (this.meta.connection !== terminal.runtime.connectionName) {
-      this.meta.connection = terminal.runtime.connectionName
-      void this.persist()
-    }
-    this.since = performance.now()
-    this.statuses = undefined
-    const attached = new DisposableStack()
-    attached.defer(() => {
-      // The last screen it was shown is recorded now rather than lost with its frame's timer.
-      this.frames.flush()
-      this.base = this.now()
-      this.since = undefined
-    })
-    attached.use(terminal.proc.screen.subscribe(({ grid }) => this.frames.show(grid)))
-    attached.use(terminal.proc.metadata.subscribe((metadata) => this.metadata(metadata)))
-    attached.use(terminal.written.subscribe((data) => this.input(data)))
-    return attached
-  }
-
-  private event(code: CastCode, data: string) {
-    if (this.failed) return
-    const line = castLine(this.clock.interval(this.now()), code, data)
-    this.pending += line
-    this.segments.at(-1)!.bytes += Buffer.byteLength(line)
-  }
-
-  /** What was written into the window, kept only when the recording keeps input. */
-  private input(data: string) {
-    if (this.meta.input && data) this.event('i', data)
-  }
-  marker(label: string) {
-    this.event('m', label)
-  }
-  /** A marker for each agent whose state changed; the first metadata only sets where they stand. */
-  private metadata(metadata: WindowMetadata) {
-    if (metadata.name !== this.meta.window) {
-      this.meta.window = metadata.name
-      void this.persist()
-    }
-    const next = new Map(
-      metadata.panes
-        .filter((pane) => pane.status !== 'unknown')
-        .map((pane) => [pane.id, `${pane.agent || pane.name}: ${pane.status}`]),
-    )
-    if (this.statuses)
-      for (const [pane, label] of next) if (this.statuses.get(pane) !== label) this.marker(label)
-    this.statuses = next
-  }
-  exit() {
-    this.event('x', '0')
-  }
-
-  /** Makes its directory, records what it is, and starts its first segment, in that order. */
-  begin(theme: TerminalMode) {
-    this.writes = this.writes
-      .then(async () => void (await mkdir(this.directory, { mode: 0o700 })))
-      .catch((error) => this.fail(error))
-    void this.persist()
-    return this.rotate(theme)
-  }
-  /**
-   * Starts the next segment, from a full frame of what it shows. What came before goes to the
-   * segment before; the writes stay in order, so nothing is recorded in between or lost.
-   */
-  rotate(terminalTheme: TerminalMode) {
-    const text = this.pending
-    this.pending = ''
-    const index = (this.segments.at(-1)?.index ?? -1) + 1
-    const head: SegmentHead = {
-      terminalTheme,
-      ...this.frames.size,
-      startedAt: Date.now(),
-      at: this.now(),
-      from: this.clock.written,
-    }
-    this.segments.push({ ...head, index, bytes: 0 })
-    this.writes = this.writes
-      .then(async () => {
-        // The file before is the one the writes before this opened, whenever this one began.
-        if (text) await this.file?.write(text)
-        await this.file?.close()
-        this.file = undefined
-        this.file = await open(join(this.directory, segmentName(index)), 'ax', 0o600)
-        await this.file.write(JSON.stringify(head) + '\n')
-      })
-      .catch((error) => this.fail(error))
-    this.frames.restart()
-    return this.writes
-  }
-  /** Writes what is pending, in order with what was written before it. */
-  flush() {
-    const text = this.pending
-    this.pending = ''
-    if (text)
-      this.writes = this.writes
-        .then(async () => void (await this.file?.write(text)))
-        .catch((error) => this.fail(error))
-    return this.writes
-  }
-  /** A write that failed ends the recording: what is on disk is all it will have. */
-  private fail(error: unknown) {
-    if (this.failed) return
-    this.failed = true
-    warn('CANVAS_RECORDING', 'recording', {
-      w: logIdentifier(this.meta.terminalId),
-      state: 'failed',
-      code: error instanceof Error && 'code' in error ? logType(error.code) : undefined,
-    })
-  }
-  /** Removes the oldest segments a dashcam no longer keeps. */
-  async trim(keep: { seconds: number; bytes: number }) {
-    const drop = ringTrim(this.segments, this.now(), keep)
-    for (const segment of this.segments.splice(0, drop))
-      await rm(join(this.directory, segmentName(segment.index)), { force: true })
-  }
-  /** Keeps what it is on disk, in order with its writes. */
-  persist() {
-    const meta = JSON.stringify(this.meta)
-    return (this.writes = this.writes
-      .then(() => writeFile(join(this.directory, 'recording.json'), meta, { mode: 0o600 }))
-      .catch((error) => this.fail(error)))
-  }
-  /** Stops writing; what is on disk stays. */
-  async close() {
-    clearInterval(this.timer)
-    this.follower?.[Symbol.dispose]()
-    await this.flush()
-    await (this.writes = this.writes
-      .then(async () => {
-        await this.file?.close()
-        this.file = undefined
-      })
-      .catch(() => {}))
-  }
-}
 
 /**
  * Every recording, its files and its Assets. Recordings start and stop at the request of a browser
@@ -554,57 +298,21 @@ export class RecordingService {
     }
   }
 
-  /**
-   * Saves the segments as one `.cast` Asset of the window, streamed into storage so a long
-   * recording is never held in memory. A recording with no event at all is not saved.
-   */
+  /** Saves it as a `.cast` Asset of its window. A recording with no event at all is not saved. */
   private async save(
     recorder: Recorder,
   ): Promise<{ id: string; name: string; hash: string } | undefined> {
-    const { meta } = recorder
-    const segments = [...recorder.segments]
+    const { meta, startedAt } = recorder
     const blob = await this.options.assets.beginBlob()
-    // The header gives the terminal the first event finds.
-    const header = (at: SegmentHead) =>
-      blob.write(
-        Buffer.from(
-          castHeader({
-            cols: at.cols,
-            rows: at.rows,
-            timestamp: Math.floor(at.startedAt / 1000),
-            title: meta.window,
-            theme: at.terminalTheme,
-          }),
-        ),
-      )
-    let started = false
     try {
-      for (const segment of segments) {
-        // A dashcam may drop its oldest segment while a copy of it is being saved.
-        const text = await readFile(
-          join(recorder.directory, segmentName(segment.index)),
-          'utf8',
-        ).catch(() => '')
-        const lines = text.split('\n')
-        // The first line is the segment's own; a last one without its newline was cut short.
-        lines.pop()
-        const events = lines.slice(1)
-        if (!events.length) continue
-        if (!started) {
-          await header(segment)
-          // The first event starts the recording, whatever came before it.
-          events[0] = withInterval(events[0]!, 0)
-          started = true
-        }
-        await blob.write(Buffer.from(events.join('\n') + '\n'))
-      }
-      if (!started) return void (await blob.abort())
+      if (!(await recorder.writeCast((text) => blob.write(Buffer.from(text)))))
+        return void (await blob.abort())
       await blob.finish()
     } catch (error) {
       await blob.abort()
       throw error
     }
-    const name = recordingName(meta.window, segments[0]?.startedAt ?? meta.startedAt)
+    const name = recordingName(meta.window, startedAt)
     const asset = await blob.commit((hash) =>
       this.options.store.assets.create({
         // The window it recorded and when it began, which is what tells one recording from another.
@@ -638,23 +346,15 @@ export class RecordingService {
       if (!entry.isDirectory()) continue
       const directory = join(this.options.directory, entry.name)
       // A recording that never wrote what it is cannot be saved or resumed; nothing else is here.
-      const meta = await readFile(join(directory, 'recording.json'), 'utf8')
-        .then((text) => JSON.parse(text) as Meta)
+      const meta = await readFile(join(directory, metaName), 'utf8')
+        .then((text) => JSON.parse(text) as RecordingMeta)
         .catch(() => undefined)
       if (!meta) {
         await rm(directory, { recursive: true, force: true }).catch(() => {})
         continue
       }
       try {
-        const segments = await readSegments(directory)
-        const last = segments.at(-1)
-        const recorder = new Recorder(
-          directory,
-          meta,
-          { cols: last?.cols ?? 80, rows: last?.rows ?? 24 },
-          last ? last.from + (await recordedIn(directory, last)) : 0,
-        )
-        recorder.segments.push(...segments)
+        const recorder = await Recorder.resume(directory, meta)
         const { terminalId } = meta
         if (meta.mode === 'normal' || this.recorders.has(terminalId)) {
           await this.save(recorder)
@@ -695,33 +395,6 @@ export class RecordingService {
     }
     await Promise.allSettled(this.saving)
   }
-}
-
-/** The segments on disk, oldest first, each with its first line read. */
-async function readSegments(directory: string): Promise<Segment[]> {
-  const segments: Segment[] = []
-  for (const name of (await readdir(directory))
-    .filter((name) => /^\d{8}\.seg$/u.test(name))
-    .sort()) {
-    const text = await readFile(join(directory, name), 'utf8')
-    const end = text.indexOf('\n')
-    if (end < 0) continue
-    const head = JSON.parse(text.slice(0, end)) as SegmentHead
-    segments.push({
-      ...head,
-      index: Number(name.slice(0, 8)),
-      bytes: Buffer.byteLength(text) - end - 1,
-    })
-  }
-  return segments
-}
-/** The recording time a segment covers, from its events' intervals. */
-async function recordedIn(directory: string, segment: Segment): Promise<number> {
-  const lines = (await readFile(join(directory, segmentName(segment.index)), 'utf8')).split('\n')
-  lines.pop()
-  return lines
-    .slice(1)
-    .reduce((total, line) => total + Math.round((readInterval(line)?.interval ?? 0) * 1000), 0)
 }
 
 /** `<window name> <local time>.cast`, a name every system can keep. */
