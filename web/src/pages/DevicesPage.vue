@@ -35,7 +35,7 @@ watchEffect(() => {
       <DeviceCard :device="selected" detail />
       <DeviceHistory :device="selected" />
     </template>
-    <div v-else-if="workspace.devices.length" class="device-cards">
+    <div v-else-if="workspace.devices.length" class="feature-cards px-(--feature-page-gutter)">
       <DeviceCard
         v-for="device in workspace.devices"
         :key="device.id"
@@ -46,12 +46,3 @@ watchEffect(() => {
     <FeatureEmpty v-else icon="i-lucide-monitor-smartphone" :title="t('devices.noDevices')" />
   </FeaturePage>
 </template>
-
-<style scoped>
-.device-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-  gap: 0.75rem;
-  padding-inline: var(--feature-page-gutter);
-}
-</style>

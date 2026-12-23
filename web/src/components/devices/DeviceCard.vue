@@ -10,6 +10,7 @@ import { device as localDevice } from '../../composables/devices/device'
 import { confirmAction } from '../../composables/dialogs'
 import { viewLabel } from '../../utils/devices/device-activity'
 import CopyId from '../CopyId.vue'
+import FeatureCard from '../feature/FeatureCard.vue'
 import FeatureTimeline from '../feature/FeatureTimeline.vue'
 import PlaceLink from '../PlaceLink.vue'
 
@@ -40,19 +41,14 @@ function clearHistory() {
 </script>
 
 <template>
-  <article
-    class="device-card"
-    :class="{ detail }"
+  <FeatureCard
+    class="content-start"
+    :detail="detail"
+    :open-label="device.name"
     :data-device="device.id"
     :aria-label="device.name"
+    @open="emit('open')"
   >
-    <button
-      v-if="!detail"
-      type="button"
-      class="absolute inset-0 z-1 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
-      :aria-label="device.name"
-      @click="emit('open')"
-    />
     <header class="flex min-w-0 items-center gap-2">
       <UAvatar :src="device.avatar" :alt="device.name" size="sm" />
       <h2 class="truncate text-sm font-semibold text-highlighted" :title="device.name">
@@ -80,12 +76,7 @@ function clearHistory() {
         :key="view.canvas.id"
         class="flex min-w-0 items-center gap-2"
       >
-        <PlaceLink
-          class="relative z-2"
-          icon="i-lucide-scan"
-          :label="viewLabel(view)"
-          :go="scene.presence.link(view)"
-        />
+        <PlaceLink icon="i-lucide-scan" :label="viewLabel(view)" :go="scene.presence.link(view)" />
         <span class="ms-auto shrink-0 text-xs text-dimmed tabular-nums">
           {{ Math.round(view.width) }} × {{ Math.round(view.height) }}
         </span>
@@ -97,37 +88,10 @@ function clearHistory() {
       v-slot="{ dot }"
       compact
       :dots="recent"
-      class="device-recent"
+      class="feature-card-log"
       :aria-label="t('devices.activity')"
     >
       <span class="truncate" :title="dot.label">{{ dot.label }}</span>
     </FeatureTimeline>
-  </article>
+  </FeatureCard>
 </template>
-
-<style scoped>
-.device-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 2);
-  background: var(--ui-bg-elevated);
-}
-.device-card:not(.detail):hover {
-  border-color: var(--ui-border-accented);
-}
-.device-card.detail {
-  border: 0;
-  padding: 0 var(--feature-page-gutter) 0.75rem;
-  background: transparent;
-}
-.device-recent {
-  padding: 0.5rem 0.5rem;
-  border-radius: calc(var(--ui-radius) * 1.5);
-  background: var(--ui-bg-muted);
-}
-</style>

@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
 import { settingsField } from '../../utils/settings/settings-field'
-import UButton from '@nuxt/ui/components/Button.vue'
 import {
   permissions,
   assetPermissions,
@@ -22,11 +21,11 @@ import { useWindowPlace } from '../../composables/workspace/window-place'
 import { notify } from '../../composables/notify'
 import UModal from '../CanvasModal.vue'
 
+// The decisions a session follows on each action: its own defaults, or those for one object.
 const props = defineProps<{ session: AutomationSessionView; item?: AutomationObject }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 provideSegmentedFit()
-const open = ref(false)
 const place = useWindowPlace()
 const choices = computed(() => [
   { value: 'default' as const, label: t('terminal.settings.inherit') },
@@ -84,28 +83,14 @@ function change(operation: Permission, scope: string | undefined, value: Decisio
 }
 </script>
 <template>
-  <UButton
-    v-if="item"
-    color="neutral"
-    variant="link"
-    class="w-fit p-0"
-    size="xs"
-    :label="title"
-    trailing-icon="i-lucide-chevron-right"
-    @click="open = true"
-  />
   <UModal
-    v-if="!item || open"
     :open="true"
     :title="title"
     :description="item?.name"
     :ui="{ content: '[--dialog-width:32rem]' }"
     @update:open="
-      (value) => {
-        if (!value) {
-          open = false
-          emit('close')
-        }
+      (open) => {
+        if (!open) emit('close')
       }
     "
   >

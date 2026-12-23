@@ -8,7 +8,7 @@ import { ref } from 'vue'
 //
 // Its lists are `.feature-list`s of `.feature-row`s, each led by a `.feature-row-line`: the time,
 // where it belongs, and its menu (`.feature-row-menu`) at the end. A highlighted row is marked
-// inside itself, taking none of its width.
+// inside itself, taking none of its width. Its cards are FeatureCards in a `.feature-cards` grid.
 defineProps<{
   title?: string
   compact?: boolean
@@ -102,6 +102,12 @@ defineExpose({ scroller })
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* As many cards across as fit, each at least a phone's width. */
+.feature-page-scroll :deep(.feature-cards) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 0.75rem;
 }
 /* A row is exactly as wide as the list: what it holds wraps or narrows inside it, never past it.
    Its content starts at the gutter; hover backgrounds inside reach out by --asset-row-pad. */

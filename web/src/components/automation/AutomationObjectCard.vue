@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UButton from '@nuxt/ui/components/Button.vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SegmentedControl from '../SegmentedControl.vue'
@@ -14,6 +15,7 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useAutomationPlace } from '../../composables/automation/automation'
 import { useTimeFormat } from '../../composables/time-format'
 import { notify } from '../../composables/notify'
+import FeatureCard from '../feature/FeatureCard.vue'
 import PlaceLink from '../PlaceLink.vue'
 import AutomationBanner from './AutomationBanner.vue'
 import AutomationPermissions from './AutomationPermissions.vue'
@@ -29,6 +31,7 @@ const scene = useCanvasScene()
 const format = useTimeFormat()
 const place = useAutomationPlace()
 const changing = ref(false)
+const permissionsOpen = ref(false)
 const label = computed(() => {
   const { id, kind, name, terminal } = props.item
   if (terminal) return place(terminal)
@@ -82,21 +85,17 @@ async function change(value: string) {
 </script>
 
 <template>
-  <article
-    class="automation-card content-start text-xs"
-    :class="{ detail, inactive: !held && !item.assigned }"
+  <FeatureCard
+    class="content-start text-xs"
+    :detail="detail"
+    :inactive="!held && !item.assigned"
+    :open-label="t('automation.open') + ' ' + item.name"
+    :open-title="holdHint"
     :data-object="item.kind"
     :data-terminal-id="item.terminal?.terminalId"
+    @open="emit('open')"
   >
-    <button
-      v-if="!detail"
-      type="button"
-      class="automation-card-open"
-      :title="holdHint"
-      :aria-label="t('automation.open') + ' ' + item.name"
-      @click="emit('open')"
-    />
-    <header :title="holdHint">
+    <header class="flex min-w-0 items-center gap-2" :title="holdHint">
       <PlaceLink class="object-title" v-bind="label" />
       <AutomationBanner
         v-if="held || item.edit?.undo"
@@ -109,7 +108,7 @@ async function change(value: string) {
       </span>
     </header>
     <p v-if="summary" class="truncate text-dimmed tabular-nums">{{ summary }}</p>
-    <footer v-if="editable" class="automation-card-actions">
+    <footer v-if="editable" class="feature-card-control flex">
       <SegmentedControl
         :model-value="level"
         :items="choices"
@@ -118,16 +117,28 @@ async function change(value: string) {
         @update:model-value="change"
       />
     </footer>
-    <AutomationPermissions
-      v-if="detail && editable && (!item.terminal || level !== 'block')"
-      :session="session"
-      :item="item"
-    />
-  </article>
+    <template v-if="detail && editable && (!item.terminal || level !== 'block')">
+      <UButton
+        color="neutral"
+        variant="link"
+        class="w-fit p-0"
+        size="xs"
+        :label="t('automation.morePermissions')"
+        trailing-icon="i-lucide-chevron-right"
+        @click="permissionsOpen = true"
+      />
+      <AutomationPermissions
+        v-if="permissionsOpen"
+        :session="session"
+        :item="item"
+        @close="permissionsOpen = false"
+      />
+    </template>
+  </FeatureCard>
 </template>
 
 <style scoped>
-.automation-card .object-title {
+.place-link.object-title {
   color: var(--ui-text);
   font-size: var(--text-sm);
   font-weight: 500;

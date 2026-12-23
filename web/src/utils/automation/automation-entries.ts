@@ -22,6 +22,8 @@ export type AutomationEntryKind =
   | 'write'
 
 export interface AutomationEntry {
+  /** Unique in its list. */
+  key: string
   kind: AutomationEntryKind
   /** The terminal it happened on, when it names one. */
   target?: AutomationLogTarget
@@ -50,49 +52,47 @@ const importance: Record<AutomationEntryKind, number> = {
 
 const sameTarget = (a?: AutomationLogTarget, b?: AutomationLogTarget) =>
   a?.terminalId === b?.terminalId
-const targetKey = (target?: AutomationLogTarget) => (target ? target.terminalId : '')
-/** An event's identity without its counts and time: what makes two rows the same event. */
-function eventKey(row: AutomationEventRow) {
-  const { event, target, id: _id, from: _from, to: _to, kind: _kind, count: _count, ...rest } = row
-  return `${event}:${JSON.stringify(rest)}:${targetKey(target)}`
+
+/** What makes two rows the same event: all it says but its counts and time. */
+function sameEvent(row: AutomationEventRow) {
+  const { id: _id, from: _from, to: _to, count: _count, target, ...event } = row
+  return JSON.stringify([event, target?.terminalId])
 }
 
-/** Merge the selected rows by action and terminal, then order by importance. */
-export function entriesOf(rows: readonly AutomationLogRow[]): AutomationEntry[] {
-  const entries = new Map<string, AutomationEntry>()
-  const add = (key: string, entry: AutomationEntry) => {
-    const found = entries.get(key)
-    if (found) found.count += entry.count
-    else entries.set(key, entry)
-  }
-  for (const row of rows)
-    if (row.kind === 'activity') {
-      for (const item of row.terminals) {
-        if (item.reads)
-          add(`read:${targetKey(item)}`, {
-            kind: 'read',
-            target: item,
-            count: item.reads,
-            at: row.to,
-          })
-        if (item.writes)
-          add(`write:${targetKey(item)}`, {
-            kind: 'write',
-            target: item,
-            count: item.writes,
-            at: row.to,
-          })
-      }
-    } else {
-      add(eventKey(row), {
+/** Every row as it was written: an event is one entry, an activity one per terminal and direction. */
+export const rawEntriesOf = (rows: readonly AutomationLogRow[]): AutomationEntry[] =>
+  rows.flatMap<AutomationEntry>((row) => {
+    if (row.kind === 'event')
+      return {
+        key: `event:${row.id}`,
         kind: row.event,
         target: row.target,
         row,
         count: row.count,
         at: row.to,
-      })
-    }
-  // Most telling first, then the most often, then the latest.
+      }
+    return row.terminals.flatMap((target) =>
+      (['read', 'write'] as const)
+        .map((kind) => ({
+          key: `${kind}:${target.terminalId}:${row.id}`,
+          kind,
+          target,
+          count: kind === 'read' ? target.reads : target.writes,
+          at: row.to,
+        }))
+        .filter((entry) => entry.count),
+    )
+  })
+
+/** The same action on the same terminal as one entry, the most telling first, then most often. */
+export function entriesOf(rows: readonly AutomationLogRow[]): AutomationEntry[] {
+  const entries = new Map<string, AutomationEntry>()
+  for (const entry of rawEntriesOf(rows)) {
+    const same = entry.row ? sameEvent(entry.row) : `${entry.kind}:${entry.target?.terminalId}`
+    const found = entries.get(same)
+    if (found) found.count += entry.count
+    else entries.set(same, entry)
+  }
   return [...entries.values()].sort(
     (a, b) => importance[a.kind] - importance[b.kind] || b.count - a.count || b.at - a.at,
   )
@@ -214,46 +214,4 @@ export function summaryOfRows(rows: readonly AutomationLogRow[], tr: Translate):
     if (count) parts.push(tr(`automation.summary.${kind}`, { count }))
   if (started && !end) parts.push(tr('automation.event.start'))
   return parts.join(' · ')
-}
-
-/**
- * Every row as it was written, one line each: an activity row's reads and writes stay apart, and
- * a burst is as many lines as the server kept. This is the timeline's raw form, beside the folded
- * entries a page shows by default.
- */
-export function rawEntriesOf(
-  rows: readonly AutomationLogRow[],
-): Array<AutomationEntry & { key: string }> {
-  const entries: Array<AutomationEntry & { key: string }> = []
-  for (const row of rows)
-    if (row.kind === 'activity') {
-      for (const item of row.terminals) {
-        if (item.reads)
-          entries.push({
-            key: `read:${targetKey(item)}:${row.id}`,
-            kind: 'read',
-            target: item,
-            count: item.reads,
-            at: row.to,
-          })
-        if (item.writes)
-          entries.push({
-            key: `write:${targetKey(item)}:${row.id}`,
-            kind: 'write',
-            target: item,
-            count: item.writes,
-            at: row.to,
-          })
-      }
-    } else {
-      entries.push({
-        key: `event:${row.id}`,
-        kind: row.event,
-        target: row.target,
-        row,
-        count: row.count,
-        at: row.to,
-      })
-    }
-  return entries
 }

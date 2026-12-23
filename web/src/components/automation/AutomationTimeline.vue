@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AutomationDot } from '../../../../shared/automation'
-import type { TimelineMode } from '../../composables/automation/automation-timeline-mode'
+import type { TimelineMode } from '../../composables/feature/timeline-mode'
 import { useAutomationPlace } from '../../composables/automation/automation'
 import { useTimeFormat } from '../../composables/time-format'
 import FeatureTimeline from '../feature/FeatureTimeline.vue'
@@ -33,8 +33,6 @@ const counted = (entry: AutomationEntry) =>
 const summaries = computed(() =>
   compact.value ? props.dots.map((dot) => summaryOfRows(dot.rows, t)) : [],
 )
-const entryKey = (entry: AutomationEntry, index: number) =>
-  `${entry.kind}:${entry.target?.terminalId ?? ''}:${index}`
 /** Every row of every window, in the order the server kept them: newest first. */
 const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
 </script>
@@ -54,7 +52,7 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
       {{ summaries[index] }}
     </span>
     <ul v-else class="automation-entry-body">
-      <li v-for="(entry, at) in entriesOf(dot.rows)" :key="entryKey(entry, at)">
+      <li v-for="entry in entriesOf(dot.rows)" :key="entry.key">
         <span>{{ label(entry) }}</span>
         <PlaceLink v-if="entry.target" v-bind="place(entry.target)" />
         <span v-if="counted(entry)" class="automation-counts">×{{ entry.count }}</span>

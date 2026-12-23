@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
-import { useLocalStorage } from '@vueuse/core'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DeviceSummary } from '../../../../shared/presence'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useTimeFormat } from '../../composables/time-format'
+import { timelineModes, useTimelineMode } from '../../composables/feature/timeline-mode'
 import { useDeviceHistory } from '../../composables/devices/device-history'
 import { activityWindows, viewLabel } from '../../utils/devices/device-activity'
 import FeatureGroup from '../feature/FeatureGroup.vue'
@@ -21,13 +21,7 @@ const scene = useCanvasScene()
 const time = useTimeFormat()
 const { rows, pending, failure, next, loadMore, retry } = useDeviceHistory(() => props.device)
 const dots = computed(() => activityWindows(rows.value))
-const mode = useLocalStorage<'time' | 'raw'>('canvas:devices:timeline-mode', 'time', {
-  writeDefaults: false,
-})
-const modes = computed(() => [
-  { value: 'time' as const, label: t('automation.timelineTime') },
-  { value: 'raw' as const, label: t('automation.timelineRaw') },
-])
+const mode = useTimelineMode('devices')
 </script>
 
 <template>
@@ -36,7 +30,7 @@ const modes = computed(() => [
       <SegmentedControl
         v-model="mode"
         class="ms-auto"
-        :items="modes"
+        :items="timelineModes()"
         :label="t('devices.activity')"
       />
     </template>
