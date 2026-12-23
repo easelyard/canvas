@@ -2,7 +2,7 @@ import type { ContentFontSettings } from '../../../../shared/settings.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 import { t } from '../../plugins/i18n.ts'
 import type { FontPresentation } from '../../utils/settings/fonts.ts'
-import { preventFileNavigation } from '../../utils/terminal/uploads.ts'
+import { preventFileNavigation } from '../../utils/terminal/file-input.ts'
 import { metadataAfterListing } from '../../utils/workspace/live-topology.ts'
 import { isReachable } from '../../utils/workspace/runtime-status.ts'
 import { clearDownloads } from '../files/downloads.ts'
@@ -121,16 +121,17 @@ export function acknowledgeTerminalMetadata(topology: readonly RuntimeSnapshot[]
 const visibilityChanged = () => {
   for (const session of sessions.values()) terminalVisibilityChanged(session)
 }
-let eventsInstalled = false
+let events: AbortController | undefined
 /** Page-wide listeners that every terminal shares, from the first mount until sign-out. */
 export function installTerminalEvents() {
-  if (eventsInstalled) return
-  document.addEventListener('dragover', preventFileNavigation)
-  document.addEventListener('drop', preventFileNavigation)
-  document.addEventListener('visibilitychange', visibilityChanged)
-  window.addEventListener('mouseup', finishTerminalReadGesture)
-  window.addEventListener('focus', finishTerminalReadGesture)
-  eventsInstalled = true
+  if (events) return
+  events = new AbortController()
+  const { signal } = events
+  document.addEventListener('dragover', preventFileNavigation, { signal })
+  document.addEventListener('drop', preventFileNavigation, { signal })
+  document.addEventListener('visibilitychange', visibilityChanged, { signal })
+  window.addEventListener('mouseup', finishTerminalReadGesture, { signal })
+  window.addEventListener('focus', finishTerminalReadGesture, { signal })
 }
 /** Sign-out: every session ends and nothing of the workspace's terminals remains. */
 export function clearTerminals() {
@@ -147,10 +148,6 @@ export function clearTerminals() {
     disposeSession(session)
   }
   sessions.clear()
-  document.removeEventListener('dragover', preventFileNavigation)
-  document.removeEventListener('drop', preventFileNavigation)
-  document.removeEventListener('visibilitychange', visibilityChanged)
-  window.removeEventListener('mouseup', finishTerminalReadGesture)
-  window.removeEventListener('focus', finishTerminalReadGesture)
-  eventsInstalled = false
+  events?.abort()
+  events = undefined
 }

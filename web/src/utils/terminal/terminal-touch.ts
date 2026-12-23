@@ -96,18 +96,15 @@ export function bindTerminalTouch(surface: HTMLElement, options: TouchOptions) {
     if (gesture.mouse && gesture.moved && event.isTrusted) options.copyGesture()
     finish()
   }
-  const cancel = () => finish()
-  surface.addEventListener('touchstart', start, { passive: false })
-  surface.addEventListener('touchmove', move, { passive: false })
-  surface.addEventListener('touchend', end, { passive: false })
-  surface.addEventListener('touchcancel', cancel)
-  window.addEventListener('blur', cancel)
+  const listening = new AbortController()
+  const { signal } = listening
+  surface.addEventListener('touchstart', start, { passive: false, signal })
+  surface.addEventListener('touchmove', move, { passive: false, signal })
+  surface.addEventListener('touchend', end, { passive: false, signal })
+  surface.addEventListener('touchcancel', finish, { signal })
+  window.addEventListener('blur', finish, { signal })
   return () => {
     finish()
-    surface.removeEventListener('touchstart', start)
-    surface.removeEventListener('touchmove', move)
-    surface.removeEventListener('touchend', end)
-    surface.removeEventListener('touchcancel', cancel)
-    window.removeEventListener('blur', cancel)
+    listening.abort()
   }
 }

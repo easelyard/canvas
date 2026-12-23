@@ -30,7 +30,8 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
   let held: 'left' | 'middle' | 'select' | undefined
   let last: CellPoint | undefined
   let wheel = 0
-  const capture = { capture: true }
+  /** Listens to the page while a button is held. */
+  let gesture: AbortController | undefined
 
   function report(
     type: EncodedMouse['type'],
@@ -68,8 +69,7 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
   }
   function drop() {
     held = undefined
-    document.removeEventListener('mousemove', drag, capture)
-    document.removeEventListener('mouseup', release, capture)
+    gesture?.abort()
   }
   const press = (event: MouseEvent) => {
     // The hidden input keeps the keyboard: a press on the grid must not take focus from it.
@@ -85,8 +85,10 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
       last = cell
       report('press', held, cell, event)
     }
-    document.addEventListener('mousemove', drag, capture)
-    document.addEventListener('mouseup', release, capture)
+    gesture = new AbortController()
+    const anywhere = { capture: true, signal: gesture.signal }
+    document.addEventListener('mousemove', drag, anywhere)
+    document.addEventListener('mouseup', release, anywhere)
   }
   const hover = (event: MouseEvent) => {
     // A pointer on its way to select, or beside a selection, is not the program's.
@@ -117,19 +119,17 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
       report('release', held, last, { shiftKey: false, altKey: false, ctrlKey: false })
     drop()
   }
-  surface.addEventListener('mousedown', press)
-  surface.addEventListener('mousemove', hover)
-  surface.addEventListener('mouseleave', left)
-  surface.addEventListener('wheel', turned, { passive: false })
-  window.addEventListener('blur', cancel)
+  const listening = new AbortController()
+  const { signal } = listening
+  surface.addEventListener('mousedown', press, { signal })
+  surface.addEventListener('mousemove', hover, { signal })
+  surface.addEventListener('mouseleave', left, { signal })
+  surface.addEventListener('wheel', turned, { passive: false, signal })
+  window.addEventListener('blur', cancel, { signal })
   return {
     dispose() {
       cancel()
-      surface.removeEventListener('mousedown', press)
-      surface.removeEventListener('mousemove', hover)
-      surface.removeEventListener('mouseleave', left)
-      surface.removeEventListener('wheel', turned)
-      window.removeEventListener('blur', cancel)
+      listening.abort()
     },
   }
 }

@@ -9,7 +9,7 @@ import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-d
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import { readWindowText } from '../../utils/terminal/content-scan.ts'
 import { sameTerminalGrid, type TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
-import { bindFileInput } from '../../utils/terminal/uploads.ts'
+import { bindFileInput } from '../../utils/terminal/file-input.ts'
 import type { TouchpadControl } from '../../utils/terminal/touchpad-gesture.ts'
 import { errorMessage } from '../notify.ts'
 import { createSession } from './terminal-create.ts'

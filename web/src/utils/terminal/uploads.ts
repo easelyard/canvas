@@ -6,7 +6,6 @@ import {
   type PastePart,
 } from '../../../../shared/paste.ts'
 import { apiContext, apiFetch, apiUrl, isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
-import { hasFileTransfer, readFileTransfer } from '../browser-file-input.ts'
 
 export interface TerminalUploadState {
   id?: string
@@ -49,6 +48,9 @@ interface UploadOptions {
   changed(state: TerminalUploadState | undefined): void
 }
 
+const failureShown = 6000
+const resultShown = 1800
+
 /** A queue belongs to the native window, independently of its current card. */
 export class TerminalUploads {
   private pending: Batch[] = []
@@ -68,18 +70,23 @@ export class TerminalUploads {
     this.options.changed(this.state)
   }
 
+  /** Leaves the outcome on screen for a while. */
+  private dismissAfter(ms: number) {
+    clearTimeout(this.dismissed)
+    this.dismissed = setTimeout(() => {
+      this.state = undefined
+      this.options.changed(undefined)
+    }, ms)
+  }
+
   reject(error: string) {
     if (this.current) {
       this.update({ rejected: error })
       return
     }
-    clearTimeout(this.dismissed)
     this.state = { name: '', transferred: 0, total: 0, state: 'failed', error }
     this.options.changed(this.state)
-    this.dismissed = setTimeout(() => {
-      this.state = undefined
-      this.options.changed(undefined)
-    }, 6000)
+    this.dismissAfter(failureShown)
   }
 
   enqueue(files: File[], parts?: PastePart[], context = apiContext()) {
@@ -375,13 +382,7 @@ export class TerminalUploads {
       this.next()
       return
     }
-    this.dismissed = setTimeout(
-      () => {
-        this.state = undefined
-        this.options.changed(undefined)
-      },
-      state === 'failed' ? 6000 : 1800,
-    )
+    this.dismissAfter(state === 'failed' ? failureShown : resultShown)
   }
 
   cancel() {
@@ -399,13 +400,9 @@ export class TerminalUploads {
       }, 5000)
     } else if (this.pending.length) {
       this.dropPending(t('terminal.upload.cancelled'))
-      clearTimeout(this.dismissed)
       this.state = { name: '', transferred: 0, total: 0, state: 'cancelled' }
       this.options.changed(this.state)
-      this.dismissed = setTimeout(() => {
-        this.state = undefined
-        this.options.changed(undefined)
-      }, 1800)
+      this.dismissAfter(resultShown)
     } else this.clear()
   }
 
@@ -442,75 +439,5 @@ function batchView(
     name: batch.files.length === 1 ? batch.files[0]!.name : '',
     fileCount: batch.files.length,
     kind: 'upload',
-  }
-}
-
-export function preventFileNavigation(event: DragEvent) {
-  if (!hasFileTransfer(event.dataTransfer)) return
-  event.preventDefault()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'
-}
-/** Capture files before the terminal's input pastes fallback text; plain text stays with it. */
-export function bindFileInput(
-  host: HTMLElement,
-  uploads: TerminalUploads,
-  dragging: (value: boolean) => void,
-  mixedPaste: (data: DataTransfer) => boolean,
-) {
-  const accept = (data: DataTransfer | null) => {
-    const { files, error } = readFileTransfer(data)
-    if (error)
-      uploads.reject(
-        t(
-          error === 'folders' ? 'terminal.upload.foldersUnsupported' : 'terminal.upload.unreadable',
-        ),
-      )
-    else uploads.enqueue(files)
-  }
-  const receivePaste = (event: Event, data: DataTransfer | null) => {
-    const mixed = !!data && mixedPaste(data)
-    if (!mixed && !hasFileTransfer(data)) return
-    event.preventDefault()
-    event.stopImmediatePropagation()
-    if (!mixed) accept(data)
-  }
-  const paste = (event: ClipboardEvent) => receivePaste(event, event.clipboardData)
-  // Android IMEs may deliver clipboard content only through beforeinput.
-  const beforeInput = (event: InputEvent) => {
-    if (event.inputType === 'insertFromPaste' && event.dataTransfer)
-      receivePaste(event, event.dataTransfer)
-  }
-  const over = (event: DragEvent) => {
-    if (!hasFileTransfer(event.dataTransfer)) return
-    event.preventDefault()
-    event.stopPropagation()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
-    dragging(true)
-  }
-  const leave = (event: DragEvent) => {
-    if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget)) return
-    dragging(false)
-  }
-  const drop = (event: DragEvent) => {
-    if (!hasFileTransfer(event.dataTransfer)) return
-    event.preventDefault()
-    event.stopImmediatePropagation()
-    dragging(false)
-    accept(event.dataTransfer)
-  }
-  host.addEventListener('paste', paste, true)
-  host.addEventListener('beforeinput', beforeInput, true)
-  host.addEventListener('dragenter', over)
-  host.addEventListener('dragover', over)
-  host.addEventListener('dragleave', leave)
-  host.addEventListener('drop', drop, true)
-  return () => {
-    host.removeEventListener('paste', paste, true)
-    host.removeEventListener('beforeinput', beforeInput, true)
-    host.removeEventListener('dragenter', over)
-    host.removeEventListener('dragover', over)
-    host.removeEventListener('dragleave', leave)
-    host.removeEventListener('drop', drop, true)
-    dragging(false)
   }
 }

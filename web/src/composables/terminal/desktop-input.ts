@@ -116,15 +116,17 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
     options.focus?.()
   }
   const blur = () => options.blur?.()
-  element.addEventListener('keydown', key)
-  element.addEventListener('beforeinput', beforeInput)
-  element.addEventListener('input', input)
-  element.addEventListener('compositionstart', start)
-  element.addEventListener('compositionupdate', update)
-  element.addEventListener('compositionend', end)
-  element.addEventListener('paste', paste)
-  element.addEventListener('focus', focus)
-  element.addEventListener('blur', blur)
+  const listening = new AbortController()
+  const { signal } = listening
+  element.addEventListener('keydown', key, { signal })
+  element.addEventListener('beforeinput', beforeInput, { signal })
+  element.addEventListener('input', input, { signal })
+  element.addEventListener('compositionstart', start, { signal })
+  element.addEventListener('compositionupdate', update, { signal })
+  element.addEventListener('compositionend', end, { signal })
+  element.addEventListener('paste', paste, { signal })
+  element.addEventListener('focus', focus, { signal })
+  element.addEventListener('blur', blur, { signal })
   parent.append(element)
   const refresh = () => {
     element.tabIndex = options.active() ? 0 : -1
@@ -152,15 +154,7 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
     dispose() {
       stopLabel()
       clearTimeout(commitTimer)
-      element.removeEventListener('keydown', key)
-      element.removeEventListener('beforeinput', beforeInput)
-      element.removeEventListener('input', input)
-      element.removeEventListener('compositionstart', start)
-      element.removeEventListener('compositionupdate', update)
-      element.removeEventListener('compositionend', end)
-      element.removeEventListener('paste', paste)
-      element.removeEventListener('focus', focus)
-      element.removeEventListener('blur', blur)
+      listening.abort()
       element.remove()
     },
   }

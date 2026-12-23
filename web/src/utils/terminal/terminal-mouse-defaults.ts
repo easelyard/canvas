@@ -10,6 +10,8 @@ export function bindTerminalMouseDefaults(
   send: (event: MouseEvent, action: RightMouseAction) => boolean,
 ) {
   let middlePaste = false
+  /** Listens to the page while the right button is down. */
+  let gesture: AbortController | undefined
   let right: { mode: RightClickMode; held: boolean; last?: MouseEvent } | undefined
   const prevent = (event: Event) => {
     event.preventDefault()
@@ -17,7 +19,7 @@ export function bindTerminalMouseDefaults(
   }
   const reset = () => {
     if (right?.held && right.mode === 'terminal' && right.last) send(right.last, 'up')
-    detach()
+    gesture?.abort()
     middlePaste = false
     right = undefined
   }
@@ -40,10 +42,12 @@ export function bindTerminalMouseDefaults(
     right.last = event
     prevent(event)
     right.held = right.mode === 'menu' || send(event, 'down')
-    if (right.held) {
-      document.addEventListener('mousemove', move, options)
-      document.addEventListener('mouseup', release, options)
-    }
+    if (!right.held) return
+    gesture?.abort()
+    gesture = new AbortController()
+    const anywhere = { capture: true, signal: gesture.signal }
+    document.addEventListener('mousemove', move, anywhere)
+    document.addEventListener('mouseup', release, anywhere)
   }
   const move = (event: MouseEvent) => {
     if (!right?.held || !(event.buttons & 2)) return
@@ -57,7 +61,7 @@ export function bindTerminalMouseDefaults(
     if (active() && right.mode === 'terminal') send(event, 'up')
     // Windows dispatches contextmenu after mouseup; retain this gesture's mode.
     right.held = false
-    detach()
+    gesture?.abort()
   }
   const context = (event: Event) => {
     if (active()) prevent(event)
@@ -71,16 +75,14 @@ export function bindTerminalMouseDefaults(
   const auxiliary = (event: MouseEvent) => {
     if (event.button === 1) context(event)
   }
-  const options = { capture: true },
-    document = surface.ownerDocument
+  const document = surface.ownerDocument
+  const listening = new AbortController()
+  const { signal } = listening
+  const options = { capture: true, signal }
   document.addEventListener('pointerdown', nextPointer, options)
-  const detach = () => {
-    document.removeEventListener('mousemove', move, options)
-    document.removeEventListener('mouseup', release, options)
-  }
   document.addEventListener('keydown', key, options)
-  document.addEventListener('visibilitychange', reset)
-  document.defaultView?.addEventListener('blur', reset)
+  document.addEventListener('visibilitychange', reset, { signal })
+  document.defaultView?.addEventListener('blur', reset, { signal })
   surface.addEventListener('pointerdown', pointer, options)
   surface.addEventListener('mousedown', press, options)
   surface.addEventListener('paste', paste, options)
@@ -90,17 +92,7 @@ export function bindTerminalMouseDefaults(
     allowsContextMenu: () => (right?.mode || mode()) === 'menu',
     dispose() {
       reset()
-      document.removeEventListener('pointerdown', nextPointer, options)
-      document.removeEventListener('mousemove', move, options)
-      document.removeEventListener('mouseup', release, options)
-      document.removeEventListener('keydown', key, options)
-      document.removeEventListener('visibilitychange', reset)
-      document.defaultView?.removeEventListener('blur', reset)
-      surface.removeEventListener('pointerdown', pointer, options)
-      surface.removeEventListener('mousedown', press, options)
-      surface.removeEventListener('paste', paste, options)
-      surface.removeEventListener('contextmenu', context, options)
-      surface.removeEventListener('auxclick', auxiliary, options)
+      listening.abort()
     },
   }
 }
