@@ -25,7 +25,6 @@ export function useLiveControl(
       await streamWindow(window(), { action: 'start', server, stream })
     } catch (reason) {
       notify.error(liveFailure(reason))
-      throw reason
     } finally {
       busy.value = false
     }
