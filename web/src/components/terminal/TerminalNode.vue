@@ -2,11 +2,9 @@
 import { computed, h, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
-import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import type { TerminalData } from '../../api/types'
 import { useCanvasJumps } from '../../composables/canvas/canvas-jumps'
-import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useMicaCover } from '../../composables/canvas/mica'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useDocumentFocus } from '../../composables/document-focus'
@@ -16,11 +14,11 @@ import { useMountedTerminal } from '../../composables/terminal/mounted-terminal'
 import { recordingIcons, useRecordingControl } from '../../composables/terminal/recording-control'
 import { useRequestedPane } from '../../composables/terminal/requested-pane'
 import { useTerminalCover } from '../../composables/terminal/terminal-cover'
+import { useTerminalMenu } from '../../composables/terminal/terminal-menu'
 import { useTerminalPanels } from '../../composables/terminal/terminal-panels'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
 import { automations, windowAutomation } from '../../composables/terminal/window-automation'
 import { useDnd } from '../../composables/workspace/dnd'
-import { useWindowActions } from '../../composables/workspace/window-actions'
 import { lazySurface } from '../../utils/lazy-surface'
 import { statusColor } from '../../utils/status'
 import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/terminal/terminal-header'
@@ -88,7 +86,7 @@ const { covered, firstFrame, state } = useTerminalCover(mounted, props.data)
 const paneShown = useRequestedPane(props.id, mounted)
 const captured = useCapturedApp(props.data.terminalId, mounted)
 const panels = useTerminalPanels(() => props.data, mounted)
-const { canCompose, canShowAssets, draft, unseen } = panels
+const { draft, unseen } = panels
 const { jumps, jump } = useCanvasJumps(props.id, () => !props.data.focus && !props.data.mobile)
 // Recording and streaming are built in, for every viewer: any card of a window that is there can
 // record or stream it, and one control says which of the two, if either, runs now.
@@ -169,131 +167,26 @@ watch(
   },
   { immediate: true },
 )
-const shortcuts = computed(() => [
-  ...(jumps.value.some(({ possible }) => possible) ? ['previous', 'next'] : []),
-  ...(mobileFocus.value && !appShowing.value ? ['keyboard'] : []),
-  ...(props.data.focus && !appShowing.value ? ['zoom'] : []),
-  ...(canCompose.value ? ['composer'] : []),
-  ...(canShowAssets.value ? ['assets'] : []),
-  ...(canRecord.value ? ['record'] : []),
-])
-// A draft or unseen Assets mark their shortcuts, or the menu and its items when they are there;
-// each is read only while its shortcut is offered. A recording marks them as live, a dashcam as on.
-const attention = computed(() => ({
-  ...(canCompose.value && draft.value ? { composer: 'unseen' as const } : {}),
-  ...(canShowAssets.value && unseen.value ? { assets: 'unseen' as const } : {}),
-  ...(canRecord.value && recording.kind.value !== 'idle'
-    ? { record: recording.kind.value === 'dashcam' ? ('on' as const) : ('live' as const) }
-    : {}),
-}))
 const composerLabel = computed(() =>
   draft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
 )
-const keyboardLabel = computed(() =>
-  t(
-    status.value.keyboardRequested
-      ? 'terminal.action.hideKeyboard'
-      : 'terminal.action.showKeyboard',
-  ),
-)
-function toggleKeyboard() {
-  if (status.value.keyboardRequested) terminal.value?.blur()
-  else if (panels.shown.value === 'composer') composer.value?.claimKeyboard()
-  else terminal.value?.focus({ keyboard: true })
-}
-// The window's own actions are the ones its row in Connections offers (useWindowActions); the card
-// adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
-// Assets and recording.
 const terminalMode = computed(() => scene.workspace.settings?.terminalTheme ?? 'dark')
-const windowActions = useWindowActions(
-  scene,
+const { shortcuts, attention, menu, keyboardLabel, toggleKeyboard } = useTerminalMenu(
+  props.id,
   () => props.data,
-  () => ({
-    available: props.data.available,
-    closed: closed.value,
-    // Both reads use a live terminal, which a shown capture app covers.
-    scannable: kept.value && connected.value && !appShowing.value,
-  }),
-  () => (settingsOpen.value = true),
+  {
+    mounted,
+    panels,
+    recording,
+    jumps,
+    zoom,
+    resetZoom,
+    takenOver,
+    canRecord,
+    composer,
+    openSettings: () => (settingsOpen.value = true),
+  },
 )
-function newWindow() {
-  const { runtimeId, nativeSpaceId } = props.data
-  const canvasId = scene.canvas.value?.id
-  const anchor = scene.graph.terminalOf(props.id) ?? scene.focus.terminal.value
-  if (anchor && canvasId && nativeSpaceId)
-    scene.windows.createWindow(runtimeId, nativeSpaceId, {
-      canvasId,
-      anchor,
-      focusedId: scene.focus.terminal.value?.id,
-    })
-}
-const menu = computed<DropdownMenuItem[]>(() => [
-  ...(!appShowing.value && mobileFocus.value
-    ? [
-        {
-          slot: 'keyboard',
-          label: keyboardLabel.value,
-          icon: 'i-lucide-keyboard',
-          disabled: takenOver.value,
-          onSelect: toggleKeyboard,
-        },
-      ]
-    : []),
-  ...(props.data.focus && !appShowing.value
-    ? contentZoomMenu(zoom, !props.data.available, {
-        reset: resetZoom,
-        resetLabel: t('terminal.settings.restoreDefault'),
-      })
-    : []),
-  ...(!props.data.overview && props.data.nativeSpaceId
-    ? [
-        {
-          label: t('app.newWindow'),
-          icon: 'i-lucide-square-plus',
-          disabled:
-            !props.data.available ||
-            closed.value ||
-            scene.windows.creating.has(
-              scene.windows.creationId(props.data.runtimeId, props.data.nativeSpaceId),
-            ),
-          onSelect: newWindow,
-        },
-      ]
-    : []),
-  ...(canCompose.value
-    ? [
-        {
-          slot: 'composer',
-          label: t('terminal.composer.title'),
-          icon: 'i-lucide-square-pen',
-          onSelect: () => panels.toggle('composer'),
-        },
-      ]
-    : []),
-  ...(composer.value?.menu ?? []),
-  ...(canShowAssets.value
-    ? [
-        {
-          slot: 'assets',
-          label: t('assets.title'),
-          icon: 'i-lucide-package',
-          onSelect: () => panels.toggle('assets'),
-        },
-      ]
-    : []),
-  ...(canRecord.value
-    ? [
-        {
-          slot: 'record',
-          label: recording.label.value,
-          icon: recording.icon.value,
-          children: recording.items.value,
-        },
-      ]
-    : []),
-  ...windowActions.items.value,
-  windowActions.close.value,
-])
 // A touch on a header toggle leaves the on-screen keyboard as it is.
 function keepKeyboard(event: PointerEvent) {
   if (props.data.mobile) event.preventDefault()
