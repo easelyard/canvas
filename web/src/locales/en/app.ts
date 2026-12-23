@@ -66,6 +66,7 @@ export default {
   closeWindow: 'Close terminal',
   deleteCanvas: 'Delete canvas',
   deleteCanvasDescription: 'Notes and Assets will be kept. Terminals will keep running.',
+  notesUnsaved: 'A note on this canvas could not be saved. Try again.',
   removeConnection: 'Remove connection',
   removeConnectionDescription: 'Native terminals keep running. Associated automation sessions end.',
   username: 'Username',

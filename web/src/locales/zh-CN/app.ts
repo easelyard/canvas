@@ -65,6 +65,7 @@ export default {
   closeWindow: '关闭终端',
   deleteCanvas: '删除画布',
   deleteCanvasDescription: '删除画布后，便签和资源将保留，终端继续运行。',
+  notesUnsaved: '此画布上的便签未能保存，请重试。',
   removeConnection: '移除连接',
   removeConnectionDescription: '移除后，原生终端继续运行，关联的自动化会话将结束。',
   username: '用户名',

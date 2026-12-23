@@ -11,6 +11,7 @@ import { noteScrollKey } from '../../notes/note-scroll.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import { cachedTerminalView } from '../../terminal/terminals.ts'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
+import { cardName } from '../../../utils/canvas/card-name.ts'
 import { cardZoomKey } from '../../../utils/canvas/card-zoom.ts'
 import { useOrderTransition } from '../order-transition.ts'
 import { overviewTopology, overviewSpaceLayout } from '../../../utils/canvas/overview.ts'
@@ -317,12 +318,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     }
     const node = findNode(change.id)
     ariaLiveMessage.value = t('app.cardMoved', {
-      name:
-        node?.type === 'terminal'
-          ? node.data.name
-          : node?.type === 'note'
-            ? node.data.title || t('app.note')
-            : node?.data.asset?.filename || t('app.card'),
+      name: (node && cardName(node)) || t(node?.type === 'note' ? 'app.note' : 'app.card'),
       x: n(Math.round(change.position.x)),
       y: n(Math.round(change.position.y)),
     })

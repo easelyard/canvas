@@ -12,6 +12,7 @@ import { objectKinds, type ObjectKind } from '../../../../shared/operations'
 import { notify } from '../../composables/notify'
 import { useWorkspaceStore } from '../../stores/workspace'
 import UModal from '../CanvasModal.vue'
+import FeatureFailure from '../feature/FeatureFailure.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import WindowPickerTree from '../workspace/WindowPickerTree.vue'
 
@@ -39,7 +40,7 @@ const options = computed(() =>
 )
 const page = ref(1)
 const size = 15
-const { result, pending, failure } = useAssetPage(() =>
+const { result, pending, failure, refresh } = useAssetPage(() =>
   kind.value === 'asset' ? { page: page.value, size, order: 'updated' } : undefined,
 )
 watch([kind, () => props.session.preset], () => {
@@ -114,14 +115,15 @@ async function add() {
           :existing="existing"
         />
         <template v-else>
+          <FeatureFailure v-if="failure" :error="failure" @retry="refresh" />
           <UCheckboxGroup
             v-if="choices.length"
             v-model="selected"
             :items="choices"
             class="max-h-[45vh] overflow-auto p-1 [overflow-wrap:anywhere]"
           />
-          <p v-else class="text-sm text-muted">
-            {{ failure || t(pending ? 'common.loading' : 'automation.grantDialog.none') }}
+          <p v-else-if="!failure" class="text-sm text-muted">
+            {{ t(pending ? 'common.loading' : 'automation.grantDialog.none') }}
           </p>
           <UPagination
             v-if="result && result.total > size"

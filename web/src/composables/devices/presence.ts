@@ -4,6 +4,7 @@ import { api, apiRevision } from '../../api/api.ts'
 import type { DeviceReport, DeviceView } from '../../../../shared/presence.ts'
 import { isId } from '../../../../shared/ids.ts'
 import { isSystemCanvas, recallCanvasLocation } from '../../utils/canvas/canvas-location.ts'
+import { cardName } from '../../utils/canvas/card-name.ts'
 import type { CanvasTarget } from '../../utils/canvas/canvas-jump.ts'
 import { useTimeFormat } from '../time-format.ts'
 import { device } from './device.ts'
@@ -137,15 +138,13 @@ export function usePresence(scene: CanvasScene) {
       (paging.active.value ? page : selected.value)
     const node = scene.flow.findNode(id)
     const kind = node?.type ?? focus.terminal.value?.type
-    const name =
-      node?.data.title || node?.data.name || node?.data.asset?.name || node?.data.asset?.filename
     return {
       canvas: { id: canvas, name: scene.name.value },
       camera: scene.custom.value && !focus.maximized.value ? camera : undefined,
       ...area,
       card:
         id && (kind === 'terminal' || kind === 'note' || kind === 'asset')
-          ? { id, kind, name: name?.slice(0, 500) }
+          ? { id, kind, name: node && cardName(node)?.slice(0, 500) }
           : undefined,
     }
   }

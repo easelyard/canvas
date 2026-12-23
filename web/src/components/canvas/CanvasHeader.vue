@@ -132,7 +132,7 @@ async function deleteCanvas() {
     danger: true,
     button: t('app.deleteCanvas'),
     submit: async () => {
-      if (!(await edits.flushNotes(canvas.id))) return
+      if (!(await edits.flushNotes(canvas.id))) throw new Error(t('app.notesUnsaved'))
       await write(`/api/canvases/${segment(canvas.id)}`, 'DELETE')
       edits.discard(canvas.id)
       await workspace.sync()
