@@ -11,13 +11,13 @@ const window = {
       name: '2',
       active: true,
       status: 'working' as const,
-      terminalTitle: '分析 Canvas | metaops',
+      terminalTitle: '分析 Canvas | project',
     },
   ],
 }
 
 test('window labels use the active pane and preserve the native tab name', () => {
-  assert.equal(windowLabel(window), '3 分析 Canvas | metaops')
+  assert.equal(windowLabel(window), '3 分析 Canvas | project')
   assert.equal(window.name, '3')
   assert.equal(windowTerminalTitle(window, 'first'), 'Other task')
 })

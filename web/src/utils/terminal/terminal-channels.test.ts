@@ -331,7 +331,7 @@ test('a stamp that reads late is no verdict: only a timeout without progress is'
 })
 
 test('on a fast link with jitter, a scroll never raises doubt', () => {
-  // As the 2026-11-23 field log had it: wheel input every 17 ms and a server message every 27, a
+  // As real links do: wheel input every 17 ms and a server message every 27, a
   // steady millisecond each way, and now and then an input that takes ten more, so that the
   // server sends while it is still on its way.
   const f = linked()
