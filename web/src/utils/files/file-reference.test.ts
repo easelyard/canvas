@@ -21,16 +21,17 @@ function response(body: BlobPart = new Uint8Array([0, 255, 10, 13])) {
 }
 
 test('a reference only preserves valid browser and file metadata', () => {
-  assert.deepEqual(
-    parseFileReference(JSON.stringify({ ...reference, url: 'https://ignored.example' })),
-    reference,
-  )
+  assert.deepEqual(parseFileReference({ ...reference, url: 'https://ignored.example' }), reference)
   for (const broken of [
     { ...reference, instance: '11111111-1111-4111-8111-111111111111' },
     { ...reference, instance: 'https://unknown.example' },
     { ...reference, attachmentId: 'cva_222222222222' },
+    { ...reference, hash: undefined },
+    'reference',
+    null,
+    undefined,
   ])
-    assert.equal(parseFileReference(JSON.stringify(broken)), undefined)
+    assert.equal(parseFileReference(broken), undefined)
 })
 
 test('explicit cross-instance reads use only connection credentials and preserve bytes, filename and MIME', async () => {

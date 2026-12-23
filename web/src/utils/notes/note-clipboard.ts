@@ -69,7 +69,7 @@ export function parseNoteClipboard(value: string): NoteClipboard | undefined {
     for (const part of data.parts) {
       if (typeof part === 'string') parts.push(part)
       else {
-        const reference = parseFileReference(JSON.stringify(part?.reference))
+        const reference = parseFileReference(part?.reference)
         if (
           !reference ||
           typeof part.filename !== 'string' ||

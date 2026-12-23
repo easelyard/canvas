@@ -58,19 +58,23 @@ test('clipboard rejects malformed references, excess files and oversized data', 
   ])
     assert.equal(parseNoteClipboard(value), undefined)
   const file = noteClipboard(attachmentToken(id), [asset], instance).parts[0]
+  assert(typeof file === 'object')
   assert(
     parseNoteClipboard(JSON.stringify({ parts: Array(65).fill(file) })),
     'repeated references do not multiply file uploads',
   )
-  const unique = Array.from({ length: 65 }, (_, index) => ({
-    ...(file as object),
-    reference: {
-      instance: instance.id,
-      base: instance.base,
-      attachmentId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
-    },
-  }))
-  assert.equal(parseNoteClipboard(JSON.stringify({ parts: unique })), undefined)
+  const unique = (length: number) =>
+    JSON.stringify({
+      parts: Array.from({ length }, (_, index) => ({
+        ...file,
+        reference: {
+          ...file.reference,
+          attachmentId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        },
+      })),
+    })
+  assert.equal(parseNoteClipboard(unique(64))?.parts.length, 64)
+  assert.equal(parseNoteClipboard(unique(65)), undefined)
   assert.deepEqual(
     parseNoteClipboard(JSON.stringify({ parts: ['safe'], token: 'DUMMY_TEST_TOKEN' })),
     { parts: ['safe'] },

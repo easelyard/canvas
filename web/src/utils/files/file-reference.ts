@@ -18,33 +18,29 @@ export interface FileSourceAccess {
   token: string
 }
 
-export function parseFileReference(value: string): CanvasFileReference | undefined {
-  if (value.length > 4096) return
-  try {
-    const data = JSON.parse(value)
-    if (
-      typeof data?.instance === 'string' &&
-      isBrowserInstance(data.instance) &&
-      typeof data.base === 'string' &&
-      data.base.length <= 2048 &&
-      (data.attachmentId === undefined ||
-        (typeof data.attachmentId === 'string' && isAttachmentId(data.attachmentId))) &&
-      typeof data.hash === 'string' &&
-      /^[0-9a-f]{64}$/u.test(data.hash) &&
-      typeof data.filename === 'string' &&
-      data.filename.length > 0 &&
-      data.filename.length <= 255
-    )
-      return {
-        instance: data.instance,
-        base: data.base,
-        ...(data.attachmentId ? { attachmentId: data.attachmentId } : {}),
-        hash: data.hash,
-        filename: data.filename,
-      }
-  } catch {
-    /* Not a Canvas file reference. */
-  }
+/** The reference that parsed clipboard data holds, without anything else in it. */
+export function parseFileReference(value: unknown): CanvasFileReference | undefined {
+  const data = value as Partial<CanvasFileReference> | null | undefined
+  if (
+    typeof data?.instance === 'string' &&
+    isBrowserInstance(data.instance) &&
+    typeof data.base === 'string' &&
+    data.base.length <= 2048 &&
+    (data.attachmentId === undefined ||
+      (typeof data.attachmentId === 'string' && isAttachmentId(data.attachmentId))) &&
+    typeof data.hash === 'string' &&
+    /^[0-9a-f]{64}$/u.test(data.hash) &&
+    typeof data.filename === 'string' &&
+    data.filename.length > 0 &&
+    data.filename.length <= 255
+  )
+    return {
+      instance: data.instance,
+      base: data.base,
+      ...(data.attachmentId ? { attachmentId: data.attachmentId } : {}),
+      hash: data.hash,
+      filename: data.filename,
+    }
 }
 
 /** An explicit transfer reads only the saved source account, never the active target's URL. */
