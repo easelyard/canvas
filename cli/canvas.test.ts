@@ -214,7 +214,6 @@ test('canvas open never retries after transfer acceptance', async (t) => {
 test('canvas open holds file bytes until Canvas is ready and shows progress on a terminal', async (t) => {
   let early: number | undefined
   const f = await fixture(t, async (peer, copy) => {
-    peer.send({ state: 'offered', transferred: 0, size: peer.header.size })
     await sleep(100)
     early = peer.stream.readableLength
     await copy()
@@ -229,9 +228,7 @@ test('canvas open holds file bytes until Canvas is ready and shows progress on a
 })
 
 test('canvas open bounds a server that never starts accepting file bytes', async (t) => {
-  const f = await fixture(t, (peer) =>
-    peer.send({ state: 'offered', transferred: 0, size: peer.header.size }),
-  )
+  const f = await fixture(t, () => {})
   await f.write('file', 'not accepted')
   const result = await f.run('file', { timeouts: { start: 0.15, idle: 1 } })
   assert.equal(result.code, 1)

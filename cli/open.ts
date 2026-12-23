@@ -117,10 +117,6 @@ async function transferFile(
     if (reply.ok === false) throw rejectedResponse(identity, reply, started)
     const state = reply.state
     if (!started) {
-      if (state === 'offered' && !('ok' in reply)) {
-        if (reply.transferred !== 0 || reply.size !== size) throw invalid()
-        return
-      }
       if (
         reply.ok !== true ||
         state !== 'transferring' ||
