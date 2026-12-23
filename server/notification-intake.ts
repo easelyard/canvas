@@ -110,23 +110,14 @@ export class NotificationIntake implements Disposable {
     const timer = setTimeout(() => this.pending.delete(key), 1000)
     timer.unref()
     this.pending.set(key, { connection, notification: event, timer })
+    this.owners.set(connection.id, connection.connectionId)
     queueMicrotask(() => this.flush(connection))
   }
 
   /** Forgets everything about the connection, which is closing. */
   forget(connectionId: string) {
     for (const [runtimeId, owner] of this.owners)
-      if (owner === connectionId) {
-        this.owners.delete(runtimeId)
-        this.boots.delete(runtimeId)
-        for (const key of this.delivered.keys())
-          if (key.startsWith(`${runtimeId}/`)) this.delivered.delete(key)
-      }
-    for (const [key, pending] of this.pending)
-      if (pending.connection.connectionId === connectionId) {
-        clearTimeout(pending.timer)
-        this.pending.delete(key)
-      }
+      if (owner === connectionId) this.forgetRuntime(runtimeId)
   }
 
   forgetRuntime(runtimeId: string) {
