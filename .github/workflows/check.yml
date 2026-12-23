@@ -31,8 +31,16 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Download the official herdr server for the native tests
+      - name: Download the official herdr programs for the native tests
         run: |
+          core="$RUNNER_TEMP/herdr-core"
+          mkdir "$core"
+          curl --fail --location --silent --show-error --output "$core.tar.gz" \
+            https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz
+          echo "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d  $core.tar.gz" | sha256sum --check --strict
+          tar -xzf "$core.tar.gz" -C "$core"
+          echo "CANVAS_TEST_CORE_BINARY=$core/herdr-core" >> "$GITHUB_ENV"
+
           herdr="$RUNNER_TEMP/herdr"
           curl --fail --location --silent --show-error --output "$herdr" \
             https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-x86_64
