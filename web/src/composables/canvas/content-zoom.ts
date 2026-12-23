@@ -1,5 +1,5 @@
 import { computed, type MaybeRefOrGetter } from 'vue'
-import { useLocalStorage, type UseStorageOptions } from '@vueuse/core'
+import { useLocalStorage } from '@vueuse/core'
 
 export const contentZoomLimits = { min: 50, max: 200 } as const
 export function normalizeContentZoom(value: unknown): number {
@@ -11,12 +11,8 @@ export function normalizeContentZoom(value: unknown): number {
     : 100
 }
 
-export function useContentZoom(
-  key: MaybeRefOrGetter<string>,
-  options: Pick<UseStorageOptions<number | null>, 'window'> = {},
-) {
+export function useContentZoom(key: MaybeRefOrGetter<string>) {
   const saved = useLocalStorage<number | null>(key, null, {
-    ...options,
     writeDefaults: false,
     listenToStorageChanges: false,
     flush: 'sync',
