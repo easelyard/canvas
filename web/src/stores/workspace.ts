@@ -22,16 +22,12 @@ import { workingSet } from '../utils/workspace/working-set.ts'
 import { useDnd } from '../composables/workspace/dnd.ts'
 import { retainBackgrounds } from '../composables/workspace/backgrounds.ts'
 import { applyComposers } from '../composables/terminal/composers.ts'
-import { clearCaptureTrust } from '../composables/terminal/capture-trust.ts'
-import { hideMobileKeyboard } from '../composables/terminal/mobile-keyboard.ts'
 import { liveTerminalMetadata } from '../composables/terminal/terminal-metadata.ts'
 import {
   acknowledgeTerminalMetadata,
-  clearTerminals,
   retainTerminalMetadata,
 } from '../composables/terminal/terminals.ts'
-import { closeTrustedPreview } from '../composables/files/trusted-preview.ts'
-import { applyContentFont, resetContentFont } from '../composables/settings/content-font.ts'
+import { applyContentFont } from '../composables/settings/content-font.ts'
 import { defaultWindowSize } from '../../../shared/window-size.ts'
 import {
   isTerminalNode,
@@ -457,17 +453,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (document.visibilityState === 'visible') void refresh(true)
   })
 
-  /** Forget the instance: its snapshot, windows, terminals and this browser's pending work. */
+  /**
+   * Forget the instance: its snapshot, its windows and this browser's pending work. Everything else
+   * that belongs to a session watches `apiRevision`, which changes with it.
+   */
   function reset() {
     useEditsStore().suspend()
     stateEvents?.close()
     stateEvents = undefined
     resetDevices()
-    closeTrustedPreview()
-    clearCaptureTrust()
-    clearTerminals()
-    hideMobileKeyboard()
-    resetContentFont()
     state.value = undefined
     configuration.value = undefined
     canvases.value = []

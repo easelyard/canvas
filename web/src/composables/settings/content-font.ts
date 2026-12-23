@@ -1,5 +1,6 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { GlobalSettings } from '../../../../shared/settings.ts'
+import { apiRevision } from '../../api/api.ts'
 import { setContentFont } from '../terminal/terminals.ts'
 import { notify } from '../notify.ts'
 import { buildFontPresentation, ensureContentFont } from '../../utils/settings/fonts.ts'
@@ -12,11 +13,16 @@ export const contentFontReady = ref(false)
 let signature = ''
 let revision = 0
 
-export function resetContentFont() {
-  revision++
-  signature = ''
-  contentFontReady.value = false
-}
+// The next session's font is its own to load.
+watch(
+  apiRevision,
+  () => {
+    revision++
+    signature = ''
+    contentFontReady.value = false
+  },
+  { flush: 'sync' },
+)
 
 /** Load and present the shared content font; an unchanged setting is not loaded again. */
 export function applyContentFont(settings: GlobalSettings['contentFont']) {

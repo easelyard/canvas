@@ -1,3 +1,4 @@
+import { watch } from 'vue'
 import type { ContentFontSettings } from '../../../../shared/settings.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 import { t } from '../../plugins/i18n.ts'
@@ -21,7 +22,7 @@ import { online, paused, sessions, setState, type Session } from './terminal-ses
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
 import { clearUrls } from './urls.ts'
 import { windowPath } from './terminal-files.ts'
-import { api, apiContext } from '../../api/api.ts'
+import { api, apiContext, apiRevision } from '../../api/api.ts'
 
 // Every terminal of the signed-in workspace: what the rest of the app asks of them together.
 
@@ -133,8 +134,8 @@ export function installTerminalEvents() {
   window.addEventListener('mouseup', finishTerminalReadGesture, { signal })
   window.addEventListener('focus', finishTerminalReadGesture, { signal })
 }
-/** Sign-out: every session ends and nothing of the workspace's terminals remains. */
-export function clearTerminals() {
+/** A session or instance ends: its terminals end with it, and nothing of them remains. */
+function clearTerminals() {
   clearReadFocus()
   liveTerminalMetadata.value = new Map()
   metadataPublishedAt.clear()
@@ -151,3 +152,4 @@ export function clearTerminals() {
   events?.abort()
   events = undefined
 }
+watch(apiRevision, clearTerminals, { flush: 'sync' })

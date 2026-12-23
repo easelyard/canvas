@@ -11,7 +11,7 @@ import { directoryRequest } from '../composables/terminal/directories.ts'
 import { urlRequest } from '../composables/terminal/urls.ts'
 import { modalOverKeyboard } from '../composables/terminal/mobile-keyboard.ts'
 import { downloadPreview } from '../composables/files/downloads.ts'
-import { trustedPreviewRequest } from '../composables/files/trusted-preview.ts'
+import { closeTrustedPreview, trustedPreviewRequest } from '../composables/files/trusted-preview.ts'
 import type { Feature } from './view.ts'
 
 /** The Features that have a page of their own over the workspace. */
@@ -84,6 +84,7 @@ export const useShellStore = defineStore('shell', () => {
   watch(apiRevision, () => {
     closePanels()
     closeAll()
+    closeTrustedPreview()
     menu.value = ''
     settingsOpen.value = false
     accountMenuOpen.value = false
