@@ -10,7 +10,6 @@ import {
   recallFreeCanvasLocation,
   recallLastCanvasLocation,
   rememberCanvasLocation,
-  resolveCanvasLocation,
   restoreCanvasPage,
   viewportFromCamera,
 } from './canvas-location.ts'
@@ -126,15 +125,6 @@ test('an instance never visited, or with unreadable storage, starts at Overview'
   const corrupt = storage()
   corrupt.values.set(`canvas:view:${instance}:overview`, '{not json')
   assert.equal(recallCanvasLocation(corrupt, instance, 'overview'), undefined)
-})
-
-test('a removed canvas resolves to Overview; system canvases always exist', () => {
-  assert.deepEqual(resolveCanvasLocation({ instance, canvas }, []), {
-    instance,
-    canvas: 'overview',
-  })
-  assert.equal(resolveCanvasLocation({ instance, canvas }, [canvas]).canvas, canvas)
-  assert.equal(resolveCanvasLocation({ instance, canvas: 'working-set' }, []).canvas, 'working-set')
 })
 
 test('paged restoration follows the named window, else the nearest surviving one', () => {

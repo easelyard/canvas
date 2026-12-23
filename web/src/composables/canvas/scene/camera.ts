@@ -21,7 +21,6 @@ import {
   cameraFromViewport,
   recallCanvasLocation,
   recallFreeCanvasLocation,
-  resolveCanvasLocation,
   restoreCanvasPage,
   viewportFromCamera,
   type CanvasLocation,
@@ -390,10 +389,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     }
     const own = scene.route.current()
     const saved = request
-      ? resolveCanvasLocation(
-          request.location,
-          workspace.canvases.map((canvas) => canvas.id),
-        )
+      ? request.location
       : own && !!own.view === scene.paging.overviewPaged.value
         ? own
         : scene.paging.active.value

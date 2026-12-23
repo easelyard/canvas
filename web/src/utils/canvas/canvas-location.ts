@@ -121,16 +121,6 @@ export function viewportFromCamera(
   }
 }
 
-/** A removed canvas falls back to Overview. */
-export function resolveCanvasLocation(
-  location: CanvasLocation,
-  canvasIds: readonly string[],
-): CanvasLocation {
-  return isSystemCanvas(location.canvas) || canvasIds.includes(location.canvas)
-    ? location
-    : { instance: location.instance, canvas: 'overview' }
-}
-
 /** A filtered or removed page falls back near its saved center without changing filters. */
 export function restoreCanvasPage(
   location: CanvasLocation,
