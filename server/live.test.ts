@@ -85,7 +85,7 @@ function fakeWindow(connectionId: string, terminalId: string, cols = 20, rows = 
 /** The wait a frame takes, which a test cannot hurry. */
 const settle = () => sleep(80)
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, reopenMs = [1]) {
   const store = new Store(':memory:')
   const connection = createTestConnection(store)
   const runtime = createTestRuntime(store, connection)
@@ -102,6 +102,8 @@ async function fixture(t: TestContext) {
     open: async () => window.terminal,
   } as Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
   const answers: { answer?: Record<string, unknown> } = {}
+  // What each producer socket does once the service has made it.
+  let connected = (socket: TestSocket) => socket.open()
   const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input))
     requests.push({
@@ -127,10 +129,10 @@ async function fixture(t: TestContext) {
     connect: (url) => {
       const socket = new TestSocket(url)
       sockets.push(socket)
-      queueMicrotask(() => socket.open())
+      queueMicrotask(() => connected(socket))
       return socket
     },
-    reopenMs: [1],
+    reopenMs,
   })
   // The credential Canvas makes for its built-in server, claimed there by its owner.
   service.authorize('asciinema.org')
@@ -147,6 +149,9 @@ async function fixture(t: TestContext) {
     published,
     set answer(value: Record<string, unknown> | undefined) {
       answers.answer = value
+    },
+    set connected(value: (socket: TestSocket) => void) {
+      connected = value
     },
   }
 }
@@ -241,6 +246,40 @@ test('a dropped socket resumes its run with the same token, and shows the screen
   // What was on screen during the gap is shown at once, so a viewer sees no blank window.
   const output = events(reopened).find(([, code]) => code === 'o')
   assert.match(output![2], /still here/u)
+})
+
+test('a stream stopped before its socket opens is refused, and the socket closed', async (t) => {
+  const f = await fixture(t)
+  f.connected = () => {}
+  const started = assert.rejects(
+    f.service.start(f.terminalId, 'asciinema.org'),
+    refusal('live-unavailable'),
+  )
+  await settle()
+  assert.deepEqual(await f.service.stop(f.terminalId), { ok: true })
+  await started
+  assert(f.sockets[0]!.closed)
+  assert.equal(f.service.current(f.terminalId), null)
+})
+
+test('a stream stopped while it resumes closes the socket it resumed on', async (t) => {
+  const f = await fixture(t)
+  await f.service.start(f.terminalId, 'asciinema.org')
+  f.connected = () => {}
+  f.sockets[0]!.drop()
+  await settle()
+  assert.equal(f.sockets.length, 2)
+  await f.service.stop(f.terminalId)
+  assert(f.sockets[1]!.closed)
+})
+
+test('a socket that never opens is tried again after growing waits', async (t) => {
+  const f = await fixture(t, [1, 60_000])
+  await f.service.start(f.terminalId, 'asciinema.org')
+  f.connected = (socket) => socket.drop()
+  f.sockets[0]!.drop()
+  await settle()
+  assert.equal(f.sockets.length, 2)
 })
 
 test('a server names no address but one Canvas can use', async (t) => {

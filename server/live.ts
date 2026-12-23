@@ -437,8 +437,9 @@ export class LiveService {
     this.sessions.set(terminalId, session)
     this.attach(session, terminal)
     try {
-      session.connection = await this.open(session)
+      await this.open(session)
     } catch {
+      if (!this.isCurrent(session)) throw new LiveError('live-unavailable')
       this.sessions.delete(terminalId)
       this.detach(session)
       throw new LiveError('live-refused')
@@ -474,8 +475,13 @@ export class LiveService {
     session.connection = undefined
   }
 
-  /** The server's producer socket for this session's run, opened. */
-  private async open(session: Session): Promise<Connection> {
+  /** Whether the session is still its window's: one that was stopped is not. */
+  private isCurrent(session: Session) {
+    return this.sessions.get(session.terminalId) === session
+  }
+
+  /** Opens the server's producer socket for this session's run; ending the session closes it. */
+  private async open(session: Session) {
     const socket = this.options.connect?.(session.wsUrl) ?? socketFor(session.wsUrl)
     const connection = new Connection(
       socket,
@@ -485,15 +491,17 @@ export class LiveService {
         : { cols: session.terminal?.cols ?? 80, rows: session.terminal?.rows ?? 24 },
       () => this.lost(session, connection),
     )
-    session.attempt = 0
+    session.connection = connection
+    if (session.grid) connection.screen(session.grid)
     try {
       await connection.opened()
+      if (!this.isCurrent(session)) throw new Error('The stream was stopped')
     } catch (error) {
+      session.connection = undefined
       connection.close()
       throw error
     }
-    if (session.grid) connection.screen(session.grid)
-    return connection
+    session.attempt = 0
   }
 
   /** The socket dropped: the same run is taken up again once the server knows it may be. */
@@ -540,11 +548,12 @@ export class LiveService {
           this.options.fetch,
         )
       }
+      if (!this.isCurrent(session)) return
       const socket = streamSocket(answer.ws_producer_url)
       if (!socket) throw new Error('The server named a socket Canvas cannot use')
       session.runToken = answer.run_token
       session.wsUrl = socket
-      session.connection = await this.open(session)
+      await this.open(session)
     } catch {
       this.retry(session)
     }
