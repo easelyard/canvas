@@ -14,7 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+
   publish:
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: npm
@@ -63,18 +67,6 @@ jobs:
           NODE
           npm ci
 
-      - run: npm run typecheck
-      - name: Test with the official herdr server
-        shell: bash
-        env:
-          CANVAS_TEST_HERDR_SERVER_BINARY: ${{ runner.temp }}/herdr
-        run: |
-          set -euo pipefail
-          curl --fail --location --silent --show-error --output "$CANVAS_TEST_HERDR_SERVER_BINARY" \
-            https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-x86_64
-          printf '%s  %s\n' 14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d "$CANVAS_TEST_HERDR_SERVER_BINARY" | sha256sum --check --strict
-          chmod +x "$CANVAS_TEST_HERDR_SERVER_BINARY"
-          npm test
       - run: npm run build
         env:
           VITE_CANVAS_BUILTIN_SERVER: 'true'
