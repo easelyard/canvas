@@ -196,7 +196,7 @@ test('workspace commands accept Markdown tasks and negative coordinates unchange
 })
 
 test('canvas automation escapes what other terminals named, in every line it prints', async (t) => {
-  const evil = 'build\u001b]0;pwned\u0007‮'
+  const evil = '构建 🚀\u001b]0;pwned\u0007\u202e\u{e0041}'
   const named = { id: terminal, name: evil, path: `Alpha/herdr/${evil}` }
   const f = await fixture(t, (header) => [
     header.action === 'ls'
@@ -204,9 +204,9 @@ test('canvas automation escapes what other terminals named, in every line it pri
       : { ok: true, session: { name: evil, origin: named, grants: [], takeovers: [named] } },
   ])
   for (const args of [['terminals', 'ls'], ['status'], ['terminals', 'ls', '--json']]) {
-    const { code, stdout } = await f.canvas(args, env)
+    const { code, stdout } = await f.machine.run(['automation', ...args], { env, tty: true })
     assert.equal(code, 0)
-    assert.match(stdout, /pwned/u)
-    assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/u, args.join(' '))
+    assert.match(stdout, /构建 🚀\\u001b\]0;pwned\\u0007\\u202e\\udb40\\udc41/u)
+    assert.doesNotMatch(stdout, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cf}]/u, args.join(' '))
   }
 })

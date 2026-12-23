@@ -108,12 +108,18 @@ export async function machineIdentity(
   }
 }
 
-/** A JSON string with everything outside printable ASCII escaped, so no control reaches a terminal. */
-export const quoted = (value: string) =>
-  JSON.stringify(value).replace(
-    /[\u007f-\uffff]/gu,
-    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
-  )
+/** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
+const escape = (c: string) =>
+  c
+    .split('')
+    .map((unit) => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'))
+    .join('')
+/** A word from a program or a runtime, with every control or format character escaped. */
+export const word = (value: unknown) =>
+  String(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, escape)
+/** JSON whose strings carry no control or format character a terminal could act on. */
+export const json = (value: unknown) =>
+  JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu, escape)
 
 /** An error that names this terminal's identity, so a daemon caller can see what it passed. */
 export function routingError(identity: TerminalIdentity | undefined, message: string): CanvasError {
@@ -121,8 +127,8 @@ export function routingError(identity: TerminalIdentity | undefined, message: st
   const [socketKey, paneKey] = names(identity.runtime)
   return new CanvasError(
     identity.pane
-      ? `${message}\n  ${socketKey}=${quoted(identity.nativeSocket)} ${paneKey}=${quoted(identity.pane)}`
-      : `${message}\n  socket=${quoted(identity.nativeSocket)} (outside any pane)`,
+      ? `${message}\n  ${socketKey}=${json(identity.nativeSocket)} ${paneKey}=${json(identity.pane)}`
+      : `${message}\n  socket=${json(identity.nativeSocket)} (outside any pane)`,
   )
 }
 

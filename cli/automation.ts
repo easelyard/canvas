@@ -9,10 +9,11 @@ import {
   machineIdentity,
   routingError,
   REQUEST_LINE_BYTES,
-  quoted,
+  json,
   requestLine,
   send,
   settingRefusal,
+  word,
   type Runtime,
   type TerminalIdentity,
 } from './terminal.ts'
@@ -89,17 +90,6 @@ const endings: Record<string, string> = {
   idle: 'it was idle too long',
   lost: 'Canvas lost its connection to the terminals',
 }
-/** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
-const escape = (c: string) =>
-  c
-    .split('')
-    .map((unit) => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'))
-    .join('')
-/** A word from a program or a runtime, with every control or format character escaped. */
-const word = (value: unknown) => String(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, escape)
-/** JSON whose strings carry no C1 control or format character a terminal could act on. */
-const json = (value: unknown) =>
-  JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu, escape)
 
 export interface AutomationRequest {
   action: AutomationAction | 'workspace'
@@ -203,7 +193,7 @@ function refusalText(reply: Record<string, unknown>): string {
       return `this automation session has ended${endings[because] ? `: ${endings[because]}` : ''}`
     case 'automation-taken':
       return typeof reply.by === 'string'
-        ? `taken over by ${quoted(reply.by)}`
+        ? `taken over by ${json(reply.by)}`
         : 'another automation session has taken this terminal over'
     case 'automation-released':
       return releases[because] || 'this session no longer holds this terminal'
@@ -279,7 +269,7 @@ interface TerminalSummary {
   offline?: boolean
 }
 function terminalName(terminal: TerminalSummary) {
-  return `${quoted(terminal.path)} ${word(terminal.id)}${terminal.offline ? ' (offline)' : ''}`
+  return `${json(terminal.path)} ${word(terminal.id)}${terminal.offline ? ' (offline)' : ''}`
 }
 
 /** A start refused at the connection's limit: which sessions run, and how one ends. */
@@ -292,7 +282,7 @@ function limitMessage(reply: Record<string, unknown>) {
     ...sessions.map((item) =>
       [
         `  ${item.id ? word(item.id) : '(another terminal’s)'}`,
-        quoted(String(item.name)),
+        json(String(item.name)),
         ...(item.origin ? [`started in ${terminalName(item.origin as TerminalSummary)}`] : []),
       ].join(' '),
     ),
@@ -315,7 +305,7 @@ export function printResult(
   if (action === 'read') return out(String(reply.text ?? ''))
   if (action === 'end' || action === 'take') return
   if (asJson || action === 'workspace') return out(json(result))
-  const name = (value: unknown) => quoted(String(value))
+  const name = (value: unknown) => json(String(value))
   if (action === 'release') return reply.released ? undefined : out('not taken over')
   if (action === 'ls') {
     const terminals = (reply.terminals as Array<Record<string, unknown>>) ?? []
@@ -327,9 +317,9 @@ export function printResult(
             // its space, the title its program reports, and the agent that runs there.
             name(item.path),
             item.id ? word(item.id) : '',
-            item.space ? `space ${quoted(String(item.space))}` : '',
-            item.title ? `title ${quoted(String(item.title))}` : '',
-            item.agent ? `agent ${quoted(String(item.agent))}` : '',
+            item.space ? `space ${name(item.space)}` : '',
+            item.title ? `title ${name(item.title)}` : '',
+            item.agent ? `agent ${name(item.agent)}` : '',
             item.offline ? 'offline' : word(item.status),
             `access ${word(item.access)}`,
             item.taken === true

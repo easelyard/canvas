@@ -153,6 +153,26 @@ test('outside any pane, as in a daemon, every assets command works for the conne
   assert.equal(f.store.assets.get(id), undefined)
 })
 
+test('assets commands escape what could act on a terminal, and nothing else', async (t) => {
+  const f = await connectFixture(t)
+  const name = '报告\u202e.txt'
+  await writeFile(join(f.work, name), 'text')
+  const pushed = await f.canvas(['assets', 'push', name, '-d', '第一行\n\u009b31m'])
+  assert.equal(pushed.code, 0, pushed.stderr)
+  const id = pushed.stdout.trim()
+  const outputs = [
+    (await f.canvas(['assets', 'ls'])).stdout,
+    (await f.canvas(['assets', 'show', id])).stdout,
+    (await f.canvas(['assets', 'push', '--to', id, name])).stderr,
+    (await f.canvas(['assets', 'push', '--to', id, '--replace', name])).stderr,
+  ]
+  for (const output of outputs) {
+    assert.match(output, /报告\\u202e/u)
+    assert.doesNotMatch(output, /[\u0080-\u009f\p{Cf}]/u)
+  }
+  assert.match(outputs[1]!, /第一行\n\\u009b31m\n/u)
+})
+
 test('assets commands refuse bad usage before contacting Canvas', async (t) => {
   const f = await connectFixture(t)
   for (const args of [

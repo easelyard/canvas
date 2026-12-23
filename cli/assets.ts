@@ -11,11 +11,13 @@ import { commandConnection } from './connect.ts'
 import { CanvasError, UsageError } from './errors.ts'
 import {
   commandHeader,
+  json,
   Lines,
   routingError,
   send,
   machineIdentity,
   settingRefusal,
+  word,
   writable,
   type Runtime,
   type TerminalIdentity,
@@ -40,7 +42,7 @@ function rejection(
   if (refused) return refused
   if (reply.reason === 'asset-conflict' && Array.isArray(reply.paths))
     return new CanvasError(
-      `already in this Asset: ${reply.paths.map((path) => JSON.stringify(path)).join(', ')}; use --replace to keep them as new versions`,
+      `already in this Asset: ${reply.paths.map((path) => json(path)).join(', ')}; use --replace to keep them as new versions`,
     )
   if (reply.reason === 'pane-unavailable')
     return routingError(identity, 'originating terminal is unavailable')
@@ -112,22 +114,22 @@ export async function collect(arguments_: string[]): Promise<LocalFile[]> {
     try {
       target = await realpath(argument)
     } catch {
-      throw new CanvasError(`cannot read ${JSON.stringify(argument)}`)
+      throw new CanvasError(`cannot read ${json(argument)}`)
     }
     const info = await lstat(target)
     if (!info.isFile() && !info.isDirectory())
-      throw new CanvasError(`${JSON.stringify(argument)} is not a file or directory`)
+      throw new CanvasError(`${json(argument)} is not a file or directory`)
     const before = files.length
     await visit(target, basename(target))
     if (files.length === before && info.isDirectory())
-      throw new CanvasError(`${JSON.stringify(argument)} holds no files`)
+      throw new CanvasError(`${json(argument)} holds no files`)
   }
   const seen = new Set<string>(),
     repeated = new Set<string>()
   for (const file of files) (seen.has(file.path) ? repeated : seen).add(file.path)
   if (repeated.size)
     throw new CanvasError(
-      `two files would share a name: ${[...repeated].map((path) => JSON.stringify(path)).join(', ')}`,
+      `two files would share a name: ${[...repeated].map((path) => json(path)).join(', ')}`,
     )
   return files
 }
@@ -196,7 +198,7 @@ export async function push(
         process.stderr.write(
           `canvas: ${options.to ? 'updated' : 'created'} Asset with ${changed} file${changed === 1 ? '' : 's'}\n`,
         )
-      for (const path of unchanged) process.stderr.write(`canvas: unchanged: ${path}\n`)
+      for (const path of unchanged) process.stderr.write(`canvas: unchanged: ${word(path)}\n`)
     },
   )
 }
@@ -214,7 +216,7 @@ export function list(options: Route & { all?: boolean }) {
         : []
       for (const asset of assets)
         process.stdout.write(
-          `${asset.id}  ${time(Number(asset.updatedAt))}  ${String(asset.files).padStart(4)} file${asset.files === 1 ? ' ' : 's'}  ${formatBytes(Number(asset.size)).padStart(10)}  ${String(asset.name).replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')}\n`,
+          `${asset.id}  ${time(Number(asset.updatedAt))}  ${String(asset.files).padStart(4)} file${asset.files === 1 ? ' ' : 's'}  ${formatBytes(Number(asset.size)).padStart(10)}  ${word(asset.name)}\n`,
         )
     },
   )
@@ -231,15 +233,13 @@ export function show(id: string, options: Route) {
         versions: Array<{ version: number; size: number; createdAt: number }>
       }>
     }
-    process.stdout.write(`${String(asset.name).replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')}\n`)
+    process.stdout.write(`${word(asset.name)}\n`)
     if (asset.description)
-      process.stdout.write(
-        `${asset.description.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/gu, ' ')}\n\n`,
-      )
+      process.stdout.write(`${asset.description.split('\n').map(word).join('\n')}\n\n`)
     for (const file of asset.files) {
       const [current_, ...older] = file.versions
       process.stdout.write(
-        `${file.path.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')}  v${current_!.version}  ${formatBytes(current_!.size)}  ${time(current_!.createdAt)}\n`,
+        `${word(file.path)}  v${current_!.version}  ${formatBytes(current_!.size)}  ${time(current_!.createdAt)}\n`,
       )
       for (const version of older)
         process.stdout.write(
@@ -283,9 +283,7 @@ export async function pull(
         const target = resolve(root, ...file.path.split('/')),
           inside = relative(root, target)
         if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-          throw new CanvasError(
-            `refusing a path outside the destination: ${JSON.stringify(file.path)}`,
-          )
+          throw new CanvasError(`refusing a path outside the destination: ${json(file.path)}`)
         return target
       })
       // Nothing is written when anything would be overwritten.

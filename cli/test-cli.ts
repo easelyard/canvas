@@ -25,7 +25,7 @@ export const cliArgs = (args: string[], hooks?: string) => [
 
 /**
  * A preload for one CLI run, as a test changes what a person cannot: shorter open timeouts, or a
- * terminal on stderr.
+ * terminal on stdout and stderr.
  */
 function cliHooks({ timeouts, tty }: RunOptions) {
   if (!timeouts && !tty) return
@@ -36,7 +36,11 @@ openTimeouts.start = openTimeouts.reference = ${timeouts.start * 1000}
 openTimeouts.idle = ${timeouts.idle * 1000}`
       : ''
   }
-${tty ? "Object.defineProperty(process.stderr, 'isTTY', { value: true })" : ''}
+${
+  tty
+    ? "for (const stream of [process.stdout, process.stderr]) Object.defineProperty(stream, 'isTTY', { value: true })"
+    : ''
+}
 `
 }
 
