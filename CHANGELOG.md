@@ -36,8 +36,9 @@ stored data and interfaces without migrating them: back up the data directory be
   by a power failure, and a player that stayed on its loading screen.
 - Terminals: the keyboard is there again after a dialog, a menu or a card closes, and the phone
   keyboard stays open when a program copies text.
-- Notes and drafts: an edit that arrives while you type or compose is merged, uploads land in the
-  right note, and unsaved text holds back the deletion of its canvas.
+- Notes and drafts: an edit that arrives while you type or compose is merged, text is neither lost
+  nor doubled when a save goes unanswered or the session ends, uploads land in the right note, and
+  unsaved text holds back the deletion of its canvas.
 - Files: PDFs and pictures keep their page and zoom while you read them, folders keep files that
   share a name, and large Assets can be replaced.
 - The machine link notices a dead connection and connects again, and `canvas` says why an update
