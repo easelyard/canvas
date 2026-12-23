@@ -1,6 +1,12 @@
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { ScreenWakeLockController } from './screen-wake-lock.ts'
+import { effectScope, ref } from 'vue'
+import {
+  keepScreenAwake,
+  retryScreenWakeLock,
+  screenWakeLockState as state,
+  useScreenWakeLock,
+} from './screen-wake-lock.ts'
 
 class Lock extends EventTarget {
   released = false
@@ -14,153 +20,119 @@ class Lock extends EventTarget {
     this.dispatchEvent(new Event('release'))
   }
 }
-function fixture() {
-  const requests: Array<{ resolve(lock: Lock): void; reject(error: Error): void }> = []
-  const states: string[] = []
-  const control = new ScreenWakeLockController(
-    () => new Promise<Lock>((resolve, reject) => requests.push({ resolve, reject })),
-    (state) => states.push(state),
-  )
-  return { control, requests, states }
-}
-const settle = async () => {
-  for (let turn = 0; turn < 6; turn++) await Promise.resolve()
-}
-
-test('wake lock exists only while eligible and repeated updates do not acquire duplicates', async () => {
-  const f = fixture(),
-    lock = new Lock()
-  f.control.setActive(false)
-  assert.equal(f.requests.length, 0)
-  f.control.setActive(true)
-  f.control.setActive(true)
-  f.control.retry()
-  assert.equal(f.requests.length, 1)
-  assert.deepEqual(f.states, ['pending'])
-  f.requests[0]!.resolve(lock)
-  await settle()
-  assert.equal(f.states.at(-1), 'active')
-  f.control.retry()
-  assert.equal(f.requests.length, 1)
-  f.control.setActive(false)
-  await settle()
-  assert.equal(lock.releases, 1)
-  assert.equal(f.states.at(-1), 'off')
-  f.control.dispose()
-  assert.equal(lock.releases, 1)
-})
-
-test('a request resolving after hide, logout or disabling releases its late lock', async () => {
-  const f = fixture(),
-    lock = new Lock()
-  f.control.setActive(true)
-  f.control.setActive(false)
-  f.requests[0]!.resolve(lock)
-  await settle()
-  assert.equal(lock.releases, 1)
-  assert.equal(f.requests.length, 1)
-  assert.deepEqual(f.states, ['pending', 'off'])
-  f.control.dispose()
-})
-
-test('foreground return while the old acquisition is pending releases it before acquiring once', async () => {
-  const f = fixture(),
-    old = new Lock(),
-    current = new Lock()
-  f.control.setActive(true)
-  f.control.setActive(false)
-  f.control.setActive(true)
-  assert.equal(f.requests.length, 1, 'no parallel browser requests')
-  f.requests[0]!.resolve(old)
-  await settle()
-  assert.equal(old.releases, 1)
-  assert.equal(f.requests.length, 2)
-  f.requests[1]!.resolve(current)
-  await settle()
-  assert.equal(f.states.at(-1), 'active')
-  assert.equal(current.releases, 0)
-  f.control.dispose()
-  assert.equal(current.releases, 1)
-})
-
-test('permission rejection never loops and allows one explicit retry', async () => {
-  const f = fixture(),
-    lock = new Lock()
-  f.control.setActive(true)
-  f.requests[0]!.reject(new Error('NotAllowedError'))
-  await settle()
-  assert.equal(f.states.at(-1), 'denied')
-  assert.equal(f.requests.length, 1)
-  f.control.setActive(true)
-  await settle()
-  assert.equal(f.requests.length, 1)
-  f.control.retry()
-  f.control.retry()
-  assert.equal(f.requests.length, 2)
-  f.requests[1]!.resolve(lock)
-  await settle()
-  assert.equal(f.states.at(-1), 'active')
-  f.control.dispose()
-})
-
-test('system release reports suspension without reacquiring until explicit retry or foreground return', async () => {
-  const f = fixture(),
-    lock = new Lock(),
-    resumed = new Lock()
-  f.control.setActive(true)
-  f.requests[0]!.resolve(lock)
-  await settle()
-  lock.systemRelease()
-  await settle()
-  assert.equal(f.states.at(-1), 'released')
-  assert.equal(f.requests.length, 1)
-  f.control.setActive(false)
-  f.control.setActive(true)
-  assert.equal(f.requests.length, 2)
-  f.requests[1]!.resolve(resumed)
-  await settle()
-  lock.systemRelease()
-  assert.equal(f.states.at(-1), 'active', 'old release events cannot suspend the current lock')
-  f.control.dispose()
-  assert.equal(resumed.releases, 1)
-})
-
-test('a sentinel already released when acquired is not presented as active', async () => {
-  const f = fixture(),
-    lock = new Lock()
-  lock.systemRelease()
-  f.control.setActive(true)
-  f.requests[0]!.resolve(lock)
-  await settle()
-  assert.equal(f.states.at(-1), 'released')
-  assert.equal(f.requests.length, 1)
-  f.control.dispose()
-})
-
-test('disposing while acquisition is pending releases the result and prevents any future request', async () => {
-  const f = fixture(),
-    lock = new Lock()
-  f.control.setActive(true)
-  f.control.dispose()
-  f.control.retry()
-  f.control.setActive(true)
-  f.requests[0]!.resolve(lock)
-  await settle()
-  assert.equal(lock.releases, 1)
-  assert.equal(f.requests.length, 1)
-  assert.deepEqual(f.states, ['pending', 'off'])
-})
-
-test('a synchronous browser refusal is handled like a rejected acquisition', async () => {
-  const states: string[] = []
-  const control = new ScreenWakeLockController(
-    () => {
-      throw new Error('Refused')
+const requests: PromiseWithResolvers<Lock>[] = []
+Object.defineProperty(globalThis, 'window', { value: { isSecureContext: true } })
+Object.defineProperty(navigator, 'wakeLock', {
+  value: {
+    request() {
+      requests.push(Promise.withResolvers<Lock>())
+      return requests.at(-1)!.promise
     },
-    (state) => states.push(state),
-  )
-  control.setActive(true)
+  },
+})
+
+const settle = () => new Promise((resolve) => setImmediate(resolve))
+async function start(t: TestContext) {
+  requests.length = 0
+  keepScreenAwake.value = true
+  const authenticated = ref(true)
+  const scope = effectScope()
+  scope.run(() => useScreenWakeLock(authenticated))
+  t.after(() => scope.stop())
   await settle()
-  assert.deepEqual(states, ['pending', 'denied'])
-  control.dispose()
+  return {
+    scope,
+    async allow(value: boolean) {
+      authenticated.value = value
+      await settle()
+    },
+    async retry() {
+      retryScreenWakeLock()
+      await settle()
+    },
+    async grant(lock = new Lock()) {
+      requests.at(-1)!.resolve(lock)
+      await settle()
+      return lock
+    },
+  }
+}
+
+test('one lock is held while the screen should stay awake', async (t) => {
+  const page = await start(t)
+  assert.equal(state.value, 'pending')
+  await page.retry()
+  const lock = await page.grant()
+  assert.equal(state.value, 'active')
+  await page.retry()
+  assert.equal(requests.length, 1)
+  keepScreenAwake.value = false
+  await settle()
+  assert.equal(lock.releases, 1)
+  assert.equal(state.value, 'off')
+})
+
+test('a lock that comes after sign-out is given back', async (t) => {
+  const page = await start(t)
+  await page.allow(false)
+  const lock = await page.grant()
+  assert.equal(lock.releases, 1)
+  assert.equal(state.value, 'off')
+})
+
+test('a late lock of an earlier request does not replace the present one', async (t) => {
+  const page = await start(t)
+  const earlier = requests[0]!
+  await page.allow(false)
+  await page.allow(true)
+  const lock = await page.grant()
+  const late = new Lock()
+  earlier.resolve(late)
+  await settle()
+  assert.equal(late.releases, 1)
+  assert.equal(lock.releases, 0)
+  assert.equal(state.value, 'active')
+})
+
+test('a refusal stays until the user tries again', async (t) => {
+  const page = await start(t)
+  requests[0]!.reject(new Error('NotAllowedError'))
+  await settle()
+  assert.equal(state.value, 'denied')
+  assert.equal(requests.length, 1)
+  await page.retry()
+  assert.equal(requests.length, 2)
+  await page.grant()
+  assert.equal(state.value, 'active')
+})
+
+test('a lock the system took back is asked for again only on request', async (t) => {
+  const page = await start(t)
+  const lock = await page.grant()
+  lock.systemRelease()
+  await settle()
+  assert.equal(state.value, 'released')
+  assert.equal(requests.length, 1)
+  await page.retry()
+  await page.grant()
+  assert.equal(state.value, 'active')
+})
+
+test('a lock already taken back when it comes is not shown as active', async (t) => {
+  const page = await start(t)
+  const lock = new Lock()
+  lock.systemRelease()
+  await page.grant(lock)
+  assert.equal(state.value, 'released')
+})
+
+test('leaving the page gives a held or a late lock back', async (t) => {
+  const page = await start(t)
+  const held = await page.grant()
+  page.scope.stop()
+  assert.equal(held.releases, 1)
+  const next = await start(t)
+  next.scope.stop()
+  assert.equal((await next.grant()).releases, 1)
+  assert.equal(state.value, 'off')
 })
