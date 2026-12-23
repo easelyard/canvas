@@ -118,8 +118,8 @@ test('core snapshots preserve opaque app documents and omit unplaced terminals w
   api.terminals.push(terminal('remote/t8'))
   const first = await layout.snapshot(),
     next = await layout.snapshot()
-  assert.deepEqual(first.spaces, next.spaces)
-  assert.deepEqual(first.spaces, [])
+  assert.deepEqual(first.document.spaces, next.document.spaces)
+  assert.deepEqual(first.document.spaces, [])
   assert.equal(first.terminals.length, 1)
   assert(
     !api.calls.some((call) => ['doc.set', 'terminal.label', 'terminal.run'].includes(call.method)),

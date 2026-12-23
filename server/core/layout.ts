@@ -46,7 +46,6 @@ export interface CoreTab {
   id: string
   name: string
   root: CoreNode
-  machine?: string
   [key: string]: unknown
 }
 export interface CoreSpace {
@@ -54,26 +53,17 @@ export interface CoreSpace {
   name: string
   folder: string
   tabs: CoreTab[]
-  machine?: string
   [key: string]: unknown
 }
 export interface CoreDocument {
   spaces: CoreSpace[]
   [key: string]: unknown
 }
-export interface CoreDocumentState {
-  on?: string
-  value: CoreDocument
-  version: number
-}
 export interface CoreSnapshot {
   coreId: string
-  version: string
   document: CoreDocument
   documentVersion: number
-  documents: CoreDocumentState[]
   terminals: CoreTerminal[]
-  spaces: CoreSpace[]
 }
 export interface CorePane {
   id: string
@@ -97,9 +87,6 @@ const text = (value: unknown, fallback = '') => (typeof value === 'string' ? val
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 const clone = <T>(value: T): T => structuredClone(value)
-const qualify = (id: string, machine?: string) => (machine ? `${machine}/${id}` : id)
-const local = (id: string, machine?: string) =>
-  machine && id.startsWith(machine + '/') ? id.slice(machine.length + 1) : id
 const pathIndex = (index: number): boolean[] => [...Array<boolean>(index).fill(true), false]
 function validId(value: unknown): value is string {
   return (
@@ -194,40 +181,14 @@ export function panes(tab: CoreTab): CorePane[] {
   return result
 }
 
+/** The addresses of the terminals a tab shows. */
+function terminalsOf(tab: CoreTab): string[] {
+  return panes(tab).flatMap((pane) => pane.terminal ?? [])
+}
+
+/** An address with a machine in it belongs to another Connection. */
 function localTerminal(value: unknown): string | undefined {
   return validId(value) && !value.includes('/') ? value : undefined
-}
-
-function qualifiedDocument(doc: CoreDocument, machine?: string): CoreSpace[] {
-  const result = clone(doc.spaces)
-  const walk = (node: CoreNode) => {
-    node.id = qualify(node.id, machine)
-    if (typeof node.content?.terminal === 'string')
-      node.content.terminal = qualify(node.content.terminal, machine)
-    if (node.active) node.active = qualify(node.active, machine)
-    for (const item of node.floating || []) {
-      item.id = qualify(item.id, machine)
-      if (typeof item.content?.terminal === 'string')
-        item.content.terminal = qualify(item.content.terminal, machine)
-    }
-    for (const child of node.children || []) walk(child)
-  }
-  for (const space of result) {
-    space.id = qualify(space.id, machine)
-    space.machine = machine
-    for (const tab of space.tabs) {
-      tab.id = qualify(tab.id, machine)
-      tab.machine = machine
-      walk(tab.root)
-    }
-  }
-  return result
-}
-
-/** Layout projection is separate from the ordered native terminal mirror. */
-export function projectCoreSnapshot(snapshot: Omit<CoreSnapshot, 'spaces'>): CoreSnapshot {
-  const spaces = snapshot.documents.flatMap((item) => qualifiedDocument(item.value, item.on))
-  return { ...snapshot, spaces }
 }
 
 /** An agent started outside Canvas can have no shared seen turn yet. */
@@ -249,7 +210,7 @@ export function coreWindowMetadata(
   tabId: string,
   focusedPane?: string,
 ): WindowMetadata | undefined {
-  const space = snapshot.spaces.find((space) => space.tabs.some((tab) => tab.id === tabId))
+  const space = snapshot.document.spaces.find((space) => space.tabs.some((tab) => tab.id === tabId))
   const tab = space?.tabs.find((tab) => tab.id === tabId)
   if (!tab) return
   const all = panes(tab)
@@ -415,11 +376,45 @@ function removeNode(root: CoreNode, id: string): boolean {
     )
   return removed
 }
-function terminalNode(address: string, id = `p-${randomUUID()}`): CoreNode {
-  return { id, type: 'block', content: { terminal: address } }
+/** Closes a pane, and the tab and space it leaves empty. */
+function closePane(doc: CoreDocument, space: CoreSpace, tab: CoreTab, paneId: string): boolean {
+  if (tab.root.id === paneId) tab.root = { id: tab.id, type: 'row', children: [] }
+  else if (!removeNode(tab.root, paneId)) return false
+  if (!panes(tab).length) closeTab(doc, space, tab)
+  return true
+}
+function closeTab(doc: CoreDocument, space: CoreSpace, tab: CoreTab) {
+  space.tabs = space.tabs.filter((item) => item !== tab)
+  if (!space.tabs.length) doc.spaces = doc.spaces.filter((item) => item !== space)
+}
+function terminalNode(address: string): CoreNode {
+  return { id: `p-${randomUUID()}`, type: 'block', content: { terminal: address } }
+}
+/** Puts a node and a new terminal side by side in the node's place. */
+function splitNode(node: CoreNode, type: 'row' | 'column', address: string) {
+  if (node.type !== 'block') throw new Error('This Herdr layout cannot be split here')
+  const old = { ...node }
+  for (const key of Object.keys(node)) delete node[key]
+  Object.assign(node, {
+    id: `split-${randomUUID()}`,
+    type,
+    children: [old, terminalNode(address)],
+  })
 }
 function tabNode(id: string, name: string, address: string): CoreTab {
   return { id, name, root: { id, type: 'row', children: [terminalNode(address)] } }
+}
+
+/** The space an edit is for, in the document it is applied to. */
+function spaceIn(doc: CoreDocument, spaceId: string): CoreSpace {
+  const space = doc.spaces.find((space) => space.id === spaceId)
+  if (!space) throw changed()
+  return space
+}
+function tabIn(space: CoreSpace, tabId: string): CoreTab {
+  const tab = space.tabs.find((tab) => tab.id === tabId)
+  if (!tab) throw changed()
+  return tab
 }
 
 export class CoreLayout {
@@ -429,11 +424,11 @@ export class CoreLayout {
     this.rpc = rpc
   }
 
-  private async document(on?: string): Promise<CoreDocumentState> {
-    const response = await this.rpc.call('doc.get', { name: 'herdr-app', ...(on ? { on } : {}) })
+  private async document(): Promise<{ value: CoreDocument; version: number }> {
+    const response = await this.rpc.call('doc.get', { name: 'herdr-app' })
     if (!Number.isSafeInteger(response.version) || Number(response.version) < 0)
       throw new Error('Invalid core document version')
-    return { on, value: parseDocument(response.value), version: Number(response.version) }
+    return { value: parseDocument(response.value), version: Number(response.version) }
   }
 
   async snapshot(terminalSnapshot?: readonly Record<string, unknown>[]): Promise<CoreSnapshot> {
@@ -444,12 +439,7 @@ export class CoreLayout {
         : this.rpc.call('terminal.list', { all: true }),
       this.document(),
     ])
-    if (
-      !object(status.core) ||
-      !validId(status.core.id) ||
-      typeof status.version !== 'string' ||
-      !Array.isArray(list.terminals)
-    )
+    if (!object(status.core) || !validId(status.core.id) || !Array.isArray(list.terminals))
       throw new Error('Invalid herdr-core snapshot')
     const terminals = list.terminals
       .filter(object)
@@ -468,18 +458,16 @@ export class CoreLayout {
           ),
         } as CoreTerminal
       })
-    return projectCoreSnapshot({
+    return {
       coreId: status.core.id,
-      version: status.version,
       document: document.value,
       documentVersion: document.version,
-      documents: [document],
       terminals,
-    })
+    }
   }
 
   list(snapshot: CoreSnapshot) {
-    return snapshot.spaces.map((space) => ({
+    return snapshot.document.spaces.map((space) => ({
       id: space.id,
       name: space.name || this.spaceName(snapshot, space),
       terminals: space.tabs
@@ -494,27 +482,24 @@ export class CoreLayout {
   }
 
   private spaceName(snapshot: CoreSnapshot, space: CoreSpace): string {
-    const address = space.tabs.flatMap((tab) => panes(tab)).find((pane) => pane.terminal)?.terminal
+    const address = space.tabs.flatMap(terminalsOf)[0]
     const terminal = snapshot.terminals.find((item) => item.address === address)
     const folder = terminal?.foreground?.cwd || terminal?.cwd || space.folder
     return folder.split(/[\\/]/u).filter(Boolean).at(-1) || space.id
   }
 
   findWindow(snapshot: CoreSnapshot, spaceId: string, tabId: string): CoreTab {
-    const tab = snapshot.spaces
-      .find((space) => space.id === spaceId)
-      ?.tabs.find((tab) => tab.id === tabId)
+    const tab = spaceIn(snapshot.document, spaceId).tabs.find((tab) => tab.id === tabId)
     if (!tab) throw new Error('Window no longer belongs to this space; refresh the overview')
     return tab
   }
 
   private async write(
-    on: string | undefined,
     update: (doc: CoreDocument) => void | boolean,
     authorized = () => true,
   ): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.document(on)
+      const current = await this.document()
       const changed = update(current.value)
       if (!authorized()) throw new Error('Core operation was cancelled')
       if (changed === false) return
@@ -523,7 +508,6 @@ export class CoreLayout {
           name: 'herdr-app',
           value: current.value,
           version: current.version,
-          ...(on ? { on } : {}),
         })
         return
       } catch (error) {
@@ -540,32 +524,17 @@ export class CoreLayout {
   ): Promise<void> {
     if (!expected.length) return
     try {
-      await this.write(
-        undefined,
-        (doc) => {
-          let removed = false
-          for (const space of doc.spaces) {
-            let spaceChanged = false
-            for (const tab of space.tabs) {
-              let tabChanged = false
-              for (const target of expected) {
-                const node = nodeAt(tab.root, target.id)
-                if (!node || localTerminal(node.content?.terminal) !== target.terminal) continue
-                if (tab.root.id === node.id) tab.root = { id: tab.id, type: 'row', children: [] }
-                else if (!removeNode(tab.root, node.id)) continue
-                tabChanged = true
-              }
-              if (!tabChanged) continue
-              spaceChanged = removed = true
-              if (!panes(tab).length) space.tabs = space.tabs.filter((item) => item !== tab)
+      await this.write((doc) => {
+        let removed = false
+        for (const space of doc.spaces)
+          for (const tab of space.tabs)
+            for (const target of expected) {
+              const node = nodeAt(tab.root, target.id)
+              if (!node || localTerminal(node.content?.terminal) !== target.terminal) continue
+              if (closePane(doc, space, tab, node.id)) removed = true
             }
-            if (spaceChanged && !space.tabs.length)
-              doc.spaces = doc.spaces.filter((item) => item !== space)
-          }
-          return removed
-        },
-        authorized,
-      )
+        return removed
+      }, authorized)
     } catch (error) {
       // A lost acknowledgement is not a failed write. Confirm only the target
       // identities, without retrying the mutation or touching native records.
@@ -586,17 +555,6 @@ export class CoreLayout {
       }
       throw error
     }
-  }
-
-  private target(
-    snapshot: CoreSnapshot,
-    spaceId: string,
-    tabId?: string,
-  ): { on?: string; space: CoreSpace; tab?: CoreTab } {
-    const space = snapshot.spaces.find((space) => space.id === spaceId)
-    if (!space) throw changed()
-    const tab = tabId === undefined ? undefined : this.findWindow(snapshot, spaceId, tabId)
-    return { on: space.machine, space, tab }
   }
 
   /**
@@ -629,15 +587,15 @@ export class CoreLayout {
 
   private async start(
     cwd?: string,
-    on?: string,
     size?: { cols: number; rows: number },
   ): Promise<{ address: string; cwd?: string }> {
     const run = (folder?: string) =>
       this.rpc.call('terminal.run', {
         argv: [],
         ...(folder ? { cwd: folder } : {}),
-        ...(on ? { on } : {}),
-        ...(size && size.cols > 0 && size.rows > 0 ? { size } : {}),
+        ...(size && size.cols > 0 && size.rows > 0
+          ? { size: { cols: size.cols, rows: size.rows } }
+          : {}),
         display: coreDisplay(),
         keep: true,
         no_parent: true,
@@ -658,13 +616,13 @@ export class CoreLayout {
     return { address, cwd: typeof result.cwd === 'string' && result.cwd ? result.cwd : undefined }
   }
 
-  private async born(address: string, spaceId: string, tabId: string, on?: string): Promise<void> {
+  private async born(address: string, spaceId: string, tabId: string): Promise<void> {
     // The committed document is authoritative. These discovery hints are redundant;
     // losing their acknowledgement must not make the UI repeat a successful create.
     try {
       await this.rpc.call('terminal.label', {
         terminal: address,
-        labels: { 'herdr.space': local(spaceId, on), 'herdr.tab': local(tabId, on) },
+        labels: { 'herdr.space': spaceId, 'herdr.tab': tabId },
       })
     } catch {
       /* the next document snapshot still identifies the created terminal */
@@ -674,18 +632,16 @@ export class CoreLayout {
   private async discard(address: string, error: unknown): Promise<never> {
     // A failed reply does not prove a failed write. Never stop a terminal whose
     // successful layout save (or another client's adoption) we can still observe.
-    let document: CoreDocumentState
+    let document: CoreDocument
     try {
-      document = await this.document()
+      document = (await this.document()).value
     } catch {
       throw new Error(
         `Layout save outcome is unknown; terminal ${address} is preserved. Reconnect and inspect Terminals before retrying.`,
       )
     }
     if (
-      document.value.spaces.some((space) =>
-        space.tabs.some((tab) => panes(tab).some((pane) => pane.terminal === address)),
-      )
+      document.spaces.some((space) => space.tabs.some((tab) => terminalsOf(tab).includes(address)))
     )
       throw new Error(
         `Layout save outcome is uncertain; terminal ${address} is preserved in the shared layout. Refresh before retrying.`,
@@ -701,22 +657,30 @@ export class CoreLayout {
     throw error
   }
 
-  private async committed(
-    on: string | undefined,
-    tabId: string,
-    address: string,
-  ): Promise<boolean> {
+  private async committed(tabId: string, address: string): Promise<boolean> {
     try {
-      return (await this.document(on)).value.spaces.some((space) =>
-        space.tabs.some(
-          (tab) =>
-            tab.id === local(tabId, on) &&
-            panes(tab).some((pane) => pane.terminal === local(address, on)),
-        ),
+      return (await this.document()).value.spaces.some((space) =>
+        space.tabs.some((tab) => tab.id === tabId && terminalsOf(tab).includes(address)),
       )
     } catch {
       return false
     }
+  }
+
+  /** Writes the layout that shows a terminal just started, or ends that terminal. */
+  private async place(
+    address: string,
+    spaceId: string,
+    tabId: string,
+    update: (doc: CoreDocument) => void,
+    authorized?: () => boolean,
+  ): Promise<void> {
+    try {
+      await this.write(update, authorized)
+    } catch (error) {
+      if (!(await this.committed(tabId, address))) await this.discard(address, error)
+    }
+    await this.born(address, spaceId, tabId)
   }
 
   async createSpace(
@@ -726,28 +690,15 @@ export class CoreLayout {
   ): Promise<{ spaceId: string; windowId: string }> {
     name = label(name)
     const snapshot = await this.snapshot()
-    const source = sourceSpaceId ? this.target(snapshot, sourceSpaceId).space : undefined
-    const on = source?.machine,
-      id = `s-${randomUUID()}`,
-      tab = `t-${randomUUID()}`
+    const source = sourceSpaceId ? spaceIn(snapshot.document, sourceSpaceId) : undefined
     const folder = source ? this.folderFor(snapshot, source, referenceWindowId) : {}
-    const started = await this.start(folder.cwd, on),
-      used = started.cwd || folder.cwd || '',
-      address = started.address
-    try {
-      await this.write(on, (doc) => {
-        doc.spaces.push({
-          id,
-          name: label(name),
-          folder: used,
-          tabs: [tabNode(tab, '', local(address, on))],
-        })
-      })
-    } catch (error) {
-      if (!(await this.committed(on, tab, address))) return this.discard(address, error)
-    }
-    await this.born(address, id, tab, on)
-    return { spaceId: qualify(id, on), windowId: qualify(tab, on) }
+    const spaceId = `s-${randomUUID()}`,
+      windowId = `t-${randomUUID()}`
+    const { address, cwd = folder.cwd || '' } = await this.start(folder.cwd)
+    await this.place(address, spaceId, windowId, (doc) => {
+      doc.spaces.push({ id: spaceId, name, folder: cwd, tabs: [tabNode(windowId, '', address)] })
+    })
+    return { spaceId, windowId }
   }
 
   async createWindow(
@@ -756,57 +707,37 @@ export class CoreLayout {
     referenceWindowId?: string,
   ): Promise<{ spaceId: string; windowId: string }> {
     name = label(name)
-    const snapshot = await this.snapshot(),
-      { space, on } = this.target(snapshot, spaceId)
-    const folder = this.folderFor(snapshot, space, referenceWindowId)
-    const id = `t-${randomUUID()}`,
-      started = await this.start(
-        folder.cwd,
-        on,
-        folder.terminal ? { cols: folder.terminal.cols, rows: folder.terminal.rows } : undefined,
-      ),
-      address = started.address
-    try {
-      await this.write(on, (doc) => {
-        const target = doc.spaces.find((item) => item.id === local(spaceId, on))
-        if (!target) throw changed()
-        target.tabs.push(tabNode(id, name, local(address, on)))
-      })
-    } catch (error) {
-      if (!(await this.committed(on, id, address))) return this.discard(address, error)
-    }
-    await this.born(address, spaceId, id, on)
-    return { spaceId, windowId: qualify(id, on) }
+    const snapshot = await this.snapshot()
+    const { cwd, terminal } = this.folderFor(
+      snapshot,
+      spaceIn(snapshot.document, spaceId),
+      referenceWindowId,
+    )
+    const windowId = `t-${randomUUID()}`
+    const { address } = await this.start(cwd, terminal)
+    await this.place(address, spaceId, windowId, (doc) => {
+      spaceIn(doc, spaceId).tabs.push(tabNode(windowId, name, address))
+    })
+    return { spaceId, windowId }
   }
 
   async renameSpace(spaceId: string, name: string): Promise<void> {
-    const { on } = this.target(await this.snapshot(), spaceId)
-    await this.write(on, (doc) => {
-      const target = doc.spaces.find((item) => item.id === local(spaceId, on))
-      if (!target) throw changed()
-      target.name = label(name)
+    await this.write((doc) => {
+      spaceIn(doc, spaceId).name = label(name)
     })
   }
 
   async renameWindow(spaceId: string, tabId: string, name: string): Promise<void> {
-    const { on } = this.target(await this.snapshot(), spaceId, tabId)
-    await this.write(on, (doc) => {
-      const target = doc.spaces
-        .find((item) => item.id === local(spaceId, on))
-        ?.tabs.find((item) => item.id === local(tabId, on))
-      if (!target) throw changed()
-      target.name = label(name)
+    this.findWindow(await this.snapshot(), spaceId, tabId)
+    await this.write((doc) => {
+      tabIn(spaceIn(doc, spaceId), tabId).name = label(name)
     })
   }
 
   private async endRemoved(addresses: string[]): Promise<void> {
     const latest = await this.snapshot()
     const retained = new Set(
-      latest.spaces.flatMap((space) =>
-        space.tabs.flatMap((tab) =>
-          panes(tab).flatMap((pane) => (pane.terminal ? [pane.terminal] : [])),
-        ),
-      ),
+      latest.document.spaces.flatMap((space) => space.tabs.flatMap(terminalsOf)),
     )
     const failures: string[] = []
     for (const address of new Set(addresses)) {
@@ -834,113 +765,65 @@ export class CoreLayout {
   }
 
   async closeSpace(spaceId: string): Promise<string[]> {
-    const snapshot = await this.snapshot(),
-      { space, on } = this.target(snapshot, spaceId)
-    const original = space.tabs.map((tab) => tab.id),
-      addresses = space.tabs.flatMap((tab) =>
-        panes(tab).flatMap((pane) => (pane.terminal ? [pane.terminal] : [])),
-      )
-    const originalValue = snapshot.documents
-      .find((item) => item.on === on)!
-      .value.spaces.find((item) => item.id === local(spaceId, on))!
-    await this.write(on, (doc) => {
-      const index = doc.spaces.findIndex((item) => item.id === local(spaceId, on))
-      if (index < 0) throw changed()
-      const current = doc.spaces[index]!
-      if (JSON.stringify(current.tabs) !== JSON.stringify(originalValue.tabs)) throw changed()
-      doc.spaces.splice(index, 1)
+    const space = spaceIn((await this.snapshot()).document, spaceId)
+    await this.write((doc) => {
+      const current = spaceIn(doc, spaceId)
+      if (JSON.stringify(current.tabs) !== JSON.stringify(space.tabs)) throw changed()
+      doc.spaces = doc.spaces.filter((item) => item !== current)
     })
-    await this.endRemoved(addresses)
-    return original
+    await this.endRemoved(space.tabs.flatMap(terminalsOf))
+    return space.tabs.map((tab) => tab.id)
   }
 
   async closeWindow(spaceId: string, tabId: string): Promise<void> {
-    const snapshot = await this.snapshot(),
-      { tab, on } = this.target(snapshot, spaceId, tabId)
-    const addresses = panes(tab!).flatMap((pane) => (pane.terminal ? [pane.terminal] : []))
-    const baseline = snapshot.documents
-      .find((item) => item.on === on)
-      ?.value.spaces.find((item) => item.id === local(spaceId, on))
-      ?.tabs.find((item) => item.id === local(tabId, on))
-    await this.write(on, (doc) => {
-      const space = doc.spaces.find((item) => item.id === local(spaceId, on)),
-        index = space?.tabs.findIndex((item) => item.id === local(tabId, on)) ?? -1
-      if (!space || index < 0) throw changed()
-      if (JSON.stringify(space.tabs[index]) !== JSON.stringify(baseline)) throw changed()
-      space.tabs.splice(index, 1)
-      if (!space.tabs.length) doc.spaces = doc.spaces.filter((item) => item !== space)
+    const tab = this.findWindow(await this.snapshot(), spaceId, tabId)
+    await this.write((doc) => {
+      const space = spaceIn(doc, spaceId),
+        current = tabIn(space, tabId)
+      if (JSON.stringify(current) !== JSON.stringify(tab)) throw changed()
+      closeTab(doc, space, current)
     })
-    await this.endRemoved(addresses)
+    await this.endRemoved(terminalsOf(tab))
   }
 
   async paneAction(
     spaceId: string,
     tabId: string,
     paneId: string,
-    action: PaneAction,
+    action: Exclude<PaneAction, { action: 'zoom' } | { action: 'focus' }>,
     authorized = () => true,
   ): Promise<CoreSnapshot> {
-    const snapshot = await this.snapshot(),
-      { tab, space, on } = this.target(snapshot, spaceId, tabId)
-    const original = panes(tab!).find((pane) => pane.id === paneId)
-    if (!original) throw changed()
+    const snapshot = await this.snapshot()
+    const tab = this.findWindow(snapshot, spaceId, tabId)
+    const pane = panes(tab).find((pane) => pane.id === paneId)
+    if (!pane) throw changed()
     if (!authorized()) throw new Error('Core operation was cancelled')
-    if (action.action === 'zoom') return snapshot
-    const id = `p-${randomUUID()}`
-    const source = snapshot.terminals.find((item) => item.address === original.terminal)
+    const source = snapshot.terminals.find((item) => item.address === pane.terminal)
     const address =
       action.action === 'split-right' || action.action === 'split-down'
         ? (
             await this.start(
-              source?.foreground?.cwd || source?.cwd || space.folder || undefined,
-              on,
-              source ? { cols: source.cols, rows: source.rows } : undefined,
+              source?.foreground?.cwd ||
+                source?.cwd ||
+                spaceIn(snapshot.document, spaceId).folder ||
+                undefined,
+              source,
             )
           ).address
         : undefined
-    try {
-      await this.write(
-        on,
-        (doc) => {
-          const currentSpace = doc.spaces.find((item) => item.id === local(spaceId, on)),
-            currentTab = currentSpace?.tabs.find((item) => item.id === local(tabId, on))
-          const node = currentTab && nodeAt(currentTab.root, local(paneId, on))
-          if (
-            !currentTab ||
-            !node ||
-            qualify(text(node.content?.terminal), on) !== (original.terminal || qualify('', on))
-          )
-            throw changed()
-          if (action.action === 'rename') node.title = label(action.name)
-          else if (action.action === 'close') {
-            if (currentTab.root.id === node.id)
-              currentTab.root = { id: currentTab.id, type: 'row', children: [] }
-            else if (!removeNode(currentTab.root, node.id)) throw changed()
-            if (!panes(currentTab).length)
-              currentSpace!.tabs = currentSpace!.tabs.filter((item) => item !== currentTab)
-            if (!currentSpace!.tabs.length)
-              doc.spaces = doc.spaces.filter((item) => item !== currentSpace)
-          } else {
-            if (node.type !== 'block') throw new Error('This Herdr layout cannot be split here')
-            const old = clone(node)
-            Object.keys(node).forEach((key) => {
-              delete node[key]
-            })
-            Object.assign(node, {
-              id: `split-${randomUUID()}`,
-              type: action.action === 'split-right' ? 'row' : 'column',
-              children: [old, terminalNode(local(address!, on), id)],
-            })
-          }
-        },
-        authorized,
-      )
-    } catch (error) {
-      if (!address) throw error
-      if (!(await this.committed(on, tabId, address))) return this.discard(address, error)
+    const update = (doc: CoreDocument) => {
+      const space = spaceIn(doc, spaceId),
+        current = tabIn(space, tabId),
+        node = nodeAt(current.root, paneId)
+      if (!node || text(node.content?.terminal) !== (pane.terminal || '')) throw changed()
+      if (action.action === 'rename') node.title = label(action.name)
+      else if (action.action === 'close') {
+        if (!closePane(doc, space, current, node.id)) throw changed()
+      } else splitNode(node, action.action === 'split-right' ? 'row' : 'column', address!)
     }
-    if (address) await this.born(address, spaceId, tabId, on)
-    if (action.action === 'close' && original.terminal) await this.endRemoved([original.terminal])
+    if (address) await this.place(address, spaceId, tabId, update, authorized)
+    else await this.write(update, authorized)
+    if (action.action === 'close' && pane.terminal) await this.endRemoved([pane.terminal])
     return this.snapshot()
   }
 
@@ -968,7 +851,7 @@ export class CoreLayout {
       path.some((item) => typeof item !== 'boolean')
     )
       throw new Error('Invalid Herdr split ratio')
-    const { tab, on } = this.target(await this.snapshot(), spaceId, tabId)
+    const tab = this.findWindow(await this.snapshot(), spaceId, tabId)
     const indices: number[] = []
     let index = 0
     for (const item of path) {
@@ -995,43 +878,31 @@ export class CoreLayout {
         throw changed()
       return { node, boundary }
     }
-    const original = locate(tab!.root)
-    const signature = JSON.stringify([
-      original.node.id,
-      original.node.type,
-      original.node.children!.map((child) => [child.id, child.hidden || false]),
-    ])
-    await this.write(
-      on,
-      (doc) => {
-        const currentTab = doc.spaces
-          .find((space) => space.id === local(spaceId, on))
-          ?.tabs.find((item) => item.id === local(tabId, on))
-        if (!currentTab) throw changed()
-        const current = locate(currentTab.root)
-        const currentSignature = JSON.stringify([
-          qualify(current.node.id, on),
-          current.node.type,
-          current.node.children!.map((child) => [qualify(child.id, on), child.hidden || false]),
-        ])
-        if (signature !== currentSignature) throw changed()
-        const shown = current.node
-          .children!.map((child, at) => ({
-            child,
-            at,
-            weight: Math.max(0.01, Number(child.size?.weight) || 1),
-          }))
-          .filter((item) => !item.child.hidden)
-        const before = shown.filter((item) => item.at <= current.boundary),
-          after = shown.filter((item) => item.at > current.boundary)
-        if (!before.length || !after.length) throw changed()
-        const left = before.reduce((sum, item) => sum + item.weight, 0),
-          right = after.reduce((sum, item) => sum + item.weight, 0)
-        for (const item of before) item.child.size = { weight: (item.weight / left) * ratio }
-        for (const item of after) item.child.size = { weight: (item.weight / right) * (1 - ratio) }
-      },
-      authorized,
-    )
+    const signature = (node: CoreNode) =>
+      JSON.stringify([
+        node.id,
+        node.type,
+        node.children!.map((child) => [child.id, child.hidden || false]),
+      ])
+    const expected = signature(locate(tab.root).node)
+    await this.write((doc) => {
+      const current = locate(tabIn(spaceIn(doc, spaceId), tabId).root)
+      if (signature(current.node) !== expected) throw changed()
+      const shown = current.node
+        .children!.map((child, at) => ({
+          child,
+          at,
+          weight: Math.max(0.01, Number(child.size?.weight) || 1),
+        }))
+        .filter((item) => !item.child.hidden)
+      const before = shown.filter((item) => item.at <= current.boundary),
+        after = shown.filter((item) => item.at > current.boundary)
+      if (!before.length || !after.length) throw changed()
+      const left = before.reduce((sum, item) => sum + item.weight, 0),
+        right = after.reduce((sum, item) => sum + item.weight, 0)
+      for (const item of before) item.child.size = { weight: (item.weight / left) * ratio }
+      for (const item of after) item.child.size = { weight: (item.weight / right) * (1 - ratio) }
+    }, authorized)
     return this.snapshot()
   }
 }

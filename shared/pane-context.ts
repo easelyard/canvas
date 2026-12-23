@@ -27,4 +27,7 @@ export interface PaneContext extends PaneRef {
  */
 export type PaneAction =
   | { action: 'rename'; name: string }
-  | { action: 'split-right' | 'split-down' | 'zoom' | 'close' | 'focus' }
+  | { action: 'split-right' | 'split-down' }
+  | { action: 'close' }
+  | { action: 'zoom' }
+  | { action: 'focus' }

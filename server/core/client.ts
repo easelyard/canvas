@@ -39,7 +39,6 @@ import {
   coreStatus,
   coreWindowMetadata,
   panes,
-  projectCoreSnapshot,
   projectTab,
   seenTurn,
   type CoreSnapshot,
@@ -233,14 +232,12 @@ class CoreWindowClient implements WindowTransport {
     // not before awaiting them; only sequenced snapshots replace native facts.
     if (this.state?.coreId === state.coreId && state !== this.state) {
       const terminals = nativeSnapshot ? state.terminals : this.state.terminals
-      state = projectCoreSnapshot({
-        ...(state.documentVersion < this.state.documentVersion ? this.state : state),
-        terminals,
-      })
+      const latest = state.documentVersion < this.state.documentVersion ? this.state : state
+      state = { ...latest, terminals }
     }
     // A tab can move between spaces without changing its identity or streams.
     const { tabId } = this.options
-    const space = state.spaces.find((space) => space.tabs.some((tab) => tab.id === tabId))
+    const space = state.document.spaces.find((space) => space.tabs.some((tab) => tab.id === tabId))
     const tab = space?.tabs.find((tab) => tab.id === tabId)
     if (!space || !tab) {
       this.finish({ exitCode: 0, reason: 'removed' })
@@ -272,7 +269,7 @@ class CoreWindowClient implements WindowTransport {
   /** The panes of a new snapshot whose program has exited, asking the core where in doubt. */
   private async endedPanes(state: CoreSnapshot) {
     const ended: Array<{ id: string; terminal: string }> = []
-    for (const tab of state.spaces.flatMap((space) => space.tabs)) {
+    for (const tab of state.document.spaces.flatMap((space) => space.tabs)) {
       for (const pane of panes(tab)) {
         if (!pane.terminal) continue
         const terminal = state.terminals.find((item) => item.address === pane.terminal)
@@ -568,7 +565,7 @@ class CoreWindowClient implements WindowTransport {
   }
 
   private notify(terminal: CoreTerminal, kind: 'attention' | 'done') {
-    const target = this.state?.spaces.flatMap((space) =>
+    const target = this.state?.document.spaces.flatMap((space) =>
       space.tabs.flatMap((tab) => {
         const pane = panes(tab).find((pane) => pane.terminal === terminal.address)
         return pane ? [{ space, tab, pane }] : []
@@ -947,7 +944,7 @@ class CoreWindowClient implements WindowTransport {
     if (!this.closed) {
       if (action.action.startsWith('split-')) {
         const previous = new Set(this.tab ? panes(this.tab).map((pane) => pane.id) : [])
-        const updated = state.spaces
+        const updated = state.document.spaces
           .flatMap((space) => space.tabs)
           .find((tab) => tab.id === this.options.tabId)
         this.focused = updated && panes(updated).find((pane) => !previous.has(pane.id))?.id
@@ -966,7 +963,7 @@ class CoreWindowClient implements WindowTransport {
   completionSnapshot() {
     if (this.closed || !this.state) return
     return {
-      windows: this.state.spaces.flatMap((space) =>
+      windows: this.state.document.spaces.flatMap((space) =>
         space.tabs.map((tab) =>
           coreWindowMetadata(
             this.state!,

@@ -190,7 +190,7 @@ test(
     // where the core itself runs, not in the fixture HOME (a local caller is never "from afar").
     const bare = await layout.createSpace('Bare')
     const bareSnapshot = await layout.snapshot()
-    const bareTab = bareSnapshot.spaces
+    const bareTab = bareSnapshot.document.spaces
       .find((item) => item.id === bare.spaceId)!
       .tabs.find((item) => item.id === bare.windowId)!
     const bareTerminal = bareSnapshot.terminals.find(
