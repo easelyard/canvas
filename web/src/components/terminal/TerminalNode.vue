@@ -1,51 +1,57 @@
 <script setup lang="ts">
-import { automations, windowAutomation } from '../../composables/terminal/window-automation'
-import { useI18n } from 'vue-i18n'
 import { computed, h, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
-import TerminalAssets, { loadTimeline } from './TerminalAssets.vue'
-import TerminalDropDown from './TerminalDropDown.vue'
-import { lazySurface } from '../../utils/lazy-surface'
-import CanvasCard from '../canvas/CanvasCard.vue'
-import { useMicaCover } from '../../composables/canvas/mica'
-import WindowTitle from '../workspace/WindowTitle.vue'
-import { windowLabel } from '../../utils/workspace/window-title'
-import PaneIndicators from './PaneIndicators.vue'
-import { useDnd } from '../../composables/workspace/dnd'
-import MobileKeyboard from './MobileKeyboard.vue'
-import { statusColor } from '../../utils/status'
-import { setCaptureVisible } from '../../composables/terminal/capture'
+import type { TerminalData } from '../../api/types'
 import { useCanvasJumps } from '../../composables/canvas/canvas-jumps'
-import { useTerminalPanels } from '../../composables/terminal/terminal-panels'
+import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
+import { useMicaCover } from '../../composables/canvas/mica'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { useDocumentFocus } from '../../composables/document-focus'
+import { setCaptureVisible } from '../../composables/terminal/capture'
 import { useCapturedApp } from '../../composables/terminal/captured-app'
-import CaptureToolbar from './CaptureToolbar.vue'
-import CapturedAppView from './CapturedAppView.vue'
-import CardContent from '../canvas/CardContent.vue'
 import { useMountedTerminal } from '../../composables/terminal/mounted-terminal'
+import { recordingIcons, useRecordingControl } from '../../composables/terminal/recording-control'
 import { useRequestedPane } from '../../composables/terminal/requested-pane'
 import { useTerminalCover } from '../../composables/terminal/terminal-cover'
-import '../../assets/css/terminal-grid.css'
-import { useDocumentFocus } from '../../composables/document-focus'
+import { useTerminalPanels } from '../../composables/terminal/terminal-panels'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
-import TerminalSettingsDialog from './TerminalSettingsDialog.vue'
-import ContentZoom from '../canvas/ContentZoom.vue'
-import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/terminal/terminal-header'
-import PaneContextMenu from './PaneContextMenu.vue'
-import AutomationBanner from '../automation/AutomationBanner.vue'
-import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { automations, windowAutomation } from '../../composables/terminal/window-automation'
+import { useDnd } from '../../composables/workspace/dnd'
 import { useWindowActions } from '../../composables/workspace/window-actions'
-import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
-import type { TerminalData } from '../../api/types'
+import { lazySurface } from '../../utils/lazy-surface'
+import { statusColor } from '../../utils/status'
+import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/terminal/terminal-header'
+import { windowLabel } from '../../utils/workspace/window-title'
+import AutomationBanner from '../automation/AutomationBanner.vue'
+import CanvasCard from '../canvas/CanvasCard.vue'
+import CardContent from '../canvas/CardContent.vue'
+import ContentZoom from '../canvas/ContentZoom.vue'
+import HeaderChip from '../canvas/HeaderChip.vue'
+import WindowTitle from '../workspace/WindowTitle.vue'
+import CapturedAppView from './CapturedAppView.vue'
+import CaptureToolbar from './CaptureToolbar.vue'
+import LiveDialog from './LiveDialog.vue'
+import MobileKeyboard from './MobileKeyboard.vue'
+import PaneContextMenu from './PaneContextMenu.vue'
+import PaneIndicators from './PaneIndicators.vue'
 import RecordButton from './RecordButton.vue'
 import RecordingCapNotice from './RecordingCapNotice.vue'
-import TerminalNotices from './TerminalNotices.vue'
-import TerminalState from './TerminalState.vue'
-import HeaderChip from '../canvas/HeaderChip.vue'
-import LiveDialog from './LiveDialog.vue'
 import StopRecordingDialog from './StopRecordingDialog.vue'
-import { recordingIcons, useRecordingControl } from '../../composables/terminal/recording-control'
+import TerminalAssets, { loadTimeline } from './TerminalAssets.vue'
+import TerminalDropDown from './TerminalDropDown.vue'
+import TerminalNotices from './TerminalNotices.vue'
+import TerminalSettingsDialog from './TerminalSettingsDialog.vue'
+import TerminalState from './TerminalState.vue'
+import '../../assets/css/terminal-grid.css'
+
+const props = defineProps<{ id: string; data: TerminalData }>()
+const { t } = useI18n()
+const scene = useCanvasScene()
+const { editing } = scene.layout
+
 // The editor stays out of the terminal bundle until it is opened, and loads with the shape its
 // surface shows meanwhile: a slow chunk never holds it blank.
 const loadComposer = () => import('./TerminalComposer.vue')
@@ -66,20 +72,9 @@ const TerminalComposer = lazySurface(loadComposer, () =>
       ),
   ),
 )
-const { t } = useI18n()
-const props = defineProps<{ id: string; data: TerminalData }>()
-const scene = useCanvasScene()
-const { editing } = scene.layout
+
 const hostContent = ref<InstanceType<typeof CardContent>>()
 const host = computed(() => hostContent.value?.element)
-const shortcuts = computed(() => [
-  ...(jumps.value.some(({ possible }) => possible) ? ['previous', 'next'] : []),
-  ...(mobileFocus.value && !appShowing.value ? ['keyboard'] : []),
-  ...(props.data.focus && !appShowing.value ? ['zoom'] : []),
-  ...(canCompose.value ? ['composer'] : []),
-  ...(canShowAssets.value ? ['assets'] : []),
-  ...(canRecord.value ? ['record'] : []),
-])
 const {
   effective: settings,
   overrides,
@@ -95,12 +90,27 @@ const captured = useCapturedApp(props.data.terminalId, mounted)
 const panels = useTerminalPanels(() => props.data, mounted)
 const { canCompose, canShowAssets, draft, unseen } = panels
 const { jumps, jump } = useCanvasJumps(props.id, () => !props.data.focus && !props.data.mobile)
+// Recording and streaming are built in, for every viewer: any card of a window that is there can
+// record or stream it, and one control says which of the two, if either, runs now.
+const recording = useRecordingControl(
+  () => props.data,
+  () => connected.value && props.data.available,
+)
+const { live } = recording
+// The live dialog asks the control's one stop dialog to stop the stream, as every mode stops.
+function stopLive() {
+  live.dialog.value = false
+  recording.stopOpen.value = true
+}
+
 const takenOver = computed(() => !!windowAutomation(props.data.terminalId)?.takeover)
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
 const muted = computed(() => dnd.windowMuted(props.data.terminalId))
 const mobilePreview = computed(() => props.data.mobile && !props.data.focus && !closed.value)
 const mobileFocus = computed(() => props.data.mobile && props.data.focus)
+const canRecord = computed(() => !closed.value && !mobilePreview.value)
+
 const composer = ref<InstanceType<typeof TerminalComposer>>()
 const assetsPanel = ref<InstanceType<typeof TerminalAssets>>()
 const appView = ref<InstanceType<typeof CapturedAppView>>()
@@ -128,23 +138,15 @@ const inputFocused = computed(
     !!host.value?.contains(activeElement.value),
 )
 const frameStatus = computed(() =>
-  muted.value
-    ? 'unknown'
-    : !closed.value && !props.data.runtimeOffline
-      ? props.data.status
-      : 'unknown',
+  muted.value || closed.value || props.data.runtimeOffline ? 'unknown' : props.data.status,
 )
 const transitionSurface = ref<HTMLElement>()
 useMicaCover(transitionSurface, () => covered.value)
-const resizeState = computed(() =>
-  !props.data.focus
-    ? 'passive'
-    : !status.value.focusResize
-      ? 'pending'
-      : status.value.focusResize.owned
-        ? 'owned'
-        : 'passive',
-)
+const resizeState = computed(() => {
+  const { focusResize } = status.value
+  if (props.data.focus && !focusResize) return 'pending'
+  return props.data.focus && focusResize?.owned ? 'owned' : 'passive'
+})
 const label = computed(() => windowLabel(props.data, status.value.focusedPaneId))
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
@@ -167,6 +169,14 @@ watch(
   },
   { immediate: true },
 )
+const shortcuts = computed(() => [
+  ...(jumps.value.some(({ possible }) => possible) ? ['previous', 'next'] : []),
+  ...(mobileFocus.value && !appShowing.value ? ['keyboard'] : []),
+  ...(props.data.focus && !appShowing.value ? ['zoom'] : []),
+  ...(canCompose.value ? ['composer'] : []),
+  ...(canShowAssets.value ? ['assets'] : []),
+  ...(canRecord.value ? ['record'] : []),
+])
 // A draft or unseen Assets mark their shortcuts, or the menu and its items when they are there;
 // each is read only while its shortcut is offered. A recording marks them as live, a dashcam as on.
 const attention = computed(() => ({
@@ -176,24 +186,15 @@ const attention = computed(() => ({
     ? { record: recording.kind.value === 'dashcam' ? ('on' as const) : ('live' as const) }
     : {}),
 }))
-// Recording and streaming are built in, for every viewer: any card of a window that is there can
-// record or stream it, and one control says which of the two, if either, runs now.
-const recording = useRecordingControl(
-  () => ({
-    runtimeId: props.data.runtimeId,
-    terminalId: props.data.terminalId,
-  }),
-  () => connected.value && !!props.data.available,
-)
-const { live } = recording
-// The live dialog asks the control's one stop dialog to stop the stream, as every mode stops.
-function stopLive() {
-  live.dialog.value = false
-  recording.stopOpen.value = true
-}
-const canRecord = computed(() => !closed.value && !mobilePreview.value)
 const composerLabel = computed(() =>
   draft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
+)
+const keyboardLabel = computed(() =>
+  t(
+    status.value.keyboardRequested
+      ? 'terminal.action.hideKeyboard'
+      : 'terminal.action.showKeyboard',
+  ),
 )
 function toggleKeyboard() {
   if (status.value.keyboardRequested) terminal.value?.blur()
@@ -213,9 +214,7 @@ const windowActions = useWindowActions(
     // Both reads use a live terminal, which a shown capture app covers.
     scannable: kept.value && connected.value && !appShowing.value,
   }),
-  () => {
-    settingsOpen.value = true
-  },
+  () => (settingsOpen.value = true),
 )
 function newWindow() {
   const { runtimeId, nativeSpaceId } = props.data
@@ -233,11 +232,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
     ? [
         {
           slot: 'keyboard',
-          label: t(
-            status.value.keyboardRequested
-              ? 'terminal.action.hideKeyboard'
-              : 'terminal.action.showKeyboard',
-          ),
+          label: keyboardLabel.value,
           icon: 'i-lucide-keyboard',
           disabled: takenOver.value,
           onSelect: toggleKeyboard,
@@ -299,13 +294,12 @@ const menu = computed<DropdownMenuItem[]>(() => [
   ...windowActions.items.value,
   windowActions.close.value,
 ])
-// A card whose terminal is not connected keeps its size: the terminal could not follow it.
-const resizable = computed(() => connected.value || closed.value)
 // A touch on a header toggle leaves the on-screen keyboard as it is.
 function keepKeyboard(event: PointerEvent) {
   if (props.data.mobile) event.preventDefault()
 }
 </script>
+
 <template>
   <CanvasCard
     :id="id"
@@ -344,7 +338,7 @@ function keepKeyboard(event: PointerEvent) {
     :ready="contentReady"
     :focus-content="focusContent"
     :fixed="data.overview || elsewhere"
-    :unresizable="!resizable"
+    :unresizable="!connected && !closed"
     :data-terminal-theme="terminalMode"
     :data-runtime-id="data.runtimeId"
     :data-terminal-id="data.terminalId"
@@ -403,16 +397,8 @@ function keepKeyboard(event: PointerEvent) {
         class="terminal-keyboard"
         :disabled="takenOver"
         icon="i-lucide-keyboard"
-        :title="
-          status.keyboardRequested
-            ? t('terminal.action.hideKeyboard')
-            : t('terminal.action.showKeyboard')
-        "
-        :aria-label="
-          status.keyboardRequested
-            ? t('terminal.action.hideKeyboard')
-            : t('terminal.action.showKeyboard')
-        "
+        :title="keyboardLabel"
+        :aria-label="keyboardLabel"
         :active="status.keyboardRequested"
         :aria-pressed="status.keyboardRequested"
         @pointerdown.prevent
