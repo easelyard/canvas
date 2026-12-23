@@ -519,9 +519,9 @@ async function stop() {
   watchers[Symbol.dispose]()
   automation[Symbol.dispose]()
   windowFiles.close()
-  await captures.close()
+  captures.close()
   await originPreviews.close()
-  await urlForwards.close()
+  urlForwards.close()
   await uploads.closeAll()
   // A stream ends before its window does, so the server is told it finished rather than lost.
   await live.close()

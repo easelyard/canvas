@@ -142,7 +142,7 @@ async function fixture(t: TestContext, onChange?: (terminalId: string) => void) 
   service = new CaptureService(store, { onChange })
   t.after(async () => {
     setMachines(undefined)
-    await service.close()
+    service.close()
     for (const ws of wsServer.clients) ws.terminate()
     for (const ws of relaySockets.clients) ws.terminate()
     for (const socket of upstreamSockets) socket.destroy()

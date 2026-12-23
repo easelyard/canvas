@@ -194,7 +194,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     })
   t.after(async () => {
     await previews.close()
-    await captures.close()
+    captures.close()
     await downloads.closeAll()
     await assets.close()
     for (const preview of machine.started.values())

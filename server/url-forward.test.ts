@@ -47,7 +47,7 @@ async function fixture(t: TestContext, prepare: Prepare = passedThrough, now?: (
   const { base } = await listen(server)
   t.after(async () => {
     setMachines(undefined)
-    await service.close()
+    service.close()
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     store.close()

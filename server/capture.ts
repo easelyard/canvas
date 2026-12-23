@@ -1,24 +1,26 @@
 import { randomBytes } from 'node:crypto'
-import { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
+import type {
+  IncomingHttpHeaders,
+  IncomingMessage,
+  OutgoingHttpHeaders,
+  ServerResponse,
+} from 'node:http'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 import type { CaptureDescriptor } from '../shared/capture.ts'
 import { captureRequestBase, normalizeCapturePublicBase } from './capture-address.ts'
-import { streamRequest } from './stream-http.ts'
+import {
+  forwardedHeaders,
+  proxyRequest,
+  proxyUpgrade,
+  refuseUpgrade,
+  returnedHeaders,
+  type ProxyTarget,
+} from './http-proxy.ts'
 import { LineSplitter } from './lines.ts'
 
 const PREFIX = '/api/capture/'
-const hop = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-])
 const cookieName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u
 const unavailable = 'Captured application unavailable'
 
@@ -70,9 +72,9 @@ interface Capture extends CapturePreparation {
   publicUrl: URL
   path?: string
   lastActivity: number
-  closing?: Promise<void>
   cookies: Map<string, AppCookie>
-  connections: Set<() => void>
+  /** What this capture serves right now: responses and upgraded sockets. */
+  open: Set<ServerResponse | Duplex>
 }
 interface AppCookie {
   name: string
@@ -145,7 +147,7 @@ export class CaptureService {
       connectionKey: connectionKey(connection),
       publicUrl,
       cookies: new Map(),
-      connections: new Set(),
+      open: new Set(),
       lastActivity: Date.now(),
     }
     this.captures.set(id, capture)
@@ -162,9 +164,7 @@ export class CaptureService {
         if (capture.terminalId) this.options.onChange?.(capture.terminalId)
         return { id, url }
       },
-      close: () => {
-        void this.remove(capture)
-      },
+      close: () => this.remove(capture),
     }
   }
   current(terminalId: string): CaptureDescriptor | null {
@@ -229,23 +229,20 @@ export class CaptureService {
         !this.valid(capture) ||
         (capture.idleTtlMs && Date.now() - capture.lastActivity >= capture.idleTtlMs)
       )
-        void this.remove(capture)
+        this.remove(capture)
   }
-  private remove(capture: Capture): Promise<void> {
-    if (capture.closing) return capture.closing
-    if (this.captures.get(capture.id) === capture) this.captures.delete(capture.id)
-    for (const cancel of capture.connections) cancel()
-    capture.connections.clear()
+  private remove(capture: Capture) {
+    if (!this.captures.delete(capture.id)) return
+    for (const open of capture.open) open.destroy()
+    capture.open.clear()
     capture.cookies.clear()
     capture.path = undefined
-    capture.closing = Promise.resolve()
     if (capture.terminalId) this.options.onChange?.(capture.terminalId)
     capture.onEnded?.()
-    return capture.closing
   }
   closeConnection(connectionId: string): void {
     for (const capture of this.captures.values())
-      if (capture.connection.id === connectionId) void this.remove(capture)
+      if (capture.connection.id === connectionId) this.remove(capture)
   }
   hasStaticPreview(id: string): boolean {
     const capture = this.captures.get(id)
@@ -265,13 +262,13 @@ export class CaptureService {
     capture.onStop?.()
     return true
   }
-  async close(): Promise<void> {
+  close() {
     if (this.closed) return
     this.closed = true
     clearInterval(this.timer)
     this.store.off('sessions', this.prune)
     this.store.off('change', this.prune)
-    await Promise.all([...this.captures.values()].map((capture) => this.remove(capture)))
+    for (const capture of this.captures.values()) this.remove(capture)
   }
   private target(
     request: IncomingMessage,
@@ -294,14 +291,25 @@ export class CaptureService {
       publicUrl: new URL(`api/capture/${capture.id}/`, base),
     }
   }
-  /** One request to the captured application: its own stream, closed with the request. */
-  private stream(capture: Capture) {
-    if (!this.valid(capture)) throw new CaptureError('capture-expired', 'Capture expired')
-    return machines().stream(capture.connection, {
-      kind: 'url',
-      host: '127.0.0.1',
-      port: capture.port,
-    })
+  /** The captured application, for one request; it is cut off when the capture ends. */
+  private serve(
+    request: IncomingMessage,
+    open: ServerResponse | Duplex,
+    { capture, path, publicUrl }: { capture: Capture; path: string; publicUrl: URL },
+  ): ProxyTarget {
+    capture.open.add(open)
+    open.once('close', () => capture.open.delete(open))
+    return {
+      path,
+      open: () =>
+        machines().stream(capture.connection, {
+          kind: 'url',
+          host: '127.0.0.1',
+          port: capture.port,
+        }),
+      requestHeaders: () => this.requestHeaders(request, capture, path, publicUrl),
+      responseHeaders: (headers) => this.responseHeaders(headers, capture, path, publicUrl),
+    }
   }
   private pruneCookies(capture: Capture): void {
     const now = Date.now()
@@ -363,24 +371,8 @@ export class CaptureService {
     capture: Capture,
     path: string,
     publicUrl: URL,
-    upgrade = false,
   ): OutgoingHttpHeaders {
-    const headers: OutgoingHttpHeaders = {}
-    const blocked = new Set([
-      ...hop,
-      ...String(request.headers.connection || '')
-        .toLowerCase()
-        .split(/\s*,\s*/u),
-      'cookie',
-      'authorization',
-      'host',
-      'origin',
-      'referer',
-      'forwarded',
-    ])
-    for (const [name, value] of Object.entries(request.headers))
-      if (!blocked.has(name) && !name.startsWith('x-forwarded-') && !name.startsWith('sec-fetch-'))
-        headers[name] = value
+    const headers = forwardedHeaders(request.headers)
     headers.host = publicUrl.host
     if (request.headers.origin) headers.origin = publicUrl.origin
     headers['x-forwarded-prefix'] = publicUrl.pathname.replace(/\/$/u, '')
@@ -400,30 +392,15 @@ export class CaptureService {
       .sort((a, b) => b.path.length - a.path.length)
       .map((cookie) => cookie.name + '=' + cookie.value)
     if (cookies.length) headers.cookie = cookies.join('; ')
-    if (upgrade) {
-      headers.connection = 'Upgrade'
-      headers.upgrade = 'websocket'
-    }
     return headers
   }
   private responseHeaders(
-    headers: IncomingMessage['headers'],
+    headers: IncomingHttpHeaders,
     capture: Capture,
     path: string,
     publicUrl: URL,
   ): OutgoingHttpHeaders {
-    const result: OutgoingHttpHeaders = {}
-    const blocked = new Set([
-      ...hop,
-      ...String(headers.connection || '')
-        .toLowerCase()
-        .split(/\s*,\s*/u),
-      'set-cookie',
-      'clear-site-data',
-      'service-worker-allowed',
-    ])
-    for (const [name, value] of Object.entries(headers))
-      if (!blocked.has(name)) result[name] = value
+    const result = returnedHeaders(headers)
     this.rememberCookies(headers['set-cookie'] || [], capture, path, publicUrl)
     if (headers.location) {
       try {
@@ -464,7 +441,7 @@ export class CaptureService {
       response.writeHead(404).end(unavailable)
       return true
     }
-    const { capture, path, publicUrl } = target
+    const { capture, publicUrl } = target
     const url = new URL(request.url, capture.publicUrl)
     const requestedMode = url.searchParams.get('canvas')
     const mode =
@@ -496,103 +473,32 @@ export class CaptureService {
         .end()
       return true
     }
-    const cancel = () => response.destroy()
-    capture.connections.add(cancel)
-    response.once('close', () => capture.connections.delete(cancel))
-    void this.stream(capture)
-      .then((stream) => {
-        if (response.destroyed) return stream.destroy()
-        const upstream = streamRequest(
-          stream,
-          {
-            method: request.method,
-            path,
-            headers: this.requestHeaders(request, capture, path, publicUrl),
-            timeoutMs: 30_000,
-          },
-          (incoming) => {
-            const headers = this.responseHeaders(incoming.headers, capture, path, publicUrl)
-            if (capture.preview === 'static' && (mode === 'raw' || mode === 'download')) {
-              if (mode === 'raw') headers['content-type'] = 'text/plain; charset=utf-8'
-              else headers['content-disposition'] = 'attachment'
-              headers['content-security-policy'] = "default-src 'none'; sandbox"
-            }
-            response.writeHead(incoming.statusCode || 502, headers)
-            incoming.once('error', cancel)
-            incoming.pipe(response)
-          },
-        )
-        response.once('close', () => upstream.destroy())
-        upstream.once('error', () => {
-          if (!response.headersSent) response.writeHead(502).end(unavailable)
-          else cancel()
-        })
-        request.pipe(upstream)
-      })
-      .catch(() => {
-        if (!response.headersSent) response.writeHead(502).end(unavailable)
-        else cancel()
-      })
+    const served = this.serve(request, response, target)
+    void proxyRequest(
+      request,
+      response,
+      {
+        ...served,
+        responseHeaders: (incoming) => {
+          const headers = served.responseHeaders(incoming)
+          if (mode === 'raw') headers['content-type'] = 'text/plain; charset=utf-8'
+          else if (mode === 'download') headers['content-disposition'] = 'attachment'
+          if (mode) headers['content-security-policy'] = "default-src 'none'; sandbox"
+          return headers
+        },
+      },
+      unavailable,
+    )
     return true
   }
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
     if (!request.url?.startsWith(PREFIX)) return false
     const target = this.target(request)
     if (!target || request.headers.upgrade?.toLowerCase() !== 'websocket') {
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, '404 Not Found')
       return true
     }
-    const { capture, path, publicUrl } = target
-    let upstreamSocket: Duplex | undefined
-    const cancel = () => socket.destroy()
-    capture.connections.add(cancel)
-    socket.on('error', cancel)
-    socket.once('close', () => {
-      capture.connections.delete(cancel)
-      upstreamSocket?.destroy()
-    })
-    void this.stream(capture)
-      .then((stream) => {
-        if (socket.destroyed) return stream.destroy()
-        const upstream = streamRequest(
-          stream,
-          {
-            path,
-            headers: this.requestHeaders(request, capture, path, publicUrl, true),
-            timeoutMs: 10_000,
-          },
-          (response) => {
-            response.destroy()
-            socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
-          },
-        )
-        socket.once('close', () => upstream.destroy())
-        upstream.once('upgrade', (response, peer, remaining) => {
-          upstreamSocket = peer
-          const headers = this.responseHeaders(response.headers, capture, path, publicUrl)
-          headers.connection = 'Upgrade'
-          headers.upgrade = 'websocket'
-          socket.write(
-            'HTTP/1.1 101 Switching Protocols\r\n' +
-              Object.entries(headers)
-                .filter(([, value]) => value !== undefined)
-                .flatMap(([name, value]) =>
-                  (Array.isArray(value) ? value : [value]).map((item) => `${name}: ${item}`),
-                )
-                .join('\r\n') +
-              '\r\n\r\n',
-          )
-          if (remaining.length) socket.write(remaining)
-          if (head.length) peer.write(head)
-          peer.on('error', cancel)
-          peer.once('close', cancel)
-          socket.pipe(peer)
-          peer.pipe(socket)
-        })
-        upstream.once('error', cancel)
-        upstream.end()
-      })
-      .catch(cancel)
+    void proxyUpgrade(socket, head, this.serve(request, socket, target))
     return true
   }
 }

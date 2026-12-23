@@ -1,26 +1,36 @@
 import { randomBytes } from 'node:crypto'
-import { type IncomingMessage, type ServerResponse, type OutgoingHttpHeaders } from 'node:http'
+import type {
+  IncomingHttpHeaders,
+  IncomingMessage,
+  OutgoingHttpHeaders,
+  ServerResponse,
+} from 'node:http'
 import { connect as tlsConnect } from 'node:tls'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
 import { isLoopbackHost } from '../shared/loopback.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
-import { streamRequest } from './stream-http.ts'
+import {
+  forwardedHeaders,
+  proxyRequest,
+  proxyUpgrade,
+  refuseUpgrade,
+  returnedHeaders,
+  type ProxyTarget,
+} from './http-proxy.ts'
 
 const PREFIX = '/api/forward/'
 const IDLE = 30 * 60_000
 const SANDBOX =
   "sandbox allow-scripts allow-forms allow-downloads allow-popups allow-modals; object-src 'none'"
-const hop = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-])
+/** A service's own word on who may embed or read it: the sandbox replaces it. */
+const EMBEDDING_POLICY = [
+  'content-security-policy',
+  'content-security-policy-report-only',
+  'x-frame-options',
+  'access-control-allow-credentials',
+  'access-control-allow-origin',
+]
 export function webUrl(value: unknown): URL {
   if (typeof value !== 'string' || value.length > 8192 || /[\x00-\x20\x7f]/u.test(value))
     throw new Error('Invalid web address')
@@ -45,8 +55,8 @@ interface Grant {
   port: number
   protocol: string
   used: number
-  active: number
-  connections: Set<() => void>
+  /** What this grant serves right now: responses and upgraded sockets. */
+  open: Set<ServerResponse | Duplex>
 }
 export interface OpenedUrl {
   url: string
@@ -57,7 +67,7 @@ export interface OpenedUrl {
 export class UrlForwardService {
   private grants = new Map<string, Grant>()
   private timer: ReturnType<typeof setInterval>
-  private closing?: Promise<void>
+  private closed = false
   private readonly store
   private readonly now
 
@@ -70,7 +80,7 @@ export class UrlForwardService {
     this.timer.unref()
   }
   open(connection: Connection, value: unknown, session: string): OpenedUrl {
-    if (this.closing) throw new Error('Web service closed')
+    if (this.closed) throw new Error('Web service closed')
     if (!this.store.hasSession(session)) throw new Error('Please sign in')
     const current = this.store.get<Connection>('connection', connection.id)
     if (!current || connectionKey(current) !== connectionKey(connection))
@@ -102,8 +112,7 @@ export class UrlForwardService {
         port,
         protocol: url.protocol,
         used: this.now(),
-        active: 0,
-        connections: new Set(),
+        open: new Set(),
       }
       this.grants.set(grant.id, grant)
     }
@@ -116,12 +125,12 @@ export class UrlForwardService {
       this.store.hasSession(grant.session) &&
       !!connection &&
       connectionKey(connection) === grant.connectionKey &&
-      (grant.active > 0 || this.now() - grant.used < IDLE)
+      (grant.open.size > 0 || this.now() - grant.used < IDLE)
     )
   }
   private remove(grant: Grant) {
     this.grants.delete(grant.id)
-    for (const cancel of grant.connections) cancel()
+    for (const open of grant.open) open.destroy()
   }
   private prune = () => {
     for (const grant of this.grants.values()) if (!this.valid(grant)) this.remove(grant)
@@ -131,12 +140,11 @@ export class UrlForwardService {
       if (grant.connectionId === connectionId) this.remove(grant)
   }
   close() {
-    return (this.closing ??= (async () => {
-      clearInterval(this.timer)
-      this.store.off('sessions', this.prune)
-      this.store.off('change', this.prune)
-      for (const grant of [...this.grants.values()]) this.remove(grant)
-    })())
+    this.closed = true
+    clearInterval(this.timer)
+    this.store.off('sessions', this.prune)
+    this.store.off('change', this.prune)
+    for (const grant of this.grants.values()) this.remove(grant)
   }
   private target(request: IncomingMessage) {
     const url = new URL(request.url || '/', 'http://canvas.invalid')
@@ -150,44 +158,39 @@ export class UrlForwardService {
     grant.used = this.now()
     return { grant, path: (match![2] || '/') + url.search }
   }
-  /** One loopback request on the machine: its own stream, closed with the request. */
-  private stream(grant: Grant) {
-    const connection = this.store.get<Connection>('connection', grant.connectionId)
-    if (!this.grants.has(grant.id) || !this.valid(grant) || !connection)
-      throw new Error('Web service expired')
-    return machines().stream(connection, { kind: 'url', host: grant.host, port: grant.port })
+  /** The service, for one request: a machine stream of its own, cut off when the grant ends. */
+  private serve(
+    request: IncomingMessage,
+    open: ServerResponse | Duplex,
+    { grant, path }: { grant: Grant; path: string },
+  ): ProxyTarget {
+    grant.open.add(open)
+    open.once('close', () => {
+      grant.used = this.now()
+      grant.open.delete(open)
+    })
+    return {
+      path,
+      open: () => this.stream(grant),
+      requestHeaders: () => this.requestHeaders(request, grant),
+      responseHeaders: (headers) => this.responseHeaders(headers, request, grant, path),
+    }
   }
-  private connect(grant: Grant, stream: Duplex) {
+  private async stream(grant: Grant): Promise<Duplex> {
+    const connection = this.store.get<Connection>('connection', grant.connectionId)!
+    const { host, port } = grant
+    const stream = await machines().stream(connection, { kind: 'url', host, port })
     if (grant.protocol !== 'https:') return stream
     return tlsConnect({
       socket: stream,
       servername: new URL(grant.origin).hostname.replace(/^\[|\]$/gu, ''),
     })
   }
-  private headers(request: IncomingMessage, grant: Grant, upgrade = false): OutgoingHttpHeaders {
-    const headers: OutgoingHttpHeaders = {}
-    const blocked = new Set([
-      ...hop,
-      ...String(request.headers.connection || '')
-        .toLowerCase()
-        .split(/\s*,\s*/u),
-      'cookie',
-      'authorization',
-      'host',
-      'origin',
-      'referer',
-      'forwarded',
-    ])
-    for (const [name, value] of Object.entries(request.headers))
-      if (!blocked.has(name) && !name.startsWith('x-forwarded-') && !name.startsWith('sec-fetch-'))
-        headers[name] = value
+  private requestHeaders(request: IncomingMessage, grant: Grant): OutgoingHttpHeaders {
+    const headers = forwardedHeaders(request.headers)
     headers.host = new URL(grant.origin).host
     if (request.headers.origin) headers.origin = grant.origin
     headers['x-forwarded-prefix'] = this.prefix(request, grant)
-    if (upgrade) {
-      headers.connection = 'Upgrade'
-      headers.upgrade = 'websocket'
-    }
     return headers
   }
   private prefix(request: IncomingMessage, grant: Grant) {
@@ -201,29 +204,12 @@ export class UrlForwardService {
     )
   }
   private responseHeaders(
-    headers: IncomingMessage['headers'],
+    headers: IncomingHttpHeaders,
     request: IncomingMessage,
     grant: Grant,
     path: string,
   ): OutgoingHttpHeaders {
-    const result: OutgoingHttpHeaders = {}
-    const blocked = new Set([
-      ...hop,
-      ...String(headers.connection || '')
-        .toLowerCase()
-        .split(/\s*,\s*/u),
-      'set-cookie',
-      'content-security-policy',
-      'content-security-policy-report-only',
-      'x-frame-options',
-      'access-control-allow-credentials',
-      'access-control-allow-origin',
-      'clear-site-data',
-      'service-worker-allowed',
-    ])
-    for (const [name, value] of Object.entries(headers)) {
-      if (!blocked.has(name)) result[name] = value
-    }
+    const result = returnedHeaders(headers, EMBEDDING_POLICY)
     if (headers.location) {
       try {
         const location = new URL(headers.location, grant.origin + path)
@@ -260,109 +246,22 @@ export class UrlForwardService {
         .end()
       return true
     }
-    const { grant, path } = target
-    grant.active++
-    const cancel = () => response.destroy()
-    grant.connections.add(cancel)
-    let done = false
-    const finish = () => {
-      if (done) return
-      done = true
-      grant.active--
-      grant.used = this.now()
-      grant.connections.delete(cancel)
-    }
-    response.once('close', finish)
-    void this.stream(grant)
-      .then((stream) => {
-        if (response.destroyed) return stream.destroy()
-        const upstream = streamRequest(
-          this.connect(grant, stream),
-          {
-            method: request.method,
-            path,
-            headers: this.headers(request, grant),
-            timeoutMs: 30_000,
-          },
-          (incoming) => {
-            response.writeHead(
-              incoming.statusCode || 502,
-              this.responseHeaders(incoming.headers, request, grant, path),
-            )
-            incoming.once('error', () => response.destroy())
-            incoming.pipe(response)
-          },
-        )
-        response.once('close', () => upstream.destroy())
-        upstream.once('error', () => {
-          if (response.destroyed) return
-          if (!response.headersSent) response.writeHead(502).end('Web service unavailable')
-          else response.destroy()
-        })
-        request.pipe(upstream)
-      })
-      .catch(() => {
-        if (response.destroyed) return
-        if (!response.headersSent) response.writeHead(502).end('Web service unavailable')
-        else response.destroy()
-      })
+    void proxyRequest(
+      request,
+      response,
+      this.serve(request, response, target),
+      'Web service unavailable',
+    )
     return true
   }
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
     if (!request.url?.startsWith(PREFIX)) return false
     const target = this.target(request)
     if (!target || request.headers.upgrade?.toLowerCase() !== 'websocket') {
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, '404 Not Found')
       return true
     }
-    const { grant, path } = target
-    grant.active++
-    const cancel = () => socket.destroy()
-    grant.connections.add(cancel)
-    let upstreamSocket: Duplex | undefined
-    socket.on('error', cancel)
-    socket.once('close', () => {
-      grant.active--
-      grant.used = this.now()
-      grant.connections.delete(cancel)
-      upstreamSocket?.destroy()
-    })
-    void this.stream(grant)
-      .then((stream) => {
-        if (socket.destroyed) return stream.destroy()
-        const upstream = streamRequest(
-          this.connect(grant, stream),
-          { path, headers: this.headers(request, grant, true), timeoutMs: 10_000 },
-          (response) => {
-            response.destroy()
-            socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
-          },
-        )
-        socket.once('close', () => upstream.destroy())
-        upstream.on('upgrade', (response, peer, remaining) => {
-          upstreamSocket = peer
-          const headers = this.responseHeaders(response.headers, request, grant, path)
-          headers.connection = 'Upgrade'
-          headers.upgrade = 'websocket'
-          socket.write(
-            'HTTP/1.1 101 Switching Protocols\r\n' +
-              Object.entries(headers)
-                .filter(([, value]) => value !== undefined)
-                .map(([name, value]) => `${name}: ${value}`)
-                .join('\r\n') +
-              '\r\n\r\n',
-          )
-          if (remaining.length) socket.write(remaining)
-          if (head.length) peer.write(head)
-          peer.on('error', cancel)
-          peer.once('close', cancel)
-          socket.pipe(peer)
-          peer.pipe(socket)
-        })
-        upstream.once('error', () => socket.destroy())
-        upstream.end()
-      })
-      .catch(() => socket.destroy())
+    void proxyUpgrade(socket, head, this.serve(request, socket, target))
     return true
   }
 }
