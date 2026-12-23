@@ -8,14 +8,14 @@
 //
 // A socket that drops resumes its run with the run token, which keeps what viewers already saw;
 // when the server no longer holds that run, another begins under the same stream. A window whose
-// connection goes away is opened again, as a recording opens it, and the stream follows it.
+// connection goes away is opened again, as a recording opens it, and the stream follows it. Either
+// may go or come back without the other: a run without its window shows its last screen.
 //
 // The credential per server lives here, in Canvas's store, never in the CLI's files and never in
 // a browser beyond the one link its owner visits to claim it.
 import WebSocket from 'ws'
 import type { FrameData } from './herdr/wire.ts'
 import type { Store } from './state.ts'
-import type { LiveTerminal } from './live-terminal.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { TerminalMode } from '../shared/terminal-theme.ts'
 import {
@@ -37,6 +37,7 @@ import {
   liveStreams,
   liveUpdateStream,
 } from './live-api.ts'
+import { WindowFollower } from './window-follower.ts'
 import { CastClock, CastFrames, castHeader, castLine } from './recording-cast.ts'
 
 /** How long a socket may take to open before its first connection counts as refused. */
@@ -95,15 +96,15 @@ function streamSocket(value: string | undefined): string | undefined {
 
 /**
  * One socket to the server's producer endpoint, and what the screen looks like as it last sent
- * it. A connection that opens begins with the stream's header and a full frame, so whatever it
+ * it. A socket that opens begins with the stream's header and a full frame, so whatever it
  * missed is shown again rather than replayed.
  */
-class Connection {
+class ProducerSocket {
   private readonly opening = Promise.withResolvers<void>()
   private connected = false
   /** Takes each grid the window shows; one the socket cannot take now is dropped. */
   readonly frames: CastFrames
-  /** Event times count from this connection's first event. */
+  /** Event times count from this socket's first event. */
   private readonly clock = new CastClock(performance.now())
 
   private readonly socket
@@ -162,15 +163,13 @@ interface Session {
   /** The producer endpoint of that run, with its tokens. */
   wsUrl: string
   startedAt: number
-  terminal?: LiveTerminal
-  attached?: DisposableStack
-  connection?: Connection
-  /** The newest screen, sent to a connection as it opens. */
+  follower: WindowFollower
+  socket?: ProducerSocket
+  /** The newest screen, sent to a socket as it opens. */
   grid?: FrameData
-  closing: boolean
-  /** How many times the socket has been attached, for the wait before the next. */
+  /** The wait before the next socket, and how many failed since the last one that opened. */
+  retry?: ReturnType<typeof setTimeout>
   attempt: number
-  timer?: ReturnType<typeof setTimeout>
   /** The once-a-second report of how long the stream has run. */
   pulse?: ReturnType<typeof setInterval>
 }
@@ -193,11 +192,6 @@ export class LiveService {
     this.options = options
     options.terminals.windowState({
       message: (terminalId) => this.state(terminalId),
-    })
-    // A window opened again while its stream waited for it is taken up at once.
-    options.terminals.opened.subscribe((terminal) => {
-      const session = this.sessions.get(terminal.terminalId)
-      if (session) this.attach(session, terminal)
     })
   }
 
@@ -381,17 +375,28 @@ export class LiveService {
       runToken: answer.run_token,
       wsUrl: socket,
       startedAt: Date.now(),
-      closing: false,
       attempt: 0,
+      follower: new WindowFollower({
+        terminalId,
+        store: this.options.store,
+        terminals: this.options.terminals,
+        delays: this.options.reopenMs ?? REOPEN_MS,
+        attach: (shown) =>
+          shown.proc.screen.subscribe(({ grid }) => {
+            session.grid = grid
+            session.socket?.frames.show(grid)
+          }),
+        removed: () => void this.stop(terminalId),
+      }),
     }
     this.sessions.set(terminalId, session)
-    this.attach(session, terminal)
+    session.follower.take(terminal)
     try {
       await this.open(session)
     } catch {
       if (!this.isCurrent(session)) throw new LiveError('live-unavailable')
       this.sessions.delete(terminalId)
-      this.detach(session)
+      this.end(session)
       throw new LiveError('live-refused')
     }
     // A stream that runs counts its time for every browser's menu, as a recording's state does.
@@ -417,12 +422,10 @@ export class LiveService {
   }
 
   private end(session: Session) {
-    session.closing = true
-    clearTimeout(session.timer)
+    clearTimeout(session.retry)
     clearInterval(session.pulse)
-    this.detach(session)
-    session.connection?.close()
-    session.connection = undefined
+    session.follower[Symbol.dispose]()
+    session.socket?.close()
   }
 
   /** Whether the session is still its window's: one that was stopped is not. */
@@ -432,51 +435,41 @@ export class LiveService {
 
   /** Opens the server's producer socket for this session's run; ending the session closes it. */
   private async open(session: Session) {
-    const socket = this.options.connect?.(session.wsUrl) ?? socketFor(session.wsUrl)
-    const connection = new Connection(
-      socket,
+    const { grid, follower } = session
+    const socket = new ProducerSocket(
+      this.options.connect?.(session.wsUrl) ?? socketFor(session.wsUrl),
       this.options.store.settings().terminalTheme,
-      session.grid
-        ? { cols: session.grid.width, rows: session.grid.height }
-        : { cols: session.terminal?.cols ?? 80, rows: session.terminal?.rows ?? 24 },
-      () => this.lost(session, connection),
+      grid
+        ? { cols: grid.width, rows: grid.height }
+        : { cols: follower.terminal?.cols ?? 80, rows: follower.terminal?.rows ?? 24 },
+      () => this.lost(session),
     )
-    session.connection = connection
+    session.socket = socket
     try {
-      await connection.opened()
+      await socket.opened()
       if (!this.isCurrent(session)) throw new Error('The stream was stopped')
     } catch (error) {
-      session.connection = undefined
-      connection.close()
+      session.socket = undefined
+      socket.close()
       throw error
     }
     session.attempt = 0
-    if (session.grid) connection.frames.show(session.grid)
+    if (session.grid) socket.frames.show(session.grid)
   }
 
-  /** The socket dropped: the same run is taken up again once the server knows it may be. */
-  private lost(session: Session, connection: Connection) {
-    if (connection !== session.connection) return
-    session.connection = undefined
-    if (session.closing || this.sessions.get(session.terminalId) !== session) return
-    this.retry(session)
-  }
-  private retry(session: Session) {
-    if (session.timer || session.closing || this.sessions.get(session.terminalId) !== session)
-      return
+  /** The session has no socket: the same run is taken up again after a while. */
+  private lost(session: Session) {
+    if (!this.isCurrent(session)) return
+    session.socket = undefined
     const delays = this.options.reopenMs ?? REOPEN_MS
     const wait = delays[Math.min(session.attempt++, delays.length - 1)]
-    session.timer = setTimeout(() => {
-      session.timer = undefined
-      void this.resume(session)
-    }, wait)
-    session.timer.unref()
+    session.retry = setTimeout(() => void this.resume(session), wait)
+    session.retry.unref()
   }
 
   private async resume(session: Session) {
-    if (session.closing || this.sessions.get(session.terminalId) !== session) return
     const server = this.server(session.server.id)
-    if (!server?.installId || !session.terminal) return void (await this.stop(session.terminalId))
+    if (!server?.installId) return void (await this.stop(session.terminalId))
     try {
       let answer
       try {
@@ -505,61 +498,7 @@ export class LiveService {
       session.wsUrl = socket
       await this.open(session)
     } catch {
-      this.retry(session)
-    }
-  }
-
-  /** Takes the window's screen, holding it open as a recording does. */
-  private attach(session: Session, terminal: LiveTerminal) {
-    if (
-      session.terminal === terminal ||
-      terminal.closed ||
-      this.stopping ||
-      this.sessions.get(session.terminalId) !== session
-    )
-      return
-    this.detach(session)
-    const attached = new DisposableStack()
-    attached.use(terminal.hold((removed) => this.away(session, terminal, removed)))
-    attached.use(terminal.proc.screen.subscribe(({ grid }) => this.screen(session, grid)))
-    session.terminal = terminal
-    session.attached = attached
-  }
-  private detach(session: Session) {
-    session.attached?.dispose()
-    session.attached = undefined
-    session.terminal = undefined
-  }
-  private screen(session: Session, grid: FrameData) {
-    session.grid = grid
-    session.connection?.frames.show(grid)
-  }
-  /** The window closed: removed, its stream ends; otherwise it is opened again. */
-  private away(session: Session, terminal: LiveTerminal, removed: boolean) {
-    if (session.terminal !== terminal) return
-    this.detach(session)
-    if (session.closing || this.sessions.get(session.terminalId) !== session) return
-    if (removed) void this.stop(session.terminalId)
-    else this.reopen(session)
-  }
-  private reopen(session: Session) {
-    const delays = this.options.reopenMs ?? REOPEN_MS
-    const attempt = session.attempt++
-    const wait = delays[Math.min(attempt, delays.length - 1)]
-    const timer = setTimeout(() => void this.tryOpen(session), wait)
-    timer.unref()
-    session.timer = timer
-  }
-  private async tryOpen(session: Session) {
-    session.timer = undefined
-    if (session.closing || this.sessions.get(session.terminalId) !== session || session.terminal)
-      return
-    try {
-      this.attach(session, await this.options.terminals.open(session.terminalId))
-    } catch {
-      if (!this.options.store.terminal(session.terminalId)) await this.stop(session.terminalId)
-      else if (this.sessions.get(session.terminalId) === session && !session.terminal)
-        this.reopen(session)
+      this.lost(session)
     }
   }
 

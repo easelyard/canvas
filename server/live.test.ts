@@ -67,6 +67,7 @@ const grid = (text: string, width: number, height: number): FrameData => ({
 /** A window that shows whatever grid a test gives it. */
 function fakeWindow(connectionId: string, terminalId: string, cols = 20, rows = 3) {
   const screen = new Latest<{ grid: FrameData; mouse: never[] }>()
+  let holder: ((removed: boolean) => void) | undefined
   const terminal = {
     connectionId,
     terminalId,
@@ -74,12 +75,20 @@ function fakeWindow(connectionId: string, terminalId: string, cols = 20, rows = 
     rows,
     closed: false,
     proc: { screen },
-    hold: () => ({ [Symbol.dispose]() {} }),
+    hold: (closed: (removed: boolean) => void) => {
+      holder = closed
+      return { [Symbol.dispose]: () => (holder = undefined) }
+    },
   }
   return {
     terminal: terminal as unknown as LiveTerminal,
     show: (text: string, width = cols, height = rows) =>
       screen.set({ grid: grid(text, width, height), mouse: [] }),
+    /** The connection is lost, not the window, which opens again as another terminal. */
+    lose: () => {
+      terminal.closed = true
+      holder?.(false)
+    },
   }
 }
 
@@ -91,7 +100,7 @@ async function fixture(t: TestContext, reopenMs = [1]) {
   const connection = createTestConnection(store)
   const runtime = createTestRuntime(store, connection)
   const terminalId = registerTerminal(store, runtime.id, 'window')
-  const window = fakeWindow(connection.id, terminalId)
+  let window = fakeWindow(connection.id, terminalId)
   const published: (LiveState | object)[] = []
   const sockets: TestSocket[] = []
   const requests: { url: URL; method: string; body?: unknown }[] = []
@@ -100,7 +109,10 @@ async function fixture(t: TestContext, reopenMs = [1]) {
     opened,
     windowState: () => {},
     publish: async (_terminalId: string, message: object) => void published.push(message),
-    open: async () => window.terminal,
+    open: async () => {
+      if (window.terminal.closed) window = fakeWindow(connection.id, terminalId)
+      return window.terminal
+    },
   } as Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
   const answers: { answer?: Record<string, unknown> } = {}
   // What each producer socket does once the service has made it.
@@ -144,7 +156,9 @@ async function fixture(t: TestContext, reopenMs = [1]) {
   return {
     service,
     terminalId,
-    window,
+    get window() {
+      return window
+    },
     sockets,
     requests,
     published,
@@ -282,6 +296,24 @@ test('a socket that never opens is tried again after growing waits', async (t) =
   await settle()
   assert.equal(f.sockets.length, 2)
 })
+
+for (const [first, second] of [
+  ['socket', 'window'],
+  ['window', 'socket'],
+])
+  test(`a stream survives losing its ${first} and then its ${second}`, async (t) => {
+    const f = await fixture(t, [20])
+    await f.service.start(f.terminalId, 'asciinema.org')
+    if (first === 'socket') f.sockets[0]!.drop()
+    f.window.lose()
+    if (first === 'window') f.sockets[0]!.drop()
+    await settle()
+    assert(f.service.current(f.terminalId))
+    assert.equal(f.sockets.length, 2)
+    f.window.show('back')
+    await settle()
+    assert(events(f.sockets[1]!).some(([, code, data]) => code === 'o' && data.includes('back')))
+  })
 
 test('a server names no address but one Canvas can use', async (t) => {
   // A page of another scheme is not a link, and a socket of another scheme is not a socket.

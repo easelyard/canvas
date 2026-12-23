@@ -45,6 +45,7 @@ import { assetNameValue } from '../shared/assets.ts'
 import type { TerminalMode } from '../shared/terminal-theme.ts'
 import { logType, logIdentifier } from '../shared/log-line.ts'
 import { warn } from './log.ts'
+import { WindowFollower } from './window-follower.ts'
 import {
   CastClock,
   CastFrames,
@@ -126,9 +127,6 @@ export type RecordingTerminals = Pick<
 /** One window's recording: what it writes, and to which segment. */
 class Recorder {
   readonly segments: Segment[] = []
-  terminal?: LiveTerminal
-  /** Subscriptions to the terminal, and its hold. */
-  private attached?: DisposableStack
   private file?: FileHandle
   private pending = ''
   private writes: Promise<void> = Promise.resolve()
@@ -137,15 +135,15 @@ class Recorder {
   /** Recording time before the current attachment, and when that began. */
   private base: number
   private since?: number
-  /** Takes each grid the window shows. */
-  readonly frames: CastFrames
+  private readonly frames: CastFrames
   /** What each agent was last doing, for markers when it changes. */
   private statuses?: Map<string, string>
   nearCap = false
   /** Recording time its viewers were last told its size at, so they hear of it every second. */
   publishedAt = 0
+  /** What keeps it recording: the window it follows, and the tick that writes it. */
+  follower?: WindowFollower
   timer?: ReturnType<typeof setInterval>
-  reopening?: { timer: ReturnType<typeof setTimeout>; attempt: number }
 
   readonly directory
   readonly meta
@@ -187,21 +185,25 @@ class Recorder {
     }
   }
 
-  attach(terminal: LiveTerminal, attached: DisposableStack) {
-    this.terminal = terminal
-    this.attached = attached
+  /** Records the terminal until disposed; recording time stops while the window is away. */
+  attach(terminal: LiveTerminal): Disposable {
+    if (this.meta.connection !== terminal.runtime.connectionName) {
+      this.meta.connection = terminal.runtime.connectionName
+      void this.persist()
+    }
     this.since = performance.now()
     this.statuses = undefined
-  }
-  /** The window is away: nothing more arrives, and recording time stops until it is back. */
-  detach() {
-    this.attached?.dispose()
-    this.attached = undefined
-    this.terminal = undefined
-    // The last screen it was shown is recorded now rather than lost with the frame's timer.
-    this.frames.flush()
-    if (this.since !== undefined) this.base += performance.now() - this.since
-    this.since = undefined
+    const attached = new DisposableStack()
+    attached.defer(() => {
+      // The last screen it was shown is recorded now rather than lost with its frame's timer.
+      this.frames.flush()
+      this.base = this.now()
+      this.since = undefined
+    })
+    attached.use(terminal.proc.screen.subscribe(({ grid }) => this.frames.show(grid)))
+    attached.use(terminal.proc.metadata.subscribe((metadata) => this.metadata(metadata)))
+    attached.use(terminal.written.subscribe((data) => this.input(data)))
+    return attached
   }
 
   private event(code: CastCode, data: string) {
@@ -212,14 +214,14 @@ class Recorder {
   }
 
   /** What was written into the window, kept only when the recording keeps input. */
-  input(data: string) {
+  private input(data: string) {
     if (this.meta.input && data) this.event('i', data)
   }
   marker(label: string) {
     this.event('m', label)
   }
   /** A marker for each agent whose state changed; the first metadata only sets where they stand. */
-  metadata(metadata: WindowMetadata) {
+  private metadata(metadata: WindowMetadata) {
     if (metadata.name !== this.meta.window) {
       this.meta.window = metadata.name
       void this.persist()
@@ -310,9 +312,7 @@ class Recorder {
   /** Stops writing; what is on disk stays. */
   async close() {
     clearInterval(this.timer)
-    clearTimeout(this.reopening?.timer)
-    this.reopening = undefined
-    this.detach()
+    this.follower?.[Symbol.dispose]()
     await this.flush()
     await (this.writes = this.writes
       .then(async () => {
@@ -349,11 +349,6 @@ export class RecordingService {
     this.options = options
     options.terminals.windowState({
       message: (terminalId) => this.state(terminalId),
-    })
-    // A window opened by a browser while its recorder waited for it is taken up at once.
-    options.terminals.opened.subscribe((terminal) => {
-      const recorder = this.recorders.get(terminal.terminalId)
-      if (recorder) this.attach(recorder, terminal)
     })
   }
 
@@ -406,8 +401,7 @@ export class RecordingService {
     )
     this.recorders.set(terminalId, recorder)
     const begun = recorder.begin(this.options.store.settings().terminalTheme)
-    this.run(recorder)
-    this.attach(recorder, terminal)
+    this.run(recorder).take(terminal)
     this.publish(terminalId)
     await begun
     // A recording that cannot write is refused at once, not stopped by its first tick.
@@ -472,63 +466,6 @@ export class RecordingService {
     return true
   }
 
-  private attach(recorder: Recorder, terminal: LiveTerminal) {
-    // A recorder stopped while its window opened again does not take the window up.
-    if (
-      recorder.terminal === terminal ||
-      terminal.closed ||
-      this.stopping ||
-      this.recorders.get(recorder.meta.terminalId) !== recorder
-    )
-      return
-    recorder.detach()
-    clearTimeout(recorder.reopening?.timer)
-    recorder.reopening = undefined
-    const attached = new DisposableStack()
-    attached.use(terminal.hold((removed) => this.away(recorder, terminal, removed)))
-    attached.use(terminal.proc.screen.subscribe(({ grid }) => recorder.frames.show(grid)))
-    attached.use(terminal.proc.metadata.subscribe((metadata) => recorder.metadata(metadata)))
-    attached.use(terminal.written.subscribe((data) => recorder.input(data)))
-    recorder.attach(terminal, attached)
-  }
-  /** The window closed: removed, its recording ends; otherwise it is opened again. */
-  private away(recorder: Recorder, terminal: LiveTerminal, removed: boolean) {
-    if (recorder.terminal !== terminal) return
-    recorder.detach()
-    if (this.stopping || this.recorders.get(recorder.meta.terminalId) !== recorder) return
-    if (removed) void this.end(recorder, true)
-    else this.reopen(recorder)
-  }
-  private reopen(recorder: Recorder) {
-    const attempt = recorder.reopening ? recorder.reopening.attempt + 1 : 0
-    const delays = this.options.reopenMs ?? REOPEN_MS
-    const timer = setTimeout(
-      () => void this.tryOpen(recorder),
-      delays[Math.min(attempt, delays.length - 1)],
-    )
-    timer.unref()
-    recorder.reopening = { timer, attempt }
-  }
-  private async tryOpen(recorder: Recorder) {
-    if (
-      this.stopping ||
-      this.recorders.get(recorder.meta.terminalId) !== recorder ||
-      recorder.terminal
-    )
-      return
-    const { terminalId } = recorder.meta
-    if (!this.options.store.terminal(terminalId)) return void (await this.end(recorder, true))
-    try {
-      const terminal = await this.options.terminals.open(terminalId)
-      this.named(recorder, terminal.runtime.connectionName)
-      this.attach(recorder, terminal)
-    } catch {
-      if (!this.options.store.terminal(terminalId)) await this.end(recorder, true)
-      else if (this.recorders.get(recorder.meta.terminalId) === recorder && !recorder.terminal)
-        this.reopen(recorder)
-    }
-  }
-
   /** A recording that fails with no one asking says so, once, to every browser. */
   private fail(recorder: Recorder) {
     this.options.terminals.announce({
@@ -539,13 +476,6 @@ export class RecordingService {
       failure: 'recording',
     })
     return this.end(recorder, false)
-  }
-
-  /** The connection's name as last seen, kept for a save after it is gone. */
-  private named(recorder: Recorder, connection: string) {
-    if (recorder.meta.connection === connection) return
-    recorder.meta.connection = connection
-    void recorder.persist()
   }
 
   /**
@@ -572,8 +502,8 @@ export class RecordingService {
     )
   }
 
-  /** Writes, rotates, trims and checks each recording on one tick. */
-  private run(recorder: Recorder) {
+  /** Follows the recording's window, and writes, rotates, trims and checks it on one tick. */
+  private run(recorder: Recorder): WindowFollower {
     const segmentMs = this.options.segmentMs ?? SEGMENT_MS
     let busy = false
     recorder.timer = setInterval(() => {
@@ -584,6 +514,14 @@ export class RecordingService {
         .finally(() => (busy = false))
     }, this.options.tickMs ?? TICK_MS)
     recorder.timer.unref()
+    return (recorder.follower = new WindowFollower({
+      terminalId: recorder.meta.terminalId,
+      store: this.options.store,
+      terminals: this.options.terminals,
+      delays: this.options.reopenMs ?? REOPEN_MS,
+      attach: (terminal) => recorder.attach(terminal),
+      removed: () => void this.end(recorder, true),
+    }))
   }
   private async tick(recorder: Recorder, segmentMs: number) {
     if (this.recorders.get(recorder.meta.terminalId) !== recorder) return
@@ -729,8 +667,7 @@ export class RecordingService {
         }
         this.recorders.set(terminalId, recorder)
         void recorder.rotate(this.options.store.settings().terminalTheme)
-        this.run(recorder)
-        void this.tryOpen(recorder)
+        void this.run(recorder).open()
       } catch {
         // It stays on disk for the next start to try again.
         warn('CANVAS_RECORDING', 'recording', {
