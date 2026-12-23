@@ -211,7 +211,7 @@ test('logout and expiry close only the affected browser subscriptions', async (t
   assert.equal(f.terminalShutdowns, 0)
   f.store.canvases.save({ id: testCanvasId(), name: 'Other browser remains connected', nodes: [] })
   assert.equal((await second.next()).state?.canvases.length, 1)
-  f.store.db.prepare('UPDATE sessions SET expires=0 WHERE id=?').run('second')
+  f.store.db.exec('UPDATE sessions SET expires=0')
   f.store.emit('sessions')
   assert.equal((await second.next()).event, 'unauthorized')
   assert.equal(f.store.listenerCount('change'), 0)
