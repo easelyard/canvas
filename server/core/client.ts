@@ -934,6 +934,8 @@ class CoreWindowClient implements WindowTransport {
       this.resizeStreams()
       return {}
     }
+    // Core announces the new pane while the action still runs, so what it adds is known by before.
+    const previous = new Set(panes(this.tab!).map((pane) => pane.id))
     const state = await this.options.layout.paneAction(
       this.options.spaceId,
       this.options.tabId,
@@ -943,7 +945,6 @@ class CoreWindowClient implements WindowTransport {
     )
     if (!this.closed) {
       if (action.action.startsWith('split-')) {
-        const previous = new Set(this.tab ? panes(this.tab).map((pane) => pane.id) : [])
         const updated = state.document.spaces
           .flatMap((space) => space.tabs)
           .find((tab) => tab.id === this.options.tabId)

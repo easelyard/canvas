@@ -1244,3 +1244,24 @@ test('a focus pane action makes the named pane the focused one', async (t) => {
     /Pane changed/u,
   )
 })
+
+test('the pane a split makes gets the keyboard, though its event arrives first', async (t) => {
+  const f = fixture(true)
+  const client = await open(t, f, ['PANE0', 'PANE1'], { cols: 60 })
+  let focused: string | undefined
+  client.paneFocus.subscribe((paneId) => (focused = paneId))
+  const bootId = client.completionSnapshot()!.state.bootId
+  t.mock.method(f.layout, 'paneAction', async () => {
+    f.terminals.push({ ...f.terminal, address: 't3', pid: 125 })
+    f.document.spaces[0]!.tabs[0]!.root.children!.push({
+      id: 'third',
+      type: 'block',
+      content: { terminal: 't3' },
+    })
+    f.controls.documentVersion++
+    await f.event('doc', {})
+    return f.layout.snapshot()
+  })
+  await client.paneAction({ bootId, paneId: 'second', name: '' }, { action: 'split-right' })
+  assert.equal(focused, 'third')
+})

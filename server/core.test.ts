@@ -326,6 +326,10 @@ test(
           .terminals[0]!.panes.length === 2 && frame?.panes.length === 2,
       'native split did not reach metadata and paint',
     )
+    await until(
+      () => !!frame?.panes.find((pane) => pane.id !== context().paneId)?.active,
+      'the new pane did not get the keyboard',
+    )
     assert.equal(
       new Set(
         (await layout.snapshot()).terminals
