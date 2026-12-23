@@ -61,10 +61,11 @@ const { single, file, version, older, filename, url, show, showVersion } = useAs
   asset,
   storageKey,
 )
-/** Shows a file and moves focus into it. */
-function open(path: string) {
+const focusContent = () => (fileView.value ?? filesContent.value)?.focus()
+/** Shows a file, or the list of them, and moves focus into it. */
+function open(path: string | null) {
   show(path)
-  if (!mobilePreview.value) void nextTick(() => fileView.value?.focus())
+  if (!mobilePreview.value) void nextTick(focusContent)
 }
 const display = useLocalStorage<AssetDisplay>(() => `${storageKey.value}:display`, 'icons', {
   writeDefaults: false,
@@ -76,14 +77,13 @@ const { position, count, beside } = useFileSteps(
   () => asset.value.files,
   () => file.value?.path,
 )
-/** By its buttons, which a click reaches by reading the card, or by a key, which also keeps focus. */
-function step(offset: -1 | 1, keyboard = false) {
+/** Steps to the file beside this one. Focus in the file shown goes on to the next. */
+function step(offset: -1 | 1) {
   const next = beside(offset)
   if (!next) return
-  if (keyboard) {
-    readAsset(asset.value)
-    open(next.path)
-  } else show(next.path)
+  readAsset(asset.value)
+  if (fileView.value?.$el.contains(document.activeElement)) open(next.path)
+  else show(next.path)
 }
 /** Whether ← and → are the card's: nothing lies over it, and its layout is not being edited. */
 const keysStep = computed(
@@ -104,7 +104,7 @@ function onStepKeydown(event: KeyboardEvent) {
   event.stopPropagation()
   if (!beside(offset)) return
   event.preventDefault()
-  step(offset, true)
+  step(offset)
 }
 // Maximized, the card steps from wherever focus is.
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
@@ -232,7 +232,7 @@ const summary = computed(() =>
     }"
     :preview="mobilePreview"
     :ready="!!(fileView ?? filesContent)"
-    :focus-content="() => (fileView ?? filesContent)?.focus()"
+    :focus-content="focusContent"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
     @click.capture="readAsset(asset)"
@@ -248,7 +248,7 @@ const summary = computed(() =>
         size="xs"
         :title="t('assets.back')"
         :aria-label="t('assets.back')"
-        @click="show(null)"
+        @click="open(null)"
       />
       <span v-else class="file-icon">
         <FileIcon
@@ -304,7 +304,7 @@ const summary = computed(() =>
       :zoom="data.focus ? zoom : 100"
       :reading="reading"
       @reading="remember"
-      @step="step($event, true)"
+      @step="step"
     />
     <!-- Every click in a list does something: its first click only picks it (CardContent's layer). -->
     <CardContent
