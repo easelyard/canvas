@@ -42,7 +42,7 @@ test('terminal presentation dimensions are shared across canvases while position
     windowId = 'generation:@1'
   store.put('connection', { id: connectionId, name: 'Connection', transport: 'local' })
   store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
-  const terminalId = store.registerTerminal(runtimeId, 'space', windowId, 'Build')
+  const terminalId = store.directory.register(runtimeId, 'space', windowId, 'Build')
   const key = terminalId
   const node = (_id: string, width = 900) => ({
     id: terminalId,
@@ -115,7 +115,7 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
   try {
     store.put('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
     store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
-    const key = store.registerTerminal(runtimeId, 'space', windowId, 'Build')
+    const key = store.directory.register(runtimeId, 'space', windowId, 'Build')
     assert.deepEqual(store.canvases.windowSize(key), { width: 1082, height: 678 })
     for (const [index, width] of [640, 800].entries()) {
       const id = testCanvasId()
@@ -124,7 +124,7 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
         name: `Canvas ${index}`,
         nodes: [
           {
-            id: store.registerTerminal(runtimeId, 'space', windowId, 'Build'),
+            id: store.directory.register(runtimeId, 'space', windowId, 'Build'),
             type: 'terminal',
             x: index * 100,
             y: 0,
@@ -229,7 +229,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   store.put('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
   store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
   const note = createTestNote(store, { title: 'Note', color: 'blue' })
-  const terminalId = store.registerTerminal(runtimeId, 'space', windowId, 'Build')
+  const terminalId = store.directory.register(runtimeId, 'space', windowId, 'Build')
   store.canvases.save({
     id,
     name: 'Fixture',

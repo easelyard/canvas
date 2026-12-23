@@ -320,7 +320,7 @@ export class AutomationService implements Disposable {
   }
   /** Keeps the window for people (收回 enters this too): a takeover of it ends at once. */
   setExclusive(window: TerminalRef, on: boolean) {
-    if (!this.store.terminal(window.terminalId)) return false
+    if (!this.store.directory.find(window.terminalId)) return false
     this.records.setExclusive(window, on)
     return true
   }
@@ -331,7 +331,7 @@ export class AutomationService implements Disposable {
     const { prompt } = pending
     if (answer === 'preset-view' && prompt.access !== 'read') return false
     const session = this.records.session(prompt.sessionId)
-    if (!session || (pending.target && !this.store.terminal(pending.target.terminalId))) {
+    if (!session || (pending.target && !this.store.directory.find(pending.target.terminalId))) {
       this.settle(pending, 'deny')
       return false
     }
@@ -423,7 +423,7 @@ export class AutomationService implements Disposable {
       const session = sessions.get(sessionId)
       if (
         !session ||
-        (pending.target && !this.store.terminal(pending.target.terminalId)) ||
+        (pending.target && !this.store.directory.find(pending.target.terminalId)) ||
         (operation
           ? this.workspace.decision(session, operation, scope) === 'deny'
           : this.terminalDecision(session, pending.prompt, access) === 'deny')
@@ -441,7 +441,7 @@ export class AutomationService implements Disposable {
         request.released = released.get(request.input.terminalId)
       } else if (
         request.reads &&
-        (!this.store.terminal(request.reads.terminalId) ||
+        (!this.store.directory.find(request.reads.terminalId) ||
           (!request.allowedOnce && !this.mayRead(session, request.reads)))
       )
         request.why = 'unauthorized'
@@ -633,7 +633,7 @@ export class AutomationService implements Disposable {
       if (window) {
         const listing = await this.listing(connection)
         if (listing.status !== 'online') throw new Refused('automation-offline')
-        if (!this.store.terminal(window.id)) throw new Refused('automation-target-not-found')
+        if (!this.store.directory.find(window.id)) throw new Refused('automation-target-not-found')
       }
       // A CLI gone meanwhile starts nothing.
       signal.throwIfAborted()
@@ -759,7 +759,7 @@ export class AutomationService implements Disposable {
     if (request.action === 'release') {
       // Giving control back only needs the session's recorded ownership, even offline.
       const id = parseId('terminal', request.target)
-      if (!id || !this.store.terminal(id)) throw new Refused('automation-target-not-found')
+      if (!id || !this.store.directory.find(id)) throw new Refused('automation-target-not-found')
       signal.throwIfAborted()
       return { released: this.records.release({ terminalId: id }, 'release', session.id) }
     }
@@ -771,7 +771,8 @@ export class AutomationService implements Disposable {
     // session still runs. Everything the request did before was waiting or reading.
     const gate = () => {
       signal.throwIfAborted()
-      if (!this.store.terminal(window.terminalId)) throw new Refused('automation-target-not-found')
+      if (!this.store.directory.find(window.terminalId))
+        throw new Refused('automation-target-not-found')
       return this.current(session)
     }
     switch (request.action) {
@@ -957,7 +958,8 @@ export class AutomationService implements Disposable {
     const answer = await this.ask(current, resolved, access, socket, signal)
     if (answer === 'expired') throw new Refused('automation-timeout')
     if (answer === 'deny') throw new Refused('automation-denied')
-    if (!this.store.terminal(window.terminalId)) throw new Refused('automation-target-not-found')
+    if (!this.store.directory.find(window.terminalId))
+      throw new Refused('automation-target-not-found')
     return !allowed(this.current(session))
   }
 
@@ -1089,7 +1091,7 @@ export class AutomationService implements Disposable {
   private async resolve(target: string): Promise<Resolved> {
     const id = parseId('terminal', target)
     if (!id) throw new Refused('automation-target-not-found')
-    const window = this.store.terminal(id)
+    const window = this.store.directory.find(id)
     if (!window) throw new Refused('automation-target-not-found')
     const connection = this.store.requireRuntime(window.runtimeId).runtime
     const snapshot = await this.listing(connection)
@@ -1147,7 +1149,7 @@ export class AutomationService implements Disposable {
   }
 
   private targetNames(terminalId: string): AutomationLogTarget | undefined {
-    const terminal = this.store.terminal(terminalId)
+    const terminal = this.store.directory.find(terminalId)
     if (!terminal) return
     const { runtime } = this.store.requireRuntime(terminal.runtimeId)
     return {

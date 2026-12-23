@@ -17,9 +17,9 @@ test('window read times are ordered, survive restarts and leave with their windo
   })
   const runtime = createTestRuntime(store, createTestConnection(store)),
     otherRuntime = createTestRuntime(store, createTestConnection(store))
-  const one = store.registerTerminal(runtime.id, 's', 'one', 'One'),
-    two = store.registerTerminal(runtime.id, 's', 'two', 'Two'),
-    otherOne = store.registerTerminal(otherRuntime.id, 's', 'one', 'Other')
+  const one = store.directory.register(runtime.id, 's', 'one', 'One'),
+    two = store.directory.register(runtime.id, 's', 'two', 'Two'),
+    otherOne = store.directory.register(otherRuntime.id, 's', 'one', 'Other')
   const revision = store.revision
   store.canvases.markWindowRead(one)
   store.canvases.markWindowRead(two)
@@ -40,7 +40,7 @@ test('window read times are ordered, survive restarts and leave with their windo
   store.close()
   store = new Store(path)
   assert.deepEqual(store.snapshot().windowReads, reads)
-  store.removeTerminal(one)
+  store.directory.remove(one)
   store.canvases.markWindowRead(one)
   assert.deepEqual(
     store.snapshot().windowReads,

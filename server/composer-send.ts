@@ -77,7 +77,9 @@ export async function sendComposer(
       open: async () => (await assets.read(asset.id))?.body,
     })
   }
-  const { connection, runtime } = store.requireRuntime(store.requireTerminal(terminalId).runtimeId)
+  const { connection, runtime } = store.requireRuntime(
+    store.directory.require(terminalId).runtimeId,
+  )
   const current = () => {
     const draft = store.contents.composer(target)
     return draft?.id === composer.id && draft.version === composer.version

@@ -328,7 +328,7 @@ export class AutomationRecords {
       .get(session, terminal)
   }
   objectName(id: string) {
-    if (isId('terminal', id)) return this.store.terminal(id)?.name ?? ''
+    if (isId('terminal', id)) return this.store.directory.find(id)?.name ?? ''
     if (isId('canvas', id)) return this.store.canvases.get(id)?.name ?? ''
     if (isId('asset', id)) return this.store.assets.get(id)?.name ?? ''
     if (isId('runtime', id)) return this.store.resolveRuntime(id)?.runtime.name ?? ''
@@ -592,7 +592,7 @@ export class AutomationRecords {
       false,
     )
     const revoke = this.db.prepare('DELETE FROM automation_grants WHERE terminal_id=?')
-    for (const space of this.store.directory(runtimeId))
+    for (const space of this.store.directory.spaces(runtimeId))
       for (const { id: terminalId } of space.terminals) {
         changed = this.releaseRow({ terminalId }, 'lost') || changed
         changed = !!revoke.run(terminalId).changes || changed
@@ -612,7 +612,7 @@ export class AutomationRecords {
         'SELECT terminal_id FROM automation_grants UNION SELECT terminal_id FROM automation_takeovers',
       )
       .all()) {
-      const terminal = this.store.terminal(String(row.terminal_id))
+      const terminal = this.store.directory.find(String(row.terminal_id))
       if (terminal) ids.add(terminal.runtimeId)
     }
     return ids
@@ -702,8 +702,7 @@ export class AutomationRecords {
     )
   }
   /** Directory changes remove all authority over a retired ID. Historical rows keep it. */
-  removeWindows(runtimeId: string, terminalIds: readonly string[]) {
-    const closed = new Set(terminalIds)
+  removeWindows(runtimeId: string, closed: ReadonlySet<string>) {
     let changed = this.end(
       (session) => session.runtimeId === runtimeId && closed.has(session.terminalId ?? ''),
       'terminal',

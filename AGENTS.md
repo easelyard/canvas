@@ -5,7 +5,7 @@ Single-account terminal canvas for existing herdr windows.
 - Use Node.js 26 LTS via nvm, native TypeScript with explicit .ts imports, npm, TypeScript, Vue 3, VueFlow and the cell painter.
 - A Connection is one machine (one OS user) with 0..N Runtimes (herdr-core or herdr TUI). Herdr
   owns the native spaces, tabs and panes. A terminal (`cvt_…`) follows one tab in one runtime
-  (`cvu_…`). Resolve terminal IDs through Store, including for automation. A failed listing leaves
+  (`cvu_…`). Resolve terminal IDs through `store.directory`, including for automation. A failed listing leaves
   the directory intact. Only confirmed closures and complete snapshots retire references.
 - The machine runs one `canvas connect`; the server reaches the machine only through it, over the
   `/api/connect` WebSocket: JSON control frames and, for every byte stream (terminal, file, inbox,

@@ -124,7 +124,7 @@ export class ContentRecords {
     using transaction = this.store.begin()
     let owner: string
     if ('composer' in context) {
-      if (!this.store.terminal(context.composer.terminalId)) return false
+      if (!this.store.directory.find(context.composer.terminalId)) return false
       owner = this.ensureComposer(context.composer).id
     } else {
       owner = context.noteId
@@ -161,7 +161,7 @@ export class ContentRecords {
     files: readonly StoredFile[],
   ): Attachment[] | undefined {
     using transaction = this.store.begin()
-    if (!this.store.terminal(target.terminalId)) return
+    if (!this.store.directory.find(target.terminalId)) return
     const attachments = this.referenceFiles(this.ensureComposer(target).id, files)
     if (!attachments) return
     transaction.commit()
@@ -219,7 +219,7 @@ export class ContentRecords {
   updateComposer(target: TerminalRef, content: string): ComposerView {
     const { terminalId } = target
     using transaction = this.store.begin()
-    if (!this.store.terminal(terminalId)) throw new Error('Window not found')
+    if (!this.store.directory.find(terminalId)) throw new Error('Window not found')
     const current = this.currentComposer(target)
     if (current.content === content) return current
     const { attachments, ...composer } = {

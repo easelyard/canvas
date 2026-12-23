@@ -57,7 +57,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
   const { id: runtimeId } = createTestRuntime(store, createTestConnection(store))
-  const terminalId = store.registerTerminal(runtimeId, 'space', 'w1', 'Build')
+  const terminalId = store.directory.register(runtimeId, 'space', 'w1', 'Build')
   const note = createTestNote(store, { x: 600, y: 60 })
   const canvas = store.canvases.save({
     id: testCanvasId(),

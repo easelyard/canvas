@@ -41,7 +41,7 @@ export class TerminalManager {
     this.reads = reads
     this.normalSize = normalSize
     this.intake = new NotificationIntake(
-      (runtimeId, nativeTabId) => store.findTerminalId(runtimeId, nativeTabId),
+      (runtimeId, nativeTabId) => store.directory.idOf(runtimeId, nativeTabId),
       reads,
       (connection) => this.owner(connection),
       (connectionId, runtimeId) =>
@@ -128,7 +128,7 @@ export class TerminalManager {
    * shows or holds it (LiveTerminal.hold).
    */
   async open(terminalId: string): Promise<LiveTerminal> {
-    const { runtimeId, nativeTabId, nativeSpaceId } = this.store.requireTerminal(terminalId)
+    const { runtimeId, nativeTabId, nativeSpaceId } = this.store.directory.require(terminalId)
     const { runtime: connection } = this.store.requireRuntime(runtimeId)
     this.assertOpenable(connection)
     if (!this.entries.has(terminalId)) {
@@ -140,7 +140,7 @@ export class TerminalManager {
     }
     const terminal = await this.entries.get(terminalId)!
     this.assertOpenable(connection)
-    this.store.requireTerminal(terminalId)
+    this.store.directory.require(terminalId)
     if (terminal.closed) throw new Error('Terminal is detaching; reconnect in a moment')
     if (terminal.connectionKey !== connectionKey(connection))
       throw new Error('Terminal connection changed')
@@ -156,7 +156,7 @@ export class TerminalManager {
     const handle = await openTerminal(connection, nativeSpaceId, nativeTabId).catch(
       async (error) => {
         // A recorder may be the only viewer. Confirm a missing tab even without an active watch.
-        if (!this.stopped && this.store.terminal(terminalId))
+        if (!this.stopped && this.store.directory.find(terminalId))
           topology(this.store, connection, await snapshot(connection))
         throw error
       },
@@ -166,7 +166,7 @@ export class TerminalManager {
       const { cols, rows } = this.normalSize(terminalId)
       transport = await handle.connect(cols, rows)
       this.assertOpenable(connection)
-      this.store.requireTerminal(terminalId)
+      this.store.directory.require(terminalId)
       const terminal = new LiveTerminal({
         connection,
         terminalId,
@@ -181,7 +181,7 @@ export class TerminalManager {
           this.intake.observe(terminal.runtime)
           this.listingChanges.emit(connection.connectionId)
         },
-        onRemoved: () => this.store.removeTerminal(terminalId),
+        onRemoved: () => this.store.directory.remove(terminalId),
         states: this.states,
         onReadFocus: () => this.store.canvases.markWindowRead(terminalId),
       })
@@ -229,7 +229,12 @@ export class TerminalManager {
   }
   private async paneClient(terminalId: string) {
     const terminal = await this.entry(terminalId)
-    if (!terminal || terminal.closed || !terminal.clients.size || !this.store.terminal(terminalId))
+    if (
+      !terminal ||
+      terminal.closed ||
+      !terminal.clients.size ||
+      !this.store.directory.find(terminalId)
+    )
       throw new Error('Open this window first')
     return terminal.proc
   }

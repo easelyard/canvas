@@ -62,7 +62,7 @@ async function fixture(
   const runtime = createTestRuntime(store, connection)
   store.access.addSession('first-session')
   store.access.addSession('other-session')
-  const terminalId = store.registerTerminal(runtime.id, 'space', 'window', 'Build')
+  const terminalId = store.directory.register(runtime.id, 'space', 'window', 'Build')
   const downloads = new OpenDownloadService({
     createUpload: (input) => assets.begin(input),
     readTemporary: (id) => assets.readTemporary(id),
@@ -91,7 +91,7 @@ async function fixture(
     {
       paneMap: async (id: string) => {
         const result = await options.paneMap?.()
-        return store.terminal(id) ? result : undefined
+        return store.directory.find(id) ? result : undefined
       },
     } as unknown as TerminalManager,
     {

@@ -37,7 +37,7 @@ const nameSchema = z
 
 const associated = (store: Store, value: z.infer<typeof associationSchema> | null | undefined) => {
   if (value && !store.resolveRuntime(value.runtimeId)) throw new Error('Runtime not found')
-  if (value?.terminalId && store.terminal(value.terminalId)?.runtimeId !== value.runtimeId)
+  if (value?.terminalId && store.directory.find(value.terminalId)?.runtimeId !== value.runtimeId)
     throw new Error('Terminal not found')
   return value ?? undefined
 }

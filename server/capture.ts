@@ -113,7 +113,7 @@ export class CaptureService {
     if (!this.store.access.hasSession(options.session))
       throw new CaptureError('capture-sign-in', 'Please sign in')
     const current = this.store.get<Connection>('connection', connection.id)
-    const terminal = options.terminalId && this.store.terminal(options.terminalId)
+    const terminal = options.terminalId && this.store.directory.find(options.terminalId)
     const runtimeExists =
       options.terminalId === undefined ||
       (terminal && this.store.resolveRuntime(terminal.runtimeId)?.connection.id === connection.id)
@@ -218,7 +218,7 @@ export class CaptureService {
       !this.closed &&
       this.captures.get(capture.id) === capture &&
       this.store.access.hasSession(capture.session) &&
-      (capture.terminalId === undefined || !!this.store.terminal(capture.terminalId)) &&
+      (capture.terminalId === undefined || !!this.store.directory.find(capture.terminalId)) &&
       !!connection &&
       connectionKey(connection) === capture.connectionKey
     )

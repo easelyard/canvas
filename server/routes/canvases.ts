@@ -38,7 +38,7 @@ import {
 
 /** A card may only use the id issued for this live window. */
 function validReferences(store: Store, nodes: Canvas['nodes']) {
-  return nodes.every((node) => !isTerminalNode(node) || !!store.terminal(node.id))
+  return nodes.every((node) => !isTerminalNode(node) || !!store.directory.find(node.id))
 }
 
 const standaloneNoteSchema = noteCreateSchema.pick({ title: true, content: true, color: true })

@@ -30,7 +30,7 @@ export const recordingApi = new Hono<AppEnv>().post(
     const recordings = options.recordings
     if (!recordings) return c.json({ error: 'Recording unavailable' }, 404)
     const request = actionSchema.parse(await c.req.json())
-    store.requireTerminal(terminalId)
+    store.directory.require(terminalId)
     switch (request.action) {
       case 'start':
         // A window is recorded or streamed, never both; the record control hides one while the

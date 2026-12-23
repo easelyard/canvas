@@ -30,7 +30,7 @@ const runtimePath = '/api/runtimes/:runtimeId'
 const terminalPath = '/api/terminals/:terminalId'
 const reference = (store: Store, runtimeId: string, id?: string) => {
   if (!id) return
-  const tab = store.requireTerminal(id)
+  const tab = store.directory.require(id)
   if (tab.runtimeId !== runtimeId) throw new Error('Terminal not found')
   return tab
 }
@@ -43,7 +43,7 @@ export const windowsApi = new Hono<AppEnv>()
     const target = { terminalId: c.req.param('terminalId') }
     const mark = parseWriteMark(c.req.header('canvas-write'))
     const subject = `composer/${target.terminalId}`
-    if (!store.terminal(target.terminalId)) return c.json({ error: 'Window not found' }, 404)
+    if (!store.directory.find(target.terminalId)) return c.json({ error: 'Window not found' }, 404)
     const { base, content } = composerWriteSchema.parse(await c.req.json())
     if (store.automation.takeover(target)) return c.json(taken, 409)
     if (!order.fresh(mark, subject, ['content']).length)
@@ -72,7 +72,7 @@ export const windowsApi = new Hono<AppEnv>()
   .get(`${terminalPath}/pane-map`, async (c) => {
     const { store, terminals } = c.var.app
     const session = c.var.session
-    store.requireTerminal(c.req.param('terminalId'))
+    store.directory.require(c.req.param('terminalId'))
     const result = await terminals.paneMap(c.req.param('terminalId'))
     if (!store.access.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return result ? c.json(result) : c.json({ error: 'Open this window first' }, 409)
@@ -84,7 +84,7 @@ export const windowsApi = new Hono<AppEnv>()
       .object({ pane: paneContextSchema.optional() })
       .strict()
       .parse(await c.req.json())
-    const { connection } = store.requireRuntime(store.requireTerminal(terminalId).runtimeId)
+    const { connection } = store.requireRuntime(store.directory.require(terminalId).runtimeId)
     const path = await terminals.workingDirectory(terminalId, pane)
     if (!path) return c.json({ error: 'Working directory unavailable' }, 409)
     // The path is still useful for copying when the machine has no SSH endpoint.
@@ -92,7 +92,7 @@ export const windowsApi = new Hono<AppEnv>()
       .then(sanitizeEditorAuthority)
       .catch(() => undefined)
     if (!store.access.hasSession(c.var.session)) return c.json({ error: 'Please sign in' }, 401)
-    if (!store.terminal(terminalId)) return c.json({ error: 'Terminal changed' }, 409)
+    if (!store.directory.find(terminalId)) return c.json({ error: 'Terminal changed' }, 409)
     return c.json({ path, authority })
   })
   .post(`${terminalPath}/pane-context`, async (c) => {
@@ -115,7 +115,7 @@ export const windowsApi = new Hono<AppEnv>()
   .post(`${terminalPath}/pane-action`, validateTerminalParams, async (c) => {
     const { store, terminals } = c.var.app
     const { terminalId } = c.req.valid('param')
-    const { runtimeId } = store.requireTerminal(terminalId)
+    const { runtimeId } = store.directory.require(terminalId)
     const { pane, command } = z
       .object({ pane: paneContextSchema, command: paneActionSchema })
       .strict()
@@ -127,7 +127,7 @@ export const windowsApi = new Hono<AppEnv>()
       const current = store.resolveRuntime(terminal.id)?.runtime
       return (
         store.access.hasSession(session) &&
-        !!store.terminal(terminalId) &&
+        !!store.directory.find(terminalId) &&
         !!current &&
         connectionKey(current) === connection
       )
@@ -219,7 +219,7 @@ export const windowsApi = new Hono<AppEnv>()
     const { store } = c.var.app
     const terminal = runtime(store, c.req.param('runtimeId'))
     const windows = await runtimes.closeSpace(terminal, c.req.param('space'))
-    store.removeTerminals(terminal, windows)
+    store.directory.removeNativeTabs(terminal, windows)
     return c.json({ ok: true })
   })
   .post(`${runtimePath}/spaces/:space/terminals`, async (c) => {
@@ -238,7 +238,7 @@ export const windowsApi = new Hono<AppEnv>()
   .patch(terminalPath, async (c) => {
     const { store } = c.var.app
     const { name } = nameSchema.parse(await c.req.json())
-    const tab = store.requireTerminal(c.req.param('terminalId'))
+    const tab = store.directory.require(c.req.param('terminalId'))
     await runtimes.renameWindow(
       runtime(store, tab.runtimeId),
       tab.nativeSpaceId,
@@ -250,9 +250,9 @@ export const windowsApi = new Hono<AppEnv>()
   .delete(terminalPath, async (c) => {
     const { store } = c.var.app
     const id = c.req.param('terminalId')
-    const tab = store.requireTerminal(id)
+    const tab = store.directory.require(id)
     await runtimes.closeWindow(runtime(store, tab.runtimeId), tab.nativeSpaceId, tab.nativeTabId)
-    store.removeTerminal(id)
+    store.directory.remove(id)
     return c.json({ ok: true })
   })
 
@@ -266,7 +266,10 @@ function createdTerminal(
 ) {
   if (connectionKey(runtime(store, target.id)) !== connectionKey(target))
     throw new Error('Runtime changed')
-  return c.json({ terminalId: store.registerTerminal(target.id, spaceId, tabId, name || '') }, 201)
+  return c.json(
+    { terminalId: store.directory.register(target.id, spaceId, tabId, name || '') },
+    201,
+  )
 }
 
 // Composer file bytes are not JSON; the route guards its own session and body type.
@@ -278,7 +281,7 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
     const { store, options } = c.var.app
     const target = { terminalId: c.req.param('terminalId') }
     if (store.automation.takeover(target)) return c.json(taken, 409)
-    if (!store.terminal(target.terminalId) || !options.assets)
+    if (!store.directory.find(target.terminalId) || !options.assets)
       return c.json({ error: 'Window not found' }, 404)
     const input = z
       .object({
@@ -293,7 +296,7 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
         options.assets,
         input,
         { composer: target },
-        () => !!store.terminal(target.terminalId) && !store.automation.takeover(target),
+        () => !!store.directory.find(target.terminalId) && !store.automation.takeover(target),
         c.req.raw,
         c.var.session,
       ),

@@ -61,7 +61,7 @@ async function fixture(t: TestContext) {
   const upload = (content: string, size = Buffer.byteLength(content)) =>
     send(`/api/blobs?size=${size}`, 'POST', 'application/octet-stream', content)
   return {
-    terminalId: store.registerTerminal(runtime.id, 'space', 'w1', 'Test'),
+    terminalId: store.directory.register(runtime.id, 'space', 'w1', 'Test'),
     root,
     store,
     files,

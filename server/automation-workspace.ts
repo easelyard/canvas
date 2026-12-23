@@ -274,7 +274,7 @@ export class WorkspaceAutomation {
             } else {
               if (before) {
                 if (
-                  (before.type === 'terminal' && !this.store.terminal(before.id)) ||
+                  (before.type === 'terminal' && !this.store.directory.find(before.id)) ||
                   (before.type === 'asset' && !this.store.assets.get(before.id)) ||
                   (before.type === 'note' && !this.store.canvases.note(before.id))
                 ) {
@@ -294,7 +294,7 @@ export class WorkspaceAutomation {
           if (patches.length) this.store.canvases.applyLayout(id, patches)
           let resized = false
           for (const { before, after } of change.resized.values()) {
-            if (change.replaced.has(before.id) || !this.store.terminal(before.id)) continue
+            if (change.replaced.has(before.id) || !this.store.directory.find(before.id)) continue
             const size = this.store.canvases.windowSize(before.id)
             for (const field of ['width', 'height'] as const) {
               if (before[field] === after[field] || size[field] !== after[field]) continue
@@ -416,7 +416,7 @@ export class WorkspaceAutomation {
     if (operation === 'terminals.create') {
       // A reference chooses a native group, never the permissions or layout of the new terminal.
       alongside = parseId('terminal', target)
-      const reference = alongside ? this.store.terminal(alongside) : undefined
+      const reference = alongside ? this.store.directory.find(alongside) : undefined
       if (alongside && !reference) throw missing()
       const runtimeId = reference?.runtimeId ?? parseId('runtime', target)
       if (!runtimeId || (args.newSpace !== undefined) === !!alongside) throw invalid()
@@ -424,7 +424,8 @@ export class WorkspaceAutomation {
       if (!runtime) throw missing()
       const name = args.name === undefined ? '' : nameSchema.parse({ name: args.name }).name
       const space = reference
-        ? this.store.directory(runtimeId).find((item) => item.id === reference.nativeSpaceId)?.name
+        ? this.store.directory.spaces(runtimeId).find((item) => item.id === reference.nativeSpaceId)
+            ?.name
         : nameSchema.parse({ name: args.newSpace }).name
       label = [runtime.connectionName, runtime.name, space, name].filter(Boolean).join(' / ')
       target = runtimeId
@@ -496,7 +497,7 @@ export class WorkspaceAutomation {
           const now = current()
           if (
             this.decision(now, permission, scope) === 'deny' ||
-            (terminal && !this.store.terminal(target)) ||
+            (terminal && !this.store.directory.find(target)) ||
             (managed && this.decision(now, operation, target) === 'deny')
           )
             throw new Refused('automation-forbidden')
@@ -649,7 +650,7 @@ export class WorkspaceAutomation {
           const runtime = this.store.requireRuntime(target).runtime
           const name =
             args.name === undefined ? undefined : nameSchema.parse({ name: args.name }).name
-          const reference = alongside ? this.store.terminal(alongside) : undefined
+          const reference = alongside ? this.store.directory.find(alongside) : undefined
           if (alongside && reference?.runtimeId !== target) throw missing()
           const { windowId, spaceId } = reference
             ? await runtimes.createWindow(
@@ -661,7 +662,7 @@ export class WorkspaceAutomation {
             : await runtimes.createSpace(runtime, nameSchema.parse({ name: args.newSpace }).name)
           if (connectionKey(runtime) !== connectionKey(this.store.requireRuntime(target).runtime))
             throw missing()
-          const id = this.store.registerTerminal(runtime.id, spaceId, windowId, name || '')
+          const id = this.store.directory.register(runtime.id, spaceId, windowId, name || '')
           if (!reference && name) await runtimes.renameWindow(runtime, spaceId, windowId, name)
           const snapshot = runtimes.topology(
             this.store,
@@ -782,7 +783,7 @@ export class WorkspaceAutomation {
       const rights = ctx.current()
       for (const [term, once] of resizing) {
         const policy = this.decision(rights, 'terminals.resize', term)
-        if (!this.store.terminal(term) || policy === 'deny' || (policy === 'ask' && !once))
+        if (!this.store.directory.find(term) || policy === 'deny' || (policy === 'ask' && !once))
           throw new Refused('automation-forbidden')
       }
       const current = nodeMap(this.canvas(id).nodes)
@@ -810,7 +811,7 @@ export class WorkspaceAutomation {
       let node: CanvasNode
       if (args.terminal) {
         const id = identifier.parse(args.terminal)
-        if (!this.store.terminal(id)) throw missing()
+        if (!this.store.directory.find(id)) throw missing()
         node = { id, type: 'terminal', ...this.store.canvases.windowSize(id), x: 0, y: 0 }
       } else if (args.asset) {
         const asset = this.asset(session, args.asset)
@@ -868,11 +869,11 @@ export class WorkspaceAutomation {
     if (!terminal) throw invalid()
     const { connection } = terminal
     ctx.current()
-    const { nativeSpaceId, nativeTabId } = this.store.requireTerminal(id)
+    const { nativeSpaceId, nativeTabId } = this.store.directory.require(id)
     const target = { terminalId: id }
     if (op === 'terminals.close') {
       await runtimes.closeWindow(connection, nativeSpaceId, nativeTabId)
-      this.store.removeTerminal(id)
+      this.store.directory.remove(id)
       return { closed: true }
     }
     if (op === 'terminals.rename') {

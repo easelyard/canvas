@@ -226,7 +226,7 @@ test('concurrent layout, membership and name edits merge against the latest canv
   })
   const runtime = createTestRuntime(f.store, connection)
   const node = (windowId: string) => ({
-    id: f.store.registerTerminal(runtime.id, 'space', windowId, 'Build'),
+    id: f.store.directory.register(runtime.id, 'space', windowId, 'Build'),
     type: 'terminal' as const,
     x: 0,
     y: 0,

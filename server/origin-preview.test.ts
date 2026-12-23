@@ -87,7 +87,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     name: 'Herdr',
     runtime: 'herdr',
   })
-  const terminalId = store.registerTerminal(runtime.id, 'space', 'window', 'Window')
+  const terminalId = store.directory.register(runtime.id, 'space', 'window', 'Window')
   const downloads = new OpenDownloadService({
     createUpload: (metadata) => assets.begin(metadata),
     readTemporary: (id, range) => assets.readTemporary(id, range),

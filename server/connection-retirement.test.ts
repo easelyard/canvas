@@ -18,7 +18,7 @@ const runtime = testRuntimeConnection(connection, { herdrSocket: '/fixture/a.soc
 function setup(store: Store) {
   store.put('connection', connection)
   store.put('runtime', runtime)
-  return store.registerTerminal(runtime.id, 'space', 'window', 'Window')
+  return store.directory.register(runtime.id, 'space', 'window', 'Window')
 }
 const socket = () => ({ readyState: 1 }) as unknown as TerminalChannel
 
@@ -106,7 +106,7 @@ for (const method of ['PATCH', 'DELETE'] as const)
         'a partial endpoint patch preserves a concurrent name-only edit',
       )
       const nextRuntime = connectionRuntime(current, runtime)
-      const next = store.registerTerminal(runtime.id, 'space', 'window', 'Next')
+      const next = store.directory.register(runtime.id, 'space', 'window', 'Next')
       const replacement = entry(manager, next, nextRuntime)
       await manager.connect(next, socket())
       assert.equal(replacement.clients.size, 1)
@@ -153,7 +153,7 @@ test('a failed endpoint change preserves the original terminal and draft', (t) =
     /failed cleanup/,
   )
   assert.equal(store.requireRuntime(runtime.id).runtime.herdrSocket, runtime.herdrSocket)
-  assert.equal(store.terminalId(runtime.id, 'window'), terminalId)
+  assert.equal(store.directory.idOf(runtime.id, 'window'), terminalId)
   assert.equal(store.contents.currentComposer({ terminalId }).content, 'draft')
 })
 

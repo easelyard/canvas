@@ -145,7 +145,7 @@ test('the terminal directory survives disconnects and ignores late or replaced s
       { at, sequence: at },
     )
   publish(1)
-  const id = f.store.terminalId(connection.id, 'tab')
+  const id = f.store.directory.idOf(connection.id, 'tab')!
   f.store.contents.updateComposer({ terminalId: id }, 'draft')
   f.store.canvases.save({
     id: 'work',
@@ -158,21 +158,22 @@ test('the terminal directory survives disconnects and ignores late or replaced s
   assert.equal(f.pushed.at(-1)?.status, 'offline')
   const now = f.pushed.at(-1)!.readAt
   publish(now + 2)
-  assert.equal(f.store.registerTerminal(connection.id, 'previous', 'tab', 'Late'), id)
-  assert.equal(f.store.directory(connection.id).length, 1)
-  assert.equal(f.store.terminalId(connection.id, 'tab'), id)
+  assert.equal(f.store.directory.register(connection.id, 'previous', 'tab', 'Late'), id)
+  assert.equal(f.store.directory.spaces(connection.id).length, 1)
+  assert.equal(f.store.directory.idOf(connection.id, 'tab'), id)
   assert.equal(f.store.contents.currentComposer({ terminalId: id }).content, 'draft')
   publish(now + 4, false)
   publish(now + 3)
-  assert.equal(f.store.findTerminalId(connection.id, 'tab'), undefined)
+  assert.equal(f.store.directory.idOf(connection.id, 'tab'), undefined)
   assert.equal(f.store.contents.composer({ terminalId: id }), undefined)
   assert.deepEqual(f.store.canvases.get('work')!.nodes, [])
   publish(now + 5)
-  assert.notEqual(f.store.terminalId(connection.id, 'tab'), id)
+  const reopened = f.store.directory.idOf(connection.id, 'tab')
+  assert(reopened && reopened !== id)
   f.store.updateRuntime({ ...f.runtimes[0]!, herdrSession: 'replacement' })
   f.watchers.sync()
   publish(now + 6)
-  assert.equal(f.store.findTerminalId(connection.id, 'tab'), undefined)
+  assert.equal(f.store.directory.idOf(connection.id, 'tab'), undefined)
 })
 
 test('a listing a browser read for itself that differs from the push has the next reading sent', (t) => {

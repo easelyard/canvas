@@ -32,7 +32,7 @@ function fixture(t: TestContext) {
     name: 'Canvas',
     nodes: [note],
   })
-  const terminalId = store.registerTerminal(runtime.id, 'space', 'window', 'W')
+  const terminalId = store.directory.register(runtime.id, 'space', 'window', 'W')
   let changes = 0
   store.on('change', () => changes++)
   /** `mark` is the page and the sequence number of its write; none sends no header. */

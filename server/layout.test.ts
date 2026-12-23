@@ -10,7 +10,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
   const store = new Store(':memory:')
   try {
     const runtimeId = createTestRuntime(store, createTestConnection(store)).id,
-      terminalId = store.registerTerminal(runtimeId, 'space', 'window', 'Build'),
+      terminalId = store.directory.register(runtimeId, 'space', 'window', 'Build'),
       canvas = store.canvases.save({
         id: testCanvasId(),
         name: 'Test',

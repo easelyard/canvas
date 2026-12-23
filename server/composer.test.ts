@@ -55,7 +55,7 @@ async function fixture(t: TestContext) {
   const assets = new AssetStore(root, store)
   store.access.addSession('fixture')
   const connection = createTestRuntime(store, createTestConnection(store))
-  const target = { terminalId: store.registerTerminal(connection.id, 'space', 'window-a', 'a') }
+  const target = { terminalId: store.directory.register(connection.id, 'space', 'window-a', 'a') }
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -191,7 +191,7 @@ test('composer attachments survive garbage collection, link into notes without c
     })
   ).json()
   assert.equal(linked[0].hash, stored.hash)
-  f.store.removeTerminal(f.target.terminalId)
+  f.store.directory.remove(f.target.terminalId)
   assert.equal(f.store.contents.composer(f.target), undefined)
   assert(f.store.contents.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
   f.store.canvases.remove(canvas.id)
@@ -220,7 +220,7 @@ test('sending keeps file references for editor undo until the window closes', as
   )
   await f.edit(`check ${token(log.id)}`)
   assert.equal(f.pasted.length, 1)
-  f.store.removeTerminal(f.target.terminalId)
+  f.store.directory.remove(f.target.terminalId)
   assert(!f.store.contents.attachmentReferenced(log.id))
 })
 
@@ -274,7 +274,7 @@ test('a closed window rejects late draft writes and uploads, and connection remo
   const f = await fixture(t),
     asset = await f.upload()
   await f.edit(`x ${token(asset.id)}`)
-  f.store.removeTerminal(f.target.terminalId)
+  f.store.directory.remove(f.target.terminalId)
   assert.equal(
     (await f.request('', { method: 'PATCH', body: JSON.stringify({ base: '', content: 'late' }) }))
       .status,
@@ -292,7 +292,9 @@ test('a closed window rejects late draft writes and uploads, and connection remo
   )
   assert.deepEqual(f.store.snapshot().composers, {})
   assert(!f.store.contents.attachmentReferenced(asset.id))
-  const other = { terminalId: f.store.registerTerminal(f.connection.id, 'space', 'window-b', 'b') },
+  const other = {
+      terminalId: f.store.directory.register(f.connection.id, 'space', 'window-b', 'b'),
+    },
     kept = f.store.contents.updateComposer(other, 'draft')
   assert(kept.id)
   f.store.remove('runtime', f.connection.id)

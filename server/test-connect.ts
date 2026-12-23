@@ -174,7 +174,7 @@ export async function connectFixture(t: TestContext) {
     close(): void
   }> = []
   const watch = { broken: false, boot: undefined as string | undefined }
-  for (const item of windows) store.registerTerminal(runtime.id, 'space', item.id, item.name)
+  for (const item of windows) store.directory.register(runtime.id, 'space', item.id, item.name)
   const automationOptions = {
     store,
     snapshot: resources,
@@ -366,7 +366,7 @@ export async function connectFixture(t: TestContext) {
     follows,
     watch,
     /** A fake window's stable id, as `ls` prints it. */
-    terminalId: (windowId: string) => store.terminalId(runtime.id, windowId),
+    terminalId: (windowId: string) => store.directory.idOf(runtime.id, windowId)!,
     /** A new service over the same records, as after Canvas restarts. */
     restart: () => new AutomationService(automationOptions),
     canvas,

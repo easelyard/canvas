@@ -359,7 +359,7 @@ test('the HTTP API creates herdr resources without a name, but renames only to o
       body: JSON.stringify(body),
     })
   const spaces = `runtimes/${id}/spaces`
-  const referenceTerminalId = store.registerTerminal(id, 'w1', 'w1:t1', 'Test')
+  const referenceTerminalId = store.directory.register(id, 'w1', 'w1:t1', 'Test')
 
   for (const [path, body, window] of [
     [spaces, {}, 'w2:t1'],
@@ -368,7 +368,7 @@ test('the HTTP API creates herdr resources without a name, but renames only to o
   ] as const) {
     const response = await call(path, 'POST', body)
     assert.equal(response.status, 201)
-    assert.deepEqual(await response.json(), { terminalId: store.terminalId(id, window) })
+    assert.deepEqual(await response.json(), { terminalId: store.directory.idOf(id, window) })
     assert(!('label' in requests.at(-1)!.params))
   }
   for (const [path, method, body] of [

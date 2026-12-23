@@ -138,7 +138,7 @@ async function fixture(t: TestContext) {
       await hold
       if (fail) throw new Error('Close refused')
       if (command.action === 'close' && lastPane) {
-        const index = tabs.findIndex((tab) => tab.tab_id === store.terminal(id)?.nativeTabId)
+        const index = tabs.findIndex((tab) => tab.tab_id === store.directory.find(id)?.nativeTabId)
         if (index >= 0) tabs.splice(index, 1)
       }
     },
@@ -156,14 +156,14 @@ async function fixture(t: TestContext) {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
   const close = (window = 'closed') =>
-    request(`/api/terminals/${store.terminalId(runtime.id, window)}`, 'DELETE')
+    request(`/api/terminals/${store.directory.idOf(runtime.id, window)}`, 'DELETE')
   const closePane = () =>
     request(`/api/terminals/${closed.id}/pane-action`, 'POST', {
       pane: { bootId: 'fixture', paneId: 'pane' },
       command: { action: 'close' },
     })
   const node = (windowId: string, runtimeId = runtime.id, spaceId = 'space'): TerminalNode => ({
-    id: store.registerTerminal(runtimeId, spaceId, windowId, windowId),
+    id: store.directory.register(runtimeId, spaceId, windowId, windowId),
     type: 'terminal',
     x: 0,
     y: 0,
@@ -467,6 +467,6 @@ test('reference cleanup rolls back every canvas and size when a write fails', as
   f.store.db.exec(
     `CREATE TRIGGER refuse_reference_cleanup BEFORE UPDATE ON documents WHEN OLD.kind='canvas' AND OLD.id='${f.b.id}' BEGIN SELECT RAISE(ABORT, 'fixture write failed'); END;`,
   )
-  assert.throws(() => f.store.removeTerminal(f.closed.id), /fixture write failed/)
+  assert.throws(() => f.store.directory.remove(f.closed.id), /fixture write failed/)
   assert.deepEqual(f.store.snapshot(), before)
 })

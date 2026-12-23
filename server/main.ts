@@ -443,7 +443,7 @@ function openWindowChannel(
   captureBase?: string,
 ) {
   // A tab left open may name a runtime that is gone: it is told so, and the server goes on.
-  const target = store.terminal(terminalId)
+  const target = store.directory.find(terminalId)
   const resolved = target && store.resolveRuntime(target.runtimeId)
   const connection = resolved?.connection
   const runtime = resolved?.runtime
@@ -453,7 +453,7 @@ function openWindowChannel(
     return
   }
   const current = () => {
-    const now = store.terminal(terminalId) && store.resolveRuntime(runtime.id)?.connection
+    const now = store.directory.find(terminalId) && store.resolveRuntime(runtime.id)?.connection
     return !!now && connectionKey(now) === connectionKey(connection)
   }
   channels.set(channel, { session, captureBase })

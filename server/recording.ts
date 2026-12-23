@@ -394,7 +394,7 @@ export class RecordingService {
         runtimeId: terminal.runtimeId,
         terminalId,
         connection: terminal.runtime.connectionName,
-        window: terminal.name ?? this.options.store.requireTerminal(terminalId).name,
+        window: terminal.name ?? this.options.store.directory.require(terminalId).name,
         startedAt: Date.now(),
       },
       { cols: terminal.cols, rows: terminal.rows },
@@ -661,7 +661,7 @@ export class RecordingService {
           await rm(directory, { recursive: true, force: true })
           continue
         }
-        if (!this.options.store.terminal(meta.terminalId)) {
+        if (!this.options.store.directory.find(meta.terminalId)) {
           await rm(directory, { recursive: true, force: true })
           continue
         }

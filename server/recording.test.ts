@@ -129,7 +129,7 @@ async function fixture(
     publish: async (_terminalId, message) => void published.push(message as RecordingState),
     async open() {
       await gate
-      store.requireTerminal(terminalId)
+      store.directory.require(terminalId)
       if (!current || current.terminal.closed) {
         const window = fakeWindow(runtime, terminalId)
         window.onClose(() => {

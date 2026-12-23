@@ -91,7 +91,7 @@ export class WindowFileService {
 
   /** Which of these paths name regular files, each mapped to the path it was found at. */
   check(terminalId: string, paths: string[], sessionId: string, signal: AbortSignal) {
-    const { runtimeId } = this.options.store.requireTerminal(terminalId)
+    const { runtimeId } = this.options.store.directory.require(terminalId)
     return this.run(runtimeId, sessionId, false, signal, async (signal, current) => {
       const connection = this.options.store.requireRuntime(runtimeId).connection
       const files = await (this.options.regularFiles || regularConnectionFiles)(
@@ -111,7 +111,7 @@ export class WindowFileService {
     sessionId: string,
     signal: AbortSignal,
   ): Promise<WindowContentOpen> {
-    const { runtimeId } = this.options.store.requireTerminal(terminalId)
+    const { runtimeId } = this.options.store.directory.require(terminalId)
     return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
       const { connection } = this.options.store.requireRuntime(runtimeId)
       let file: ConnectionFile | undefined,
@@ -167,7 +167,7 @@ export class WindowFileService {
     options: { to?: string; replace?: boolean },
     signal: AbortSignal,
   ) {
-    const { runtimeId } = this.options.store.requireTerminal(terminalId)
+    const { runtimeId } = this.options.store.directory.require(terminalId)
     return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
       const { connection } = this.options.store.requireRuntime(runtimeId)
       const files: NewFile[] = []

@@ -365,7 +365,7 @@ export class LiveService {
     const page = livePageUrl(answer.url),
       socket = streamSocket(answer.ws_producer_url)
     if (!page || !socket) throw new LiveError('live-refused')
-    if (this.stopping || terminal.closed || !this.options.store.terminal(terminalId))
+    if (this.stopping || terminal.closed || !this.options.store.directory.find(terminalId))
       throw new LiveError('live-unavailable')
     if (this.sessions.has(terminalId)) throw new LiveError('live-active')
     const session: Session = {

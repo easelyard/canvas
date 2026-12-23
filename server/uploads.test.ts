@@ -746,7 +746,7 @@ test('real native terminal receives no upload paths until the whole batch succee
       await createSpace(runtime, 'Upload')
       const space = (await readRuntime(runtime)).spaces.find((space) => space.name === 'Upload')!,
         tab = space.terminals[0]!.id,
-        terminalId = store.registerTerminal(runtime.id, space.id, tab, 'Upload')
+        terminalId = store.directory.register(runtime.id, space.id, tab, 'Upload')
       class Client extends EventEmitter {
         view = 'view-upload'
         attempt = 1

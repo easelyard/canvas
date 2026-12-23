@@ -107,7 +107,7 @@ export const liveApi = new Hono<AppEnv>()
     const service = options.live
     if (!service) return c.json({ error: 'Live streaming unavailable' }, 404)
     const request = actionSchema.parse(await c.req.json())
-    store.requireTerminal(terminalId)
+    store.directory.require(terminalId)
     switch (request.action) {
       case 'start':
         // A window is recorded or streamed, never both: the record control leaves the stream out

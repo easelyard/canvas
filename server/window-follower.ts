@@ -52,7 +52,7 @@ export class WindowFollower implements Disposable {
       this.take(await terminals.open(terminalId))
     } catch {
       if (this.disposed || this.terminal) return
-      if (store.terminal(terminalId)) this.reopen()
+      if (store.directory.find(terminalId)) this.reopen()
       else this.options.removed()
     }
   }

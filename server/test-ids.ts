@@ -15,4 +15,4 @@ export const registerTerminal = (
   nativeTabId: string,
   nativeSpaceId = 'space',
   name = nativeTabId,
-) => store.registerTerminal(runtimeId, nativeSpaceId, nativeTabId, name)
+) => store.directory.register(runtimeId, nativeSpaceId, nativeTabId, name)

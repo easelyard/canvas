@@ -493,7 +493,7 @@ test('a held terminal cannot reopen after its tab disappeared without a watcher'
   const { terminalId, nativeTabId } = f.target
   await herdrApiRequest(() => dial(f.connection.herdrSocket!), 'tab.close', { tab_id: nativeTabId })
   await assert.rejects(f.manager.open(terminalId))
-  assert.equal(f.store.terminal(terminalId), undefined)
+  assert.equal(f.store.directory.find(terminalId), undefined)
 })
 
 test('clean transport detachment remains reconnectable while its native tab exists', async (t) => {

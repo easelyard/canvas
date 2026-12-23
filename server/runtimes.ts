@@ -214,7 +214,7 @@ export function topology(
   listing: RuntimeSnapshot,
 ): RuntimeSnapshot {
   const available = listing.status === 'online' && !listing.error
-  const directory = store.reconcileDirectory(
+  const directory = store.directory.reconcile(
     runtime,
     available ? listing.spaces : undefined,
     listing.readAt,
@@ -223,7 +223,7 @@ export function topology(
     return {
       ...listing,
       ...(available ? { status: 'offline' as const, error: 'Superseded terminal listing' } : {}),
-      spaces: store.directory(runtime.id).map((space) => ({
+      spaces: store.directory.spaces(runtime.id).map((space) => ({
         id: space.id,
         name: space.name,
         terminals: space.terminals.map(({ id, name }) => ({

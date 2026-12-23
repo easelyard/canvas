@@ -190,7 +190,7 @@ export class CanvasRecords {
   // Cards.
   /** Whether what the card shows still exists. */
   exists({ type, id }: CanvasNode): boolean {
-    if (type === 'terminal') return !!this.store.terminal(id)
+    if (type === 'terminal') return !!this.store.directory.find(id)
     return type === 'asset' ? !!this.store.assets.get(id) : this.hasNote(id)
   }
 
@@ -404,7 +404,7 @@ export class CanvasRecords {
   }
 
   markWindowRead(id: string) {
-    if (!this.store.terminal(id)) return
+    if (!this.store.directory.find(id)) return
     this.lastRead = Math.max(Date.now(), this.lastRead + 1)
     this.store.upsert('window-read', id, { id, at: this.lastRead })
     this.store.publish()

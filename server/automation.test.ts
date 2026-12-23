@@ -61,7 +61,7 @@ const target = (f: Fixture, windowId: string) => ({
 function elsewhere(f: Fixture) {
   const connection = createTestConnection(f.store, { name: 'Beta' })
   const runtime = createTestRuntime(f.store, connection)
-  const terminalId = f.store.registerTerminal(runtime.id, 'space', 'w1:t1', 'one')
+  const terminalId = f.store.directory.register(runtime.id, 'space', 'w1:t1', 'one')
   return { connection, runtime, there: { terminalId, connection: 'Beta', window: 'one' } }
 }
 
@@ -419,7 +419,7 @@ test('a person taking the window back stops a send the runtime has not typed yet
   const closedReached = new Promise<void>((resolve) => (f.slow.reached = resolve))
   const closing = f.run(['terminals', 'send', f.terminalId('docs'), 'make'])
   await closedReached
-  f.store.removeTerminal(f.terminalId('docs'))
+  f.store.directory.remove(f.terminalId('docs'))
   resume()
   assert.match((await closing).stderr, /terminal closed; nothing was typed/u)
 })

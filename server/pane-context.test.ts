@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   })
   const connection = createTestConnection(store, { name: 'Connection', transport: 'connect' })
   const runtime = createTestRuntime(store, connection)
-  const id = store.registerTerminal(runtime.id, 'space', 'window', 'Window')
+  const id = store.directory.register(runtime.id, 'space', 'window', 'Window')
   const asked: PanePoint[] = []
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
     notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
