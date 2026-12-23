@@ -397,107 +397,11 @@ html {
   overflow: clip;
   cursor: text;
 }
-.terminal-unavailable {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 0.75rem;
-  color: var(--ui-text-dimmed);
-  padding: 1.25rem;
-  text-align: center;
-}
-.terminal-unavailable strong {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--ui-text-muted);
-}
 .terminal-card.unavailable {
   border-style: dashed;
   opacity: 0.65;
 }
-/* A notice over the terminal's top end, at its trailing corner: what is copying, what is recorded,
-   and the choice a recording's cap offers. One look for all of them; a notice that takes presses
-   pads itself for them, and a failure marks itself in the error colour. */
-/* A notice over a terminal never stands between the pointer and the terminal: its words let presses
-   through, and only the actions it offers take them. */
-.terminal-notice {
-  pointer-events: none;
-}
-.terminal-notice :is(button, a) {
-  pointer-events: auto;
-}
-.terminal-notice {
-  position: absolute;
-  z-index: 8;
-  top: 0.5rem;
-  right: 0.5rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: var(--ui-radius);
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-toned);
-  font-size: var(--text-xs);
-}
-/* A state of the terminal every viewer must see, centred over its top edge with the action that
-   ends it: a session in control in the warning colour, people keeping it in the notice's own. */
-.terminal-notice.terminal-banner {
-  left: 50%;
-  right: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  max-width: calc(100% - 1.25rem);
-  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-.terminal-banner-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.terminal-banner-warning {
-  border-color: color-mix(in oklab, var(--ui-warning) 30%, transparent);
-  background: color-mix(in oklab, var(--ui-warning) 12%, var(--ui-bg-elevated));
-  color: var(--ui-warning);
-}
-.terminal-notice.copy-failed {
-  border-color: color-mix(in oklab, var(--ui-error) 25%, transparent);
-  background: color-mix(in oklab, var(--ui-error) 10%, var(--ui-bg-elevated));
-  color: var(--ui-error);
-}
-.terminal-disconnected {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: color-mix(in oklab, var(--ui-error) 10%, var(--ui-bg-elevated));
-  border-top: 1px solid color-mix(in oklab, var(--ui-error) 25%, transparent);
-  padding: 0.5rem 0.75rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: var(--ui-error);
-  font-size: var(--text-xs);
-  gap: 0.5rem;
-}
-.terminal-disconnected > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.terminal-loading {
-  position: absolute;
-  background: var(--scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-}
+
 .focus-overlay {
   position: fixed;
   inset: var(--window-controls-height) 0 0;
@@ -780,14 +684,6 @@ html {
 .terminal-host.terminal-paused {
   visibility: hidden;
   pointer-events: none;
-}
-.terminal-maximized {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ui-text-dimmed);
-  font-size: var(--text-sm);
 }
 
 .mobile-layout.app-shell,

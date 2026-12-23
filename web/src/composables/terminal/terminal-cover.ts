@@ -5,7 +5,7 @@ import { log } from '../../utils/log.ts'
 import { useHeld } from '../held.ts'
 import type { MountedTerminal } from './mounted-terminal.ts'
 
-/** What covers a card's terminal: a frame that does not fit yet, or a wait for the first one. */
+/** What covers a card's terminal: a frame that does not fit yet, or the state it is in. */
 export function useTerminalCover(
   { status, adopted, connected, closed, kept, elsewhere, appShowing }: MountedTerminal,
   { terminalId, focus }: TerminalData,
@@ -20,18 +20,19 @@ export function useTerminalCover(
     connected.value ? before || (!!status.value.screenReady && !covered.value) : before && !focus,
   )
   const firstFrame = computed(() => !status.value.screenReady || !settled.value)
-  const loading = computed(
-    () =>
-      !appShowing.value &&
-      !closed.value &&
-      kept.value &&
-      !elsewhere.value &&
-      (status.value.status === 'connecting' ||
-        // The link may be stuck: the screen stays, under the notice, and takes no input.
-        (connected.value && (firstFrame.value || !!status.value.linkDoubt))),
+  const loading = () =>
+    status.value.status === 'connecting' ||
+    // The link may be stuck: the screen stays, under the notice, and takes no input.
+    (connected.value && (firstFrame.value || !!status.value.linkDoubt))
+  const state = computed(() => {
+    if (closed.value) return 'closed'
+    if (!kept.value) return 'unavailable'
+    if (elsewhere.value) return 'maximized'
+    return !appShowing.value && loading() ? 'loading' : undefined
+  })
+  watch(
+    () => state.value === 'loading',
+    (on) => log('loading', { w: logIdentifier(terminalId), on, opaque: firstFrame.value }),
   )
-  watch(loading, (on) =>
-    log('loading', { w: logIdentifier(terminalId), on, opaque: firstFrame.value }),
-  )
-  return { covered, firstFrame, loading }
+  return { covered, firstFrame, state }
 }

@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { removeAutomation, windowAutomation } from '../../composables/terminal/window-automation'
-import { vCardControl } from '../../composables/canvas/card-control'
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, h, ref, watch } from 'vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import UploadProgress from '../UploadProgress.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import TerminalAssets, { loadTimeline } from './TerminalAssets.vue'
 import TerminalDropDown from './TerminalDropDown.vue'
@@ -42,10 +39,13 @@ import { useWindowActions } from '../../composables/workspace/window-actions'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import type { TerminalData } from '../../api/types'
 import RecordButton from './RecordButton.vue'
-import RecordingStatus from './RecordingStatus.vue'
+import RecordingCapNotice from './RecordingCapNotice.vue'
+import TerminalNotices from './TerminalNotices.vue'
+import TerminalState from './TerminalState.vue'
+import HeaderChip from '../canvas/HeaderChip.vue'
 import LiveDialog from './LiveDialog.vue'
 import StopRecordingDialog from './StopRecordingDialog.vue'
-import { useRecordingControl } from '../../composables/terminal/recording-control'
+import { recordingIcons, useRecordingControl } from '../../composables/terminal/recording-control'
 // The editor stays out of the terminal bundle until it is opened, and loads with the shape its
 // surface shows meanwhile: a slow chunk never holds it blank.
 const loadComposer = () => import('./TerminalComposer.vue')
@@ -89,7 +89,7 @@ const {
 const settingsOpen = ref(false)
 const mounted = useMountedTerminal(host, () => props.data, settings)
 const { status, terminal, connected, closed, kept, elsewhere, app, appShowing } = mounted
-const { covered, firstFrame, loading } = useTerminalCover(mounted, props.data)
+const { covered, firstFrame, state } = useTerminalCover(mounted, props.data)
 const paneShown = useRequestedPane(props.id, mounted)
 const captured = useCapturedApp(props.data.terminalId, mounted)
 const panels = useTerminalPanels(() => props.data, mounted)
@@ -134,11 +134,8 @@ const frameStatus = computed(() =>
       ? props.data.status
       : 'unknown',
 )
-// Both covers show the wallpaper's material as it lies behind them.
 const transitionSurface = ref<HTMLElement>()
-const loadingCover = ref<HTMLElement>()
 useMicaCover(transitionSurface, () => covered.value)
-useMicaCover(loadingCover, () => firstFrame.value)
 const resizeState = computed(() =>
   !props.data.focus
     ? 'passive'
@@ -148,44 +145,6 @@ const resizeState = computed(() =>
         ? 'owned'
         : 'passive',
 )
-const uploadActive = computed(
-  () =>
-    status.value.upload &&
-    ['waiting', 'preparing', 'uploading'].includes(status.value.upload.state),
-)
-const uploadPercent = computed(() => {
-  const upload = status.value.upload
-  return upload?.total
-    ? Math.min(100, Math.floor((upload.transferred / upload.total) * 100))
-    : upload?.state === 'completed'
-      ? 100
-      : 0
-})
-const uploadName = computed(() =>
-  status.value.upload?.fileCount && status.value.upload.fileCount > 1
-    ? t('terminal.upload.files', { count: status.value.upload.fileCount })
-    : status.value.upload?.name || '',
-)
-const uploadLabel = computed(() => {
-  const upload = status.value.upload
-  if (!upload) return ''
-  if (upload.cancelling) return t('terminal.upload.cancelling')
-  if (upload.state === 'failed') return upload.error || t('terminal.upload.failed')
-  if (upload.state === 'cancelled') return t('terminal.upload.cancelled')
-  if (upload.state === 'completed')
-    return t(
-      upload.kind === 'send'
-        ? 'terminal.upload.sent'
-        : (upload.fileCount || 0) > 1
-          ? 'terminal.upload.pathsInserted'
-          : 'terminal.upload.pathInserted',
-    )
-  return upload.state === 'waiting'
-    ? t('terminal.upload.waiting')
-    : upload.state === 'preparing'
-      ? t('terminal.upload.preparing')
-      : `${uploadPercent.value}%`
-})
 const label = computed(() => windowLabel(props.data, status.value.focusedPaneId))
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
@@ -419,10 +378,12 @@ function keepKeyboard(event: PointerEvent) {
       />
       <!-- What every viewer must know of the window now, in one place after its title. -->
       <span class="terminal-chips">
-        <RecordingStatus
-          v-if="!closed"
-          :control="recording"
-          place="header"
+        <HeaderChip
+          v-if="!closed && recording.input.value"
+          class="recording-input"
+          color="error"
+          :icon="recordingIcons.input"
+          :label="t('terminal.recording.input')"
           :compact="data.mobile"
         />
       </span>
@@ -584,114 +545,26 @@ function keepKeyboard(event: PointerEvent) {
         :open="settingsOpen"
         @close="settingsOpen = false"
       />
-
-      <RecordingStatus
-        v-if="!closed"
-        :control="recording"
-        place="body"
-        :read-only="mobilePreview"
+      <RecordingCapNotice
+        v-if="!closed && !mobilePreview && recording.nearCap.value"
+        @unlimited="recording.unlimited"
       />
       <StopRecordingDialog v-if="recording.stopOpen.value" :control="recording" />
       <LiveDialog v-if="live.dialog.value" :control="live" @stop="stopLive" />
       <AutomationBanner v-if="!closed" :terminal="data" :read-only="mobilePreview" />
-      <div v-if="status.draggingFile" class="terminal-file-drop" aria-hidden="true">
-        {{ t('terminal.upload.drop') }}
-      </div>
-      <span v-if="status.upload?.rejected" class="terminal-notice copy-failed" role="alert">
-        {{ status.upload.rejected }}
-      </span>
-      <span v-if="status.fileReading" class="terminal-notice" role="status">
-        {{ t('fileTransfer.preparing') }}
-      </span>
-      <span v-if="status.clipboardError" class="terminal-notice" role="status">
-        {{ t(`terminal.clipboard.${status.clipboardError}`) }}
-      </span>
-      <UploadProgress
-        v-if="status.upload && !status.upload.hidden"
-        class="terminal-upload"
-        :inert="mobilePreview || undefined"
-        :aria-hidden="mobilePreview || undefined"
-        :data-upload-id="status.upload.id"
-        :data-upload-state="status.upload.state"
-        :name="uploadName"
-        :status="uploadLabel"
-        :transferred="status.upload.transferred"
-        :total="status.upload.total"
-        :active="!!uploadActive"
-        :queued="status.upload.queued"
-        :cancelling="status.upload.cancelling"
-        :failed="status.upload.state === 'failed'"
-        @cancel="terminal?.cancelUpload()"
+      <TerminalNotices
+        :status="status"
+        :preview="mobilePreview"
+        @cancel-upload="terminal?.cancelUpload()"
       />
-      <div
-        v-if="data.available && elsewhere"
-        v-card-control
-        class="terminal-maximized"
-        :inert="mobilePreview || undefined"
-        :aria-hidden="mobilePreview || undefined"
-        @click.stop
-      >
-        <span>{{ t('terminal.maximized') }}</span>
-        <UButton
-          type="button"
-          color="neutral"
-          variant="outline"
-          size="xs"
-          :loading="status.presentationCancelling"
-          :disabled="!connected || status.presentation?.lease === undefined"
-          @click.stop="terminal?.cancelMaximized()"
-        >
-          {{ t('terminal.action.cancelMaximized') }}
-        </UButton>
-      </div>
-      <div v-if="closed" class="terminal-closed" role="status">{{ t('terminal.closed') }}</div>
-      <div v-else-if="!kept" class="terminal-unavailable">
-        <UIcon name="i-lucide-terminal" class="size-7" />
-        <strong>{{ t('terminal.unavailable') }}</strong>
-      </div>
-      <div
-        v-if="!closed && data.available && status.status === 'disconnected'"
-        v-card-control
-        class="terminal-disconnected"
-        :inert="mobilePreview || undefined"
-        :aria-hidden="mobilePreview || undefined"
-      >
-        <span>{{ status.error || t('terminal.connection.disconnected') }}</span>
-        <UButton
-          color="neutral"
-          variant="link"
-          size="xs"
-          icon="i-lucide-refresh-cw"
-          class="terminal-reconnect shrink-0"
-          @click.stop="terminal?.reconnect()"
-        >
-          {{ t('terminal.connection.reconnect') }}
-        </UButton>
-      </div>
-      <Transition name="terminal-loading">
-        <div
-          v-if="loading"
-          ref="loadingCover"
-          v-card-control
-          class="terminal-loading"
-          :class="{ 'terminal-loading-initial mica': firstFrame }"
-          role="status"
-        >
-          <span class="terminal-loading-label">
-            <UIcon
-              name="i-lucide-loader-circle"
-              class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-            />
-            {{
-              status.retryAttempt
-                ? t('terminal.connection.reconnecting', { attempt: status.retryAttempt })
-                : status.linkDoubt
-                  ? t('terminal.connection.interrupted')
-                  : t('common.loading')
-            }}
-          </span>
-        </div>
-      </Transition>
+      <TerminalState
+        :state="state"
+        :first-frame="firstFrame"
+        :status="status"
+        :preview="mobilePreview"
+        @cancel-maximized="terminal?.cancelMaximized()"
+        @reconnect="terminal?.reconnect()"
+      />
     </div>
     <MobileKeyboard
       v-if="mobileFocus && !appShowing"
@@ -711,17 +584,6 @@ function keepKeyboard(event: PointerEvent) {
   display: flex;
   flex-direction: column;
   overflow: clip;
-}
-.terminal-closed {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--scrim);
-  color: var(--ui-text-muted);
-  font-size: var(--text-sm);
-  pointer-events: none;
 }
 .closed .terminal-host {
   opacity: 0.45;
@@ -791,68 +653,10 @@ function keepKeyboard(event: PointerEvent) {
   color: var(--ui-text-highlighted);
   --window-title-color: var(--ui-text-toned);
 }
-.terminal-loading {
-  inset: 0;
-  color: var(--ui-text-toned);
-}
-/* Without a settled frame a terminal is covered by the same material as during a resize, so the
-   two read as one cover. A load that is quick shows no label at all. */
-.terminal-loading-initial {
-  z-index: 12;
-}
-.terminal-loading-label {
-  display: inline-flex;
-  align-items: center;
-  gap: inherit;
-}
-.terminal-loading-initial .terminal-loading-label {
-  animation: terminal-loading-label 160ms ease-out 400ms both;
-}
-@keyframes terminal-loading-label {
-  from {
-    opacity: 0;
-  }
-}
-.terminal-loading-leave-active {
-  pointer-events: none;
-  transition: opacity var(--duration) ease-out;
-}
-.terminal-loading-leave-to {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .terminal-loading-leave-active {
-    transition: none;
-  }
-}
-.terminal-maximized {
-  inset: 0;
-  z-index: 5;
-  flex-direction: column;
-  gap: 0.75rem;
-}
 .terminal-drop-target {
   outline: 1px solid var(--ui-primary);
   outline-offset: -3px;
   background: color-mix(in srgb, var(--ui-primary) 3%, transparent);
-}
-.terminal-file-drop {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  background: var(--scrim);
-  color: var(--ui-primary);
-  font-size: var(--text-sm);
-}
-.terminal-upload {
-  position: absolute;
-  z-index: 8;
-  top: 0.5rem;
-  left: 0.5rem;
-  right: 0.5rem;
 }
 .terminal-mobile.card-focused .terminal-name {
   height: 2.75rem;

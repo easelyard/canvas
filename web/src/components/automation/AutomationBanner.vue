@@ -3,6 +3,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import CardNotice from '../CardNotice.vue'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { keepWindow, stopEdit } from '../../composables/automation/actions'
 import { useAutomation } from '../../composables/automation/automation'
@@ -53,16 +54,19 @@ const banner = computed(() => {
 </script>
 
 <template>
-  <div
+  <component
+    :is="compact ? 'div' : CardNotice"
     v-if="banner"
     v-card-control
-    :class="
+    v-bind="
       compact
-        ? [
-            'relative z-2 ms-auto flex shrink-0 items-center gap-1',
-            banner.active ? 'text-warning' : 'text-muted',
-          ]
-        : ['terminal-notice terminal-banner', { 'terminal-banner-warning': banner.active }]
+        ? {
+            class: [
+              'relative z-2 ms-auto flex shrink-0 items-center gap-1',
+              banner.active ? 'text-warning' : 'text-muted',
+            ],
+          }
+        : { centered: true, tone: banner.active ? 'warning' : undefined }
     "
     role="status"
   >
@@ -71,7 +75,7 @@ const banner = computed(() => {
       :name="banner.active ? 'i-lucide-hand' : edit ? 'i-lucide-check' : 'i-lucide-lock'"
       class="size-3.5 shrink-0"
     />
-    <span class="terminal-banner-label" :title="banner.label">{{ banner.label }}</span>
+    <span class="min-w-0 truncate" :title="banner.label">{{ banner.label }}</span>
     <template v-if="!readOnly">
       <UButton
         v-if="banner.reclaim"
@@ -92,5 +96,5 @@ const banner = computed(() => {
         @click="stopEdit(edit, true)"
       />
     </template>
-  </div>
+  </component>
 </template>
