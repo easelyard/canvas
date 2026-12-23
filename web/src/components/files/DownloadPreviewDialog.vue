@@ -656,8 +656,14 @@ onBeforeUnmount(() => request?.abort())
   align-items: center;
   gap: 0.5rem;
   flex: 1;
+  min-width: 0;
   font-size: var(--text-base);
   color: var(--ui-text);
+  white-space: nowrap;
+}
+/* While a step prepares, the pending label says what is happening; actions keep their width. */
+.download-preview-preparing .download-preview-actions {
+  flex: none;
 }
 .download-preview-modal.download-preview-fullscreen {
   box-sizing: border-box;

@@ -37,7 +37,7 @@ const { t } = useI18n()
       class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
     />
     <span class="preview-status-words">
-      <span>
+      <span :class="{ 'preview-status-loading': loading }">
         {{ loading ? t('common.loading') : (message ?? t('panels.preview.unavailable')) }}
       </span>
       <span v-if="description" class="preview-status-reason" :title="descriptionTitle">
@@ -84,5 +84,8 @@ const { t } = useI18n()
 }
 .preview-status-reason {
   color: var(--ui-text-dimmed);
+}
+.preview-status-loading {
+  white-space: nowrap;
 }
 </style>
