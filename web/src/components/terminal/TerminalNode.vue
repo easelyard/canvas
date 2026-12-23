@@ -3,12 +3,10 @@ import { removeAutomation, windowAutomation } from '../../composables/terminal/w
 import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, h, nextTick, ref, watch } from 'vue'
 import { adjacentCanvas } from '../../utils/canvas/canvas-jump'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { logIdentifier } from '../../../../shared/log-line'
-import { log } from '../../utils/log'
 import UploadProgress from '../UploadProgress.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
@@ -25,30 +23,18 @@ import { windowLabel } from '../../utils/workspace/window-title'
 import PaneIndicators from './PaneIndicators.vue'
 import { useDnd } from '../../composables/workspace/dnd'
 import MobileKeyboard from './MobileKeyboard.vue'
-import { useHeld } from '../../composables/held'
-import { terminalStarts, type TerminalStart } from '../../utils/terminal/terminal-starts'
 import { statusColor } from '../../utils/status'
 import { useComposer } from '../../composables/terminal/composers'
 import { composerHasContent } from '../../utils/terminal/composer-content'
 import { useAssets } from '../../composables/files/assets'
-import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
+import { setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import CardContent from '../canvas/CardContent.vue'
 import { captureToolbarHeight } from '../../../../shared/capture'
-import { normalTerminalGrid } from '../../../../shared/window-size'
-import { defaultTerminalCell } from '../../../../shared/settings'
 import { api } from '../../api/api'
-import {
-  mountTerminal,
-  type CardView,
-  type TerminalHandle,
-} from '../../composables/terminal/terminal-mount'
-import { initialStatus, type TerminalStatus } from '../../composables/terminal/terminal-session'
-import {
-  cachedTerminalView,
-  focusPane,
-  hasTerminalFrame,
-} from '../../composables/terminal/terminals'
+import { useMountedTerminal } from '../../composables/terminal/mounted-terminal'
+import { useRequestedPane } from '../../composables/terminal/requested-pane'
+import { useTerminalCover } from '../../composables/terminal/terminal-cover'
 import '../../assets/css/terminal-grid.css'
 import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
@@ -100,7 +86,6 @@ const scene = useCanvasScene()
 const { editing } = scene.layout
 const hostContent = ref<InstanceType<typeof CardContent>>()
 const host = computed(() => hostContent.value?.element)
-const app = computed(() => capturedApp(props.data.terminalId))
 const captureHost = ref<HTMLElement>()
 const trustedApp = computed(
   () =>
@@ -128,21 +113,14 @@ function openApp() {
   withTrustedApp((url) => window.open(url, '_blank', 'noopener,noreferrer'))
 }
 
-const showApp = computed(
-  () =>
-    !!app.value?.visible &&
-    !closed.value &&
-    !maximizedElsewhere.value &&
-    status.value.status === 'connected',
-)
 function showCapturedApp() {
   setCaptureVisible(props.data.terminalId, true)
 }
 function returnToTerminal() {
-  const current = terminal
+  const current = terminal.value
   setCaptureVisible(props.data.terminalId, false)
   nextTick(() => {
-    if (!showApp.value && host.value?.isConnected && terminal === current) current?.focus()
+    if (!appShowing.value && host.value?.isConnected && terminal.value === current) current?.focus()
   })
 }
 const stoppingAppId = ref('')
@@ -171,8 +149,8 @@ async function stopCapturedApp() {
 }
 const shortcuts = computed(() => [
   ...(showCanvasJumps.value ? ['previous', 'next'] : []),
-  ...(mobileFocus.value && !showApp.value ? ['keyboard'] : []),
-  ...(props.data.focus && !showApp.value ? ['zoom'] : []),
+  ...(mobileFocus.value && !appShowing.value ? ['keyboard'] : []),
+  ...(props.data.focus && !appShowing.value ? ['zoom'] : []),
   ...(canCompose.value ? ['composer'] : []),
   ...(showAssets.value ? ['assets'] : []),
   ...(canRecord.value ? ['record'] : []),
@@ -184,68 +162,30 @@ const {
   resetZoom,
 } = useTerminalSettings(() => props.data.preferenceKey)
 const settingsOpen = ref(false)
-// A card adopting a painted terminal shows it from its first render.
-const adopted = hasTerminalFrame(props.data)
-const status = ref<TerminalStatus>({
-  ...initialStatus(),
-  ...(adopted && { status: 'connected', screenReady: true }),
-})
+const mounted = useMountedTerminal(host, () => props.data, settings)
+const { status, terminal, connected, closed, kept, elsewhere, app, appShowing } = mounted
+const { covered, firstFrame, loading } = useTerminalCover(mounted, props.data)
+const paneShown = useRequestedPane(props.id, mounted)
 const takenOver = computed(() => !!windowAutomation(props.data.terminalId)?.takeover)
-const closed = computed(() => props.data.closed || status.value.status === 'closed')
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
 const muted = computed(() => dnd.windowMuted(props.data.terminalId))
-const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus && !closed.value)
-const mobileFocus = computed(() => !!props.data.mobile && props.data.focus)
-const reconnecting = computed(
-  () => status.value.status === 'connecting' && !!status.value.retryAttempt,
-)
-const keepTerminal = computed(
-  () =>
-    (!!closed.value && !!cachedTerminalView(props.data.terminalId)) ||
-    props.data.available ||
-    (!!props.data.runtimeOffline && (status.value.status === 'connected' || reconnecting.value)),
-)
-const maximizedElsewhere = computed(
-  () =>
-    !!status.value.presentation?.maximized &&
-    (!status.value.presentation.owned || !props.data.focus),
-)
+const mobilePreview = computed(() => props.data.mobile && !props.data.focus && !closed.value)
+const mobileFocus = computed(() => props.data.mobile && props.data.focus)
 const captureContent = ref<InstanceType<typeof CardContent>>()
-const terminalMounted = ref(false)
-// A request may name a pane: the window is asked to focus it once, and the terminal takes the
-// keyboard when the window says that pane has it, so no key reaches the one before.
-const wantedPane = computed(() => {
-  const request = scene.focus.request.value
-  return request?.card.id === props.id ? request.paneId : undefined
-})
-const paneShown = computed(
-  () => !wantedPane.value || wantedPane.value === status.value.focusedPaneId,
-)
-watch(
-  () => (terminalMounted.value && status.value.focusedPaneId ? wantedPane.value : undefined),
-  async (paneId) => {
-    if (!paneId || paneShown.value) return
-    try {
-      await focusPane(props.data.terminalId, paneId)
-    } catch {
-      if (wantedPane.value === paneId) scene.focus.request.value = undefined
-    }
-  },
-)
 const contentReady = computed(
   () =>
-    terminalMounted.value &&
+    !!terminal.value &&
     !closed.value &&
     paneShown.value &&
-    (!showApp.value || !!captureContent.value),
+    (!appShowing.value || !!captureContent.value),
 )
 // The content is what the card shows: the app, a panel dropped over the terminal, or the terminal.
 function focusContent() {
-  if (showApp.value) captureContent.value?.focus()
+  if (appShowing.value) captureContent.value?.focus()
   else if (composerOpen.value) composerPanel.value?.focus()
   else if (assetsOpen.value) assetsDropDown.value?.focus()
-  else terminal?.focus()
+  else terminal.value?.focus()
 }
 useRetainedFrame(captureHost, () =>
   app.value && trustedApp.value
@@ -270,12 +210,12 @@ const captureButtonUi = {
 const { activeElement, windowFocused } = useDocumentFocus()
 const inputFocused = computed(
   () =>
-    !showApp.value &&
+    !appShowing.value &&
     windowFocused.value &&
     !mobilePreview.value &&
-    !maximizedElsewhere.value &&
-    keepTerminal.value &&
-    status.value.status === 'connected' &&
+    !elsewhere.value &&
+    kept.value &&
+    connected.value &&
     !status.value.readOnly &&
     !!activeElement.value?.matches('.terminal-desktop-input, .terminal-mobile-input') &&
     !!host.value?.contains(activeElement.value),
@@ -287,46 +227,11 @@ const frameStatus = computed(() =>
       ? props.data.status
       : 'unknown',
 )
-// The cover over an unsettled frame stays long enough to be seen as one, then fades.
-const covered = useHeld(() => !!(status.value.transitioning || status.value.layoutRestoring), 240)
-// A terminal that has no frame to show is under the loading panel in the cover's own material,
-// until its first settled one: loading and a cover that follows are one. A maximized terminal
-// that lost its connection has none either: the server gave its size up, so the window comes
-// back in its shared shape first. A card keeps its frame, which comes back in the same shape.
-const loaded = ref(adopted)
-watch(
-  () => status.value.status === 'connected',
-  (connected) => {
-    if (!connected && props.data.focus) loaded.value = false
-  },
-)
-watchEffect(() => {
-  if (status.value.status === 'connected' && status.value.screenReady && !covered.value)
-    loaded.value = true
-})
-const firstFrame = computed(() => !status.value.screenReady || !loaded.value)
 // Both covers show the wallpaper's material as it lies behind them.
 const transitionSurface = ref<HTMLElement>()
 const loadingCover = ref<HTMLElement>()
 useMicaCover(transitionSurface, () => covered.value)
 useMicaCover(loadingCover, () => firstFrame.value)
-const loading = computed(
-  () =>
-    !showApp.value &&
-    !closed.value &&
-    keepTerminal.value &&
-    !maximizedElsewhere.value &&
-    (status.value.status === 'connecting' ||
-      // The link may be stuck: the screen stays, under the notice, and takes no input.
-      (status.value.status === 'connected' && (firstFrame.value || !!status.value.linkDoubt))),
-)
-watch(loading, (on) =>
-  log('loading', {
-    w: logIdentifier(props.data.terminalId),
-    on,
-    opaque: firstFrame.value,
-  }),
-)
 const resizeState = computed(() =>
   !props.data.focus
     ? 'passive'
@@ -393,26 +298,6 @@ const showCanvasJumps = computed(() => canvasJumps.value.some((jump) => jump.tar
 function jumpCanvas(direction: 'previous' | 'next', event: MouseEvent) {
   scene.reveal.jump(props.id, direction, event.detail === 0 ? 'button' : 'content')
 }
-let terminal: TerminalHandle | undefined
-// A new card size is known here at once: the frame of the old one is covered until the window has
-// taken it, with nothing uncovered between the end of a drag and the new frame.
-const cardGrid = computed(() =>
-  normalTerminalGrid(
-    scene.workspace.windowSize(props.data.terminalId),
-    scene.workspace.settings?.terminalCell ?? defaultTerminalCell(),
-    app.value ? captureToolbarHeight : 0,
-  ),
-)
-const view = computed<CardView>(() => ({
-  cardGrid: cardGrid.value,
-  zoom: zoom.value,
-  settings: settings.value,
-  editing: editing.value,
-  appShowing: showApp.value,
-  closed: !!props.data.closed,
-}))
-watch(view, (value) => terminal?.update(value), { flush: 'sync' })
-let ownedPresentation = false
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
   if (composerOpen.value) {
@@ -423,7 +308,7 @@ function contentPointerDown(event: PointerEvent) {
   }
   closeAssets()
   if (event.button === 2 || (props.data.mobile && event.pointerType === 'touch')) return
-  terminal?.focus()
+  terminal.value?.focus()
 }
 // The composer is a window-owned note shown over the terminal; it never resizes the grid.
 const composerTarget = () => ({ terminalId: props.data.terminalId })
@@ -432,7 +317,7 @@ const composerOpen = ref(false)
 const composerPanel = ref<InstanceType<typeof TerminalComposer>>()
 // The window's Assets drop down over the terminal like the composer; only one of them is open.
 const assets = useAssets()
-const showAssets = computed(() => assets.enabled.value && !showApp.value && !closed.value)
+const showAssets = computed(() => assets.enabled.value && !appShowing.value && !closed.value)
 const assetsOpen = ref(false)
 /** Asset pushed to this terminal and opened from its notice, scrolled into view and expanded. */
 const assetsFocus = ref<{ assetId: string }>()
@@ -445,7 +330,7 @@ function closeAssets(focusTerminal = false) {
   if (!assetsOpen.value) return
   assetsOpen.value = false
   assetsFocus.value = undefined
-  if (focusTerminal && !props.data.mobile) terminal?.focus()
+  if (focusTerminal && !props.data.mobile) terminal.value?.focus()
 }
 function openAssets(request?: { assetId: string }) {
   closeComposer()
@@ -462,7 +347,7 @@ watch(assetsDropDown, (dropDown) => {
 })
 // If the runtime and channel both went down, a released takeover cannot reach this card.
 watch(
-  () => props.data.runtimeOffline && status.value.status !== 'connected',
+  () => props.data.runtimeOffline && !connected.value,
   (offline) => {
     const id = props.data.terminalId
     if (offline && windowAutomation(id)?.takeover) removeAutomation(id)
@@ -471,15 +356,15 @@ watch(
 )
 const canCompose = computed(
   () =>
-    !showApp.value &&
-    (keepTerminal.value || !!props.data.runtimeOffline) &&
+    !appShowing.value &&
+    (kept.value || props.data.runtimeOffline) &&
     !closed.value &&
     !mobilePreview.value &&
-    !maximizedElsewhere.value &&
+    !elsewhere.value &&
     (!props.data.mobile || props.data.focus),
 )
 const canSendComposer = computed(
-  () => status.value.status === 'connected' && !status.value.readOnly && !!props.data.available,
+  () => connected.value && !status.value.readOnly && !!props.data.available,
 )
 const composerDraft = computed(
   () => !composerOpen.value && !composerSending.value && composerHasContent(composer.value.content),
@@ -500,7 +385,7 @@ const recording = useRecordingControl(
     runtimeId: props.data.runtimeId,
     terminalId: props.data.terminalId,
   }),
-  () => status.value.status === 'connected' && !!props.data.available,
+  () => connected.value && !!props.data.available,
 )
 const { live } = recording
 // The live dialog asks the control's one stop dialog to stop the stream, as every mode stops.
@@ -514,7 +399,7 @@ const composerLabel = computed(() =>
 )
 // The text-selection sheet borrows the IME; the mobile composer editor owns it until it closes.
 const selecting = ref(false)
-watch(selecting, (value) => terminal?.suspendKeyboard(value))
+watch(selecting, (value) => terminal.value?.suspendKeyboard(value))
 function openComposer() {
   if (composerOpen.value || !canCompose.value) return
   closeAssets()
@@ -522,19 +407,19 @@ function openComposer() {
 }
 // A late claim from a collapsing composer is ignored.
 function holdKeyboardForPicker() {
-  return terminal?.holdKeyboardForPicker()
+  return terminal.value?.holdKeyboardForPicker()
 }
 function holdInput() {
-  return terminal?.holdInput()
+  return terminal.value?.holdInput()
 }
 function composerKeyboard(editor?: HTMLElement) {
-  if (!editor || composerOpen.value) terminal?.composerKeyboard(editor, closeComposer)
+  if (!editor || composerOpen.value) terminal.value?.composerKeyboard(editor, closeComposer)
 }
 function closeComposer(focusTerminal = false) {
   if (!composerOpen.value) return
   composerOpen.value = false
-  if (props.data.mobile) terminal?.composerKeyboard()
-  else if (focusTerminal) terminal?.focus()
+  if (props.data.mobile) terminal.value?.composerKeyboard()
+  else if (focusTerminal) terminal.value?.focus()
 }
 function toggleComposer() {
   if (composerOpen.value) closeComposer(true)
@@ -543,10 +428,10 @@ function toggleComposer() {
 const composerSending = ref(false),
   composerError = ref('')
 function sendComposer(id: string, version: number, offset: number, files: string[]) {
-  if (!terminal || composerSending.value) return
+  if (!terminal.value || composerSending.value) return
   composerSending.value = true
   composerError.value = ''
-  terminal.sendComposer(id, version, offset, files, (error) => {
+  terminal.value.sendComposer(id, version, offset, files, (error) => {
     composerSending.value = false
     composerError.value = error ?? ''
   })
@@ -563,110 +448,49 @@ watch(
   { immediate: true },
 )
 function toggleKeyboard() {
-  if (status.value.keyboardRequested) terminal?.blur()
+  if (status.value.keyboardRequested) terminal.value?.blur()
   else if (composerOpen.value) composerPanel.value?.claimKeyboard()
-  else terminal?.focus({ keyboard: true })
+  else terminal.value?.focus({ keyboard: true })
 }
 function switchKeyboard() {
-  terminal?.switchKeyboard()
+  terminal.value?.switchKeyboard()
 }
 function readText(signal: AbortSignal) {
-  return terminal?.readText(signal) ?? Promise.reject(new Error(t('terminal.unavailable')))
+  return terminal.value?.readText(signal) ?? Promise.reject(new Error(t('terminal.unavailable')))
 }
 function paneContext(x: number, y: number, signal: AbortSignal) {
-  return terminal?.paneContext(x, y, signal) ?? Promise.resolve(null)
+  return terminal.value?.paneContext(x, y, signal) ?? Promise.resolve(null)
 }
 function paneAction(pane: PaneContext, command: PaneAction) {
-  return terminal?.paneAction(pane, command) ?? Promise.reject(new Error(t('terminal.unavailable')))
+  return (
+    terminal.value?.paneAction(pane, command) ??
+    Promise.reject(new Error(t('terminal.unavailable')))
+  )
 }
 function allowsContextMenu() {
-  return terminal?.allowsContextMenu() ?? true
+  return terminal.value?.allowsContextMenu() ?? true
 }
 function copyText(text?: string) {
-  return terminal?.copySelection(text) ?? Promise.resolve(false)
+  return terminal.value?.copySelection(text) ?? Promise.resolve(false)
 }
 function reading(active: boolean) {
   selecting.value = active
 }
 function mobileKey(key: string, modifiers?: Partial<TerminalModifiers>) {
-  terminal?.sendKey(key, modifiers)
+  terminal.value?.sendKey(key, modifiers)
 }
 function mobileModifiers(value: TerminalModifiers) {
-  terminal?.setModifiers(value)
+  terminal.value?.setModifiers(value)
 }
 function mobileMode(mode: TerminalTouchMode) {
-  terminal?.setTouchMode(mode)
+  terminal.value?.setTouchMode(mode)
 }
 function mobilePointer(action: TouchpadControl) {
-  terminal?.touchpadControl(action)
+  terminal.value?.touchpadControl(action)
 }
 function prepareFiles() {
-  return terminal?.prepareFiles()
+  return terminal.value?.prepareFiles()
 }
-let start: TerminalStart | undefined
-function inView() {
-  const box = host.value?.getBoundingClientRect()
-  return (
-    !!box &&
-    box.bottom > 0 &&
-    box.right > 0 &&
-    box.top < window.innerHeight &&
-    box.left < window.innerWidth
-  )
-}
-function mount() {
-  start?.cancel()
-  start = undefined
-  terminalMounted.value = false
-  if (!host.value || !keepTerminal.value) return
-  start = terminalStarts.request(
-    props.data.focus || hasTerminalFrame(props.data),
-    inView,
-    (current) => {
-      if (!host.value) return current.done()
-      terminal = mountTerminal(
-        host.value,
-        props.data,
-        { magnified: props.data.focus, mobile: !!props.data.mobile },
-        view.value,
-        (state) => {
-          const superseded = ownedPresentation && state.presentation && !state.presentation.owned
-          ownedPresentation = props.data.focus && state.presentation?.owned === true
-          status.value = state
-          // The next terminal starts once this one has painted or failed. One outside the
-          // view receives no frame until it is scrolled to, and does not hold a place.
-          if (
-            state.screenReady ||
-            (state.status !== 'connecting' && (state.status !== 'connected' || !inView()))
-          )
-            current.done()
-          if (superseded) void scene.cards.restore()
-        },
-      )
-      // The terminal's own status decides whether the app shows.
-      terminal.update(view.value)
-      terminalMounted.value = true
-      if (mobileFocus.value && !showApp.value && status.value.touchMode === 'select')
-        terminal.setTouchMode('scroll')
-    },
-  )
-}
-onMounted(mount)
-watch([keepTerminal, () => props.data.mobile, () => props.data.focus], async () => {
-  start?.cancel()
-  terminalMounted.value = false
-  terminal?.dispose()
-  terminal = undefined
-  await nextTick()
-  mount()
-  // A touch terminal is all there is to use on its screen, so it takes focus back with its view.
-  if (mobileFocus.value) scene.focus.requestFocus({ kind: 'terminal', id: props.id }, 'maximized')
-})
-onBeforeUnmount(() => {
-  start?.cancel()
-  terminalMounted.value = false
-  terminal?.dispose()
-})
 // The window's own actions are the ones its row in Connections offers (useWindowActions); the card
 // adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
 // Assets and recording.
@@ -675,7 +499,7 @@ watch(scene.reveal.terminalAssets, (request) => {
   if (
     !request ||
     (request.mode === 'maximized' ? !props.data.focus : !!props.data.focus) ||
-    maximizedElsewhere.value ||
+    elsewhere.value ||
     request.terminalId !== props.data.terminalId ||
     !showAssets.value ||
     mobilePreview.value
@@ -690,7 +514,7 @@ const windowActions = useWindowActions(
     available: props.data.available,
     closed: closed.value,
     // Both reads use a live terminal, which a shown capture app covers.
-    scannable: keepTerminal.value && status.value.status === 'connected' && !showApp.value,
+    scannable: kept.value && connected.value && !appShowing.value,
   }),
   () => {
     settingsOpen.value = true
@@ -708,7 +532,7 @@ function newWindow() {
     })
 }
 const menu = computed<DropdownMenuItem[]>(() => [
-  ...(!showApp.value && mobileFocus.value
+  ...(!appShowing.value && mobileFocus.value
     ? [
         {
           slot: 'keyboard',
@@ -723,7 +547,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
-  ...(props.data.focus && !showApp.value
+  ...(props.data.focus && !appShowing.value
     ? contentZoomMenu(zoom, !props.data.available, {
         reset: resetZoom,
         resetLabel: t('terminal.settings.restoreDefault'),
@@ -779,7 +603,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
   windowActions.close.value,
 ])
 // A card whose terminal is not connected keeps its size: the terminal could not follow it.
-const resizable = computed(() => status.value.status === 'connected' || closed.value)
+const resizable = computed(() => connected.value || closed.value)
 // A touch on a header toggle leaves the on-screen keyboard as it is.
 function keepKeyboard(event: PointerEvent) {
   if (props.data.mobile) event.preventDefault()
@@ -796,7 +620,7 @@ function keepKeyboard(event: PointerEvent) {
     :class="[
       {
         'terminal-transition': covered,
-        unavailable: !closed && !keepTerminal,
+        unavailable: !closed && !kept,
         recorded: canRecord && recording.kind.value !== 'idle',
         'terminal-mobile': data.mobile,
         closed,
@@ -822,16 +646,16 @@ function keepKeyboard(event: PointerEvent) {
     :preview="mobilePreview"
     :ready="contentReady"
     :focus-content="focusContent"
-    :fixed="data.overview || maximizedElsewhere"
+    :fixed="data.overview || elsewhere"
     :unresizable="!resizable"
     :data-terminal-theme="terminalMode"
     :data-runtime-id="data.runtimeId"
     :data-terminal-id="data.terminalId"
-    :data-connection-status="closed ? 'closed' : keepTerminal ? status.status : 'unavailable'"
-    :data-presentation="maximizedElsewhere ? 'paused' : data.focus ? 'maximized' : 'normal'"
+    :data-connection-status="closed ? 'closed' : kept ? status.status : 'unavailable'"
+    :data-presentation="elsewhere ? 'paused' : data.focus ? 'maximized' : 'normal'"
     :data-program-status="muted ? 'unknown' : data.status"
     :data-resize-state="resizeState"
-    :data-content-mode="showApp ? 'app' : 'terminal'"
+    :data-content-mode="appShowing ? 'app' : 'terminal'"
     :data-input-focused="inputFocused"
     :style="{
       '--program-color': statusColor(frameStatus),
@@ -845,7 +669,7 @@ function keepKeyboard(event: PointerEvent) {
       <PaneIndicators
         :panes="data.panes"
         :status="data.status"
-        :available="keepTerminal"
+        :available="kept"
         :connection="closed ? 'closed' : status.status"
         :error="status.error"
         :read-only="status.readOnly"
@@ -960,12 +784,12 @@ function keepKeyboard(event: PointerEvent) {
         variant="ghost"
         :size="mobileFocus ? 'sm' : 'xs'"
         :ui="captureButtonUi"
-        :icon="showApp ? 'i-lucide-terminal' : 'i-lucide-globe'"
-        :label="t(showApp ? 'terminal.capture.terminal' : 'terminal.capture.app')"
-        :title="t(showApp ? 'terminal.capture.terminal' : 'terminal.capture.app')"
-        :aria-label="t(showApp ? 'terminal.capture.terminal' : 'terminal.capture.app')"
-        :disabled="status.status !== 'connected' || closed || maximizedElsewhere"
-        @click="showApp ? returnToTerminal() : activateApp()"
+        :icon="appShowing ? 'i-lucide-terminal' : 'i-lucide-globe'"
+        :label="t(appShowing ? 'terminal.capture.terminal' : 'terminal.capture.app')"
+        :title="t(appShowing ? 'terminal.capture.terminal' : 'terminal.capture.app')"
+        :aria-label="t(appShowing ? 'terminal.capture.terminal' : 'terminal.capture.app')"
+        :disabled="!connected || closed || elsewhere"
+        @click="appShowing ? returnToTerminal() : activateApp()"
       />
       <UButton
         type="button"
@@ -998,7 +822,7 @@ function keepKeyboard(event: PointerEvent) {
       <!-- A captured app takes its first click on CardContent's layer, as any frame does. -->
       <CardContent
         v-if="app"
-        v-show="showApp && trustedApp"
+        v-show="appShowing && trustedApp"
         ref="captureContent"
         class="capture-body"
         layer
@@ -1009,7 +833,7 @@ function keepKeyboard(event: PointerEvent) {
         <div ref="captureHost" class="capture-host" />
       </CardContent>
       <CardContent
-        v-if="showApp && !trustedApp"
+        v-if="appShowing && !trustedApp"
         class="capture-trust-prompt"
         :tabindex="null"
         :disabled="mobilePreview || editing"
@@ -1021,16 +845,16 @@ function keepKeyboard(event: PointerEvent) {
         </UButton>
       </CardContent>
       <CardContent
-        v-if="keepTerminal"
+        v-if="kept"
         ref="hostContent"
         class="terminal-host"
         :class="{
-          'terminal-paused': maximizedElsewhere,
+          'terminal-paused': elsewhere,
           'terminal-drop-target': status.draggingFile,
         }"
         :tabindex="null"
         :read-only="mobilePreview"
-        :disabled="closed || showApp"
+        :disabled="closed || appShowing"
         @pointerdown.capture="contentPointerDown"
       >
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
@@ -1078,13 +902,13 @@ function keepKeyboard(event: PointerEvent) {
         :terminal-id="data.terminalId"
         :host="host"
         :enabled="
-          !showApp &&
-          keepTerminal &&
+          !appShowing &&
+          kept &&
           !mobilePreview &&
           !closed &&
-          !maximizedElsewhere &&
+          !elsewhere &&
           !status.transitioning &&
-          status.status === 'connected'
+          connected
         "
         :allows-menu="allowsContextMenu"
         :lookup="paneContext"
@@ -1136,7 +960,7 @@ function keepKeyboard(event: PointerEvent) {
         @cancel="terminal?.cancelUpload()"
       />
       <div
-        v-if="data.available && maximizedElsewhere"
+        v-if="data.available && elsewhere"
         v-card-control
         class="terminal-maximized"
         :inert="mobilePreview || undefined"
@@ -1150,14 +974,14 @@ function keepKeyboard(event: PointerEvent) {
           variant="outline"
           size="xs"
           :loading="status.presentationCancelling"
-          :disabled="status.status !== 'connected' || status.presentation?.lease === undefined"
+          :disabled="!connected || status.presentation?.lease === undefined"
           @click.stop="terminal?.cancelMaximized()"
         >
           {{ t('terminal.action.cancelMaximized') }}
         </UButton>
       </div>
       <div v-if="closed" class="terminal-closed" role="status">{{ t('terminal.closed') }}</div>
-      <div v-else-if="!keepTerminal" class="terminal-unavailable">
+      <div v-else-if="!kept" class="terminal-unavailable">
         <UIcon name="i-lucide-terminal" class="size-7" />
         <strong>{{ t('terminal.unavailable') }}</strong>
       </div>
@@ -1206,11 +1030,9 @@ function keepKeyboard(event: PointerEvent) {
       </Transition>
     </div>
     <MobileKeyboard
-      v-if="mobileFocus && !showApp"
+      v-if="mobileFocus && !appShowing"
       :session-key="data.terminalId"
-      :disabled="
-        !data.available || status.status !== 'connected' || maximizedElsewhere || takenOver
-      "
+      :disabled="!data.available || !connected || elsewhere || takenOver"
       :modifiers="status.modifiers"
       :touch-mode="status.touchMode"
       :keyboard-mode="status.keyboardMode || 'system'"

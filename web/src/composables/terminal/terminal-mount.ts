@@ -54,7 +54,6 @@ const COMPOSER_INPUT_HOLD_MS = 5000
 export interface CardView {
   /** The grid of the window's card (normalTerminalGrid). */
   cardGrid: TerminalGrid
-  zoom: number
   settings: TerminalSettings
   /** The canvas's layout is being edited, which hides the terminal. */
   editing: boolean
@@ -101,7 +100,7 @@ export function mountTerminal(
   setModifiers(session)
   host.appendChild(session.surface)
   host.style.backgroundColor = session.painter.background
-  setTerminalZoom(session, view.zoom)
+  setTerminalZoom(session, view.settings.maximizedZoom)
   // A frame fitted to the previous host stays covered until this host has been measured.
   present(session)
   bindKeyboard(session)
@@ -188,7 +187,7 @@ export function mountTerminal(
     update(view: CardView) {
       if (!mine()) return
       session.settings = view.settings
-      setTerminalZoom(session, view.zoom)
+      setTerminalZoom(session, view.settings.maximizedZoom)
       if (!sameTerminalGrid(session.cardGrid, view.cardGrid)) {
         session.cardGrid = view.cardGrid
         present(session)

@@ -141,15 +141,15 @@ export interface TerminalData {
   width: number
   height: number
   available: boolean
-  closed?: boolean
-  runtimeOffline?: boolean
+  closed: boolean
+  runtimeOffline: boolean
   status: ProgramStatus
   statusFresh: boolean
   progress?: WindowProgress
   panes: PaneSnapshot[]
   overview: boolean
   focus: boolean
-  mobile?: boolean
+  mobile: boolean
   nativeSpaceId?: string
 }
 interface CardData {
