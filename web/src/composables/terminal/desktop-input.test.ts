@@ -4,7 +4,7 @@ import { bindDesktopInput } from './desktop-input.ts'
 
 function fixture(
   t: TestContext,
-  hostKey?: (event: KeyboardEvent) => 'sent' | 'native' | undefined,
+  hostKey: (event: KeyboardEvent) => 'sent' | 'native' | undefined = () => undefined,
 ) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const element = Object.assign(new EventTarget(), {
@@ -29,12 +29,14 @@ function fixture(
   let active = true
   const control = bindDesktopInput({ append() {} } as unknown as HTMLElement, {
     active: () => active,
+    readOnly: () => false,
     send: (data) => sent.push(data),
     key: hostKey,
     paste: (text) => sent.push(`paste:${text}`),
     preedit: (text) => preedits.push(text),
     focus: () => sent.push('focus'),
     blur: () => sent.push('blur'),
+    mac: false,
   })
   t.after(() => {
     control.dispose()

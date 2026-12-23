@@ -70,7 +70,7 @@ class FakeSocket {
 const window = (terminalId: string) => ({ terminalId })
 // A session's window is a canvas node, which has a `type` of its own.
 const node = (terminalId: string) => ({ ...window(terminalId), type: 'terminal', x: 0 })
-const view = (id = 'view-0001') => new TerminalView(id)
+const view = (id = 'view-0001') => new TerminalView(id, () => false)
 function listener() {
   const log: unknown[] = []
   const events: ConnectionEvents = {

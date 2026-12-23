@@ -5,21 +5,21 @@ import { inputMethodKey } from '../../utils/terminal/terminal-input.ts'
 
 interface DesktopInputOptions {
   active(): boolean
-  readOnly?(): boolean
+  readOnly(): boolean
   /** Bytes for the terminal. */
   send(data: string): void
   /**
    * A key the host decides itself: `sent` when it took the key, `native` to leave it to the
    * browser (a paste).
    */
-  key?(event: KeyboardEvent): 'sent' | 'native' | undefined
+  key(event: KeyboardEvent): 'sent' | 'native' | undefined
   /** Plain text pasted into the field. */
   paste(text: string): void
   /** The text an input method is composing, to show at the cursor; '' when it ends. */
-  preedit?(text: string): void
-  focus?(): void
-  blur?(): void
-  mac?: boolean
+  preedit(text: string): void
+  focus(): void
+  blur(): void
+  mac: boolean
 }
 
 /**
@@ -77,7 +77,7 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
     if (composing || inputMethodKey(event)) return
     // Text still waiting to be read was typed before this key.
     if (commitTimer !== undefined) commit()
-    const decided = options.key?.(event)
+    const decided = options.key(event)
     if (decided === 'sent') consume(event)
     if (decided) return
     const data = encodeKey(event, options.mac)
@@ -96,11 +96,11 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
     composing = true
   }
   const update = (event: CompositionEvent) => {
-    options.preedit?.(event.data)
+    options.preedit(event.data)
   }
   const end = () => {
     composing = false
-    options.preedit?.('')
+    options.preedit('')
     // Browsers disagree on whether the final edit precedes compositionend. Read the field
     // once, after both, instead of trusting either event's data.
     clearTimeout(commitTimer)
@@ -114,9 +114,9 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
   }
   const focus = () => {
     if (!composing && commitTimer === undefined) element.value = ''
-    options.focus?.()
+    options.focus()
   }
-  const blur = () => options.blur?.()
+  const blur = () => options.blur()
   const listening = new AbortController()
   const { signal } = listening
   element.addEventListener('keydown', key, { signal })
@@ -131,7 +131,7 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
   parent.append(element)
   const refresh = () => {
     element.tabIndex = options.active() ? 0 : -1
-    const readOnly = !!options.readOnly?.()
+    const readOnly = options.readOnly()
     if (element.readOnly === readOnly) return
     element.readOnly = readOnly
     if (readOnly) {
@@ -139,7 +139,7 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
       commitTimer = undefined
       composing = false
       element.value = ''
-      options.preedit?.('')
+      options.preedit('')
     }
   }
   refresh()

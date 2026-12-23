@@ -26,7 +26,7 @@ export class TerminalView {
   /** Whether the view is maximized now, which a new channel tells the server. */
   readonly maximized
 
-  constructor(id: string, maximized: () => boolean = () => false) {
+  constructor(id: string, maximized: () => boolean) {
     this.id = id
     this.maximized = maximized
   }
@@ -44,18 +44,17 @@ export class TerminalView {
   }
   /** When the stall that cost the view its last channel was seen. */
   stalledAt?: number
-  /** Whether it took more. Cumulative, so an ack that comes late or twice changes nothing. */
-  acknowledged(sequence: unknown): boolean {
+  /** The server took this message and all before it, so an ack that comes late changes nothing. */
+  acknowledged(sequence: unknown) {
     if (
       typeof sequence !== 'number' ||
       !Number.isSafeInteger(sequence) ||
       sequence <= this.taken ||
       sequence > this.sequence
     )
-      return false
+      return
     this.taken = sequence
     while (this.owed.length && this.owed[0]!.seq <= sequence) this.owed.shift()
-    return true
   }
   /**
    * A new channel named how far the view was taken. Returns the input to send again, under its

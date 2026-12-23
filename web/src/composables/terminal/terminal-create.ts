@@ -55,13 +55,9 @@ export function createSession(
     theme: terminalTheme,
     onPaint: (revision) => painted(session, revision),
     onMetrics: () => schedulePresentation(session),
-    // A selection gesture ending on a link selects; a tap of the virtual pointer never selects.
-    onLink: (uri, event) => {
-      if (
-        session.host?.isConnected &&
-        !session.state.transitioning &&
-        (!event.isTrusted || !session.selection.active)
-      )
+    // A selection gesture ending on a link selects.
+    onLink: (uri) => {
+      if (session.host?.isConnected && !session.state.transitioning && !session.selection.active)
         openTerminalLink(session, uri)
     },
   })

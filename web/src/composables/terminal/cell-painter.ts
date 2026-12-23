@@ -52,14 +52,12 @@ export type CellScreen = Pick<
 export interface CellPainterOptions {
   font: CellFontOptions
   theme: CellTheme
-  /** The grid's accessible name. */
-  label?: string
   /** After the DOM shows a revision. */
-  onPaint?(revision: number): void
+  onPaint(revision: number): void
   /** When the cell size changes: a new font, or a new pixel ratio. */
-  onMetrics?(metrics: CellMetrics): void
+  onMetrics(): void
   /** A primary click on a hyperlink or a web address. The painter opens nothing itself. */
-  onLink?(uri: string, event: MouseEvent): void
+  onLink(uri: string): void
 }
 
 interface LinkPiece {
@@ -164,7 +162,6 @@ export class CellPainter {
     // Readable in order by assistive technology, and never announced as it repaints.
     element.setAttribute('role', 'group')
     element.setAttribute('aria-live', 'off')
-    if (options.label) element.setAttribute('aria-label', options.label)
     this.paneBackgrounds.className = 'tg-backgrounds'
     this.paneBackgrounds.setAttribute('aria-hidden', 'true')
     this.backgrounds.className = 'tg-backgrounds'
@@ -377,7 +374,7 @@ export class CellPainter {
     this.graphics.paint(font, screen.cols, screen.rows)
     this.paintCursor()
     this.showHover(true)
-    this.options.onPaint?.(screen.revision)
+    this.options.onPaint(screen.revision)
   }
 
   dispose() {
@@ -435,7 +432,7 @@ export class CellPainter {
     style.setProperty('--tg-line', `${font.light / font.ratio}px`)
     this.sized = false
     this.dirty.fill(true)
-    this.options.onMetrics?.({ width: font.width, height: font.height })
+    this.options.onMetrics()
     return font
   }
 
@@ -672,9 +669,9 @@ export class CellPainter {
   }
 
   private readonly clicked = (event: MouseEvent) => {
-    if (!this.options.onLink || event.button !== 0 || !this.ownsLink(event)) return
+    if (event.button !== 0 || !this.ownsLink(event)) return
     const cell = this.cellAt(event.clientX, event.clientY)
     const uri = this.linkAt(cell.column, cell.row)
-    if (uri) this.options.onLink(uri, event)
+    if (uri) this.options.onLink(uri)
   }
 }

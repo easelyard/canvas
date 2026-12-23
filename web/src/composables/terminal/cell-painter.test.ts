@@ -169,6 +169,9 @@ const options = (extra: Partial<CellPainterOptions> = {}): CellPainterOptions =>
     cursorAccent: 0x111317,
     selectionBackground: 0x415168,
   },
+  onPaint() {},
+  onMetrics() {},
+  onLink() {},
   ...extra,
 })
 /** A painter on a screen the test changes as a mirror would. */
@@ -214,11 +217,10 @@ const rowsOf = (painter: CellPainter) =>
 test('a frame is painted in the next animation frame and reported once', (t) => {
   const dom = page(t)
   const painted: number[] = []
-  const metrics: unknown[] = []
+  let measured = 0
   const { painter, frame } = mount(dom.body, {
-    label: 'shell',
     onPaint: (revision) => painted.push(revision),
-    onMetrics: (cell) => metrics.push(cell),
+    onMetrics: () => measured++,
   })
   frame([line('one'), line('two')])
   assert.deepEqual(painted, [])
@@ -231,7 +233,7 @@ test('a frame is painted in the next animation frame and reported once', (t) => 
   )
   const root = fake(painter.element)
   // 8.4 px is rounded down to 537/64 px, and 20 cells are exactly 20 times that.
-  assert.deepEqual(metrics, [{ width: 537 / 64, height: 18 }])
+  assert.equal(measured, 1)
   assert.deepEqual(painter.metrics, { width: 537 / 64, height: 18 })
   assert.equal(root.style.width, `${(20 * 537 + 0.2) / 64}px`)
   assert.equal(root.style.height, '36px')
@@ -240,7 +242,6 @@ test('a frame is painted in the next animation frame and reported once', (t) => 
   assert.equal(root.properties.get('--tg-bg'), '#111317')
   assert.equal(painter.background, '#111317')
   assert.equal(root.attributes.get('role'), 'group')
-  assert.equal(root.attributes.get('aria-label'), 'shell')
   assert.equal(root.attributes.get('aria-live'), 'off')
   painter.dispose()
   assert.equal(root.parent, undefined)
