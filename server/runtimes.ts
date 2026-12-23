@@ -206,50 +206,44 @@ export async function snapshot(runtime: RuntimeConnection): Promise<RuntimeSnaps
   return result
 }
 
-// A failed listing has no opinion on the directory. A superseded one cannot create
-// identities or undo a more recent close.
+/**
+ * The listing with Canvas's own terminal IDs. The directory says which terminals there are, and the
+ * listing what each one shows: a failed listing leaves the directory as it was, and one overtaken
+ * by a newer read neither brings a closed terminal back nor adds one.
+ */
 export function topology(
   store: Store,
   runtime: RuntimeConnection,
   listing: RuntimeSnapshot,
 ): RuntimeSnapshot {
-  const available = listing.status === 'online' && !listing.error
-  const directory = store.directory.reconcile(
-    runtime,
-    available ? listing.spaces : undefined,
-    listing.readAt,
+  if (listing.status === 'online' && !store.directory.reconcile(runtime, listing))
+    listing = { ...listing, status: 'offline', error: 'Connection changed', spaces: [] }
+  const shown = new Map(
+    listing.spaces.flatMap((space) => space.terminals).map((terminal) => [terminal.id, terminal]),
   )
-  if (!directory) {
-    return {
-      ...listing,
-      ...(available ? { status: 'offline' as const, error: 'Superseded terminal listing' } : {}),
-      spaces: store.directory.spaces(runtime.id).map((space) => ({
-        id: space.id,
-        name: space.name,
-        terminals: space.terminals.map(({ id, name }) => ({
-          id,
-          name,
-          status: 'unknown',
-          panes: [],
-        })),
-      })),
-    }
-  }
-  const spaces = listing.spaces.map((space, i) => ({
-    ...space,
-    terminals: space.terminals.map((tab, j) => ({ ...tab, id: directory[i]!.terminals[j]!.id })),
+  const spaces = store.directory.spaces(runtime.id).map(({ id, name, terminals }) => ({
+    id,
+    name,
+    terminals: terminals.map(({ id, nativeTabId, name }) => ({
+      status: 'unknown' as const,
+      panes: [],
+      ...shown.get(nativeTabId),
+      id,
+      name,
+    })),
   }))
-  const terminals = spaces.flatMap((space) => space.terminals)
-  store.automation.observe(
-    { runtimeId: runtime.id },
-    {
-      windows: new Set(terminals.map((t) => t.id)),
-      panes: new Set(
-        terminals.flatMap((t) => t.panes.flatMap((p) => paneAddress(runtime, p) ?? [])),
-      ),
-    },
-    listing.readSequence,
-  )
+  if (listing.status === 'online') {
+    const terminals = spaces.flatMap((space) => space.terminals)
+    const panes = terminals.flatMap((terminal) => terminal.panes)
+    store.automation.observe(
+      { runtimeId: runtime.id },
+      {
+        windows: new Set(terminals.map((terminal) => terminal.id)),
+        panes: new Set(panes.flatMap((pane) => paneAddress(runtime, pane) ?? [])),
+      },
+      listing.readSequence,
+    )
+  }
   return { ...listing, spaces }
 }
 

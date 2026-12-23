@@ -160,10 +160,6 @@ export class ConnectionWatchers implements Disposable {
         ...listed,
       }),
     )
-    if (listed.status === 'online' && view.status !== 'online') {
-      entry.following.refresh()
-      return
-    }
     const projected = publicTopology(
       this.options.progress ? withProgress(view, this.options.progress(runtime.id)) : view,
     )

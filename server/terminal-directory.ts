@@ -61,21 +61,18 @@ export class TerminalDirectory {
   }
 
   /**
-   * Follows a listing read at `at`, and returns the directory it makes. Only a complete listing
-   * from the current endpoint or a confirmed edit can change identity.
+   * Follows a listing, unless a newer one was followed already. False when the runtime is no longer
+   * reached as it was when the listing was read, which then says nothing about it.
    */
-  reconcile(runtime: RuntimeConnection, spaces: NativeSpaces | undefined, at: number) {
-    if (!this.isCurrent(runtime) || at < (this.latestRead.get(runtime.id) ?? 0)) return false
-    if (!spaces) {
-      this.latestRead.set(runtime.id, at)
-      return false
-    }
+  reconcile(runtime: RuntimeConnection, listing: { readAt: number; spaces: NativeSpaces }) {
+    if (!this.isCurrent(runtime)) return false
+    if (listing.readAt < (this.latestRead.get(runtime.id) ?? 0)) return true
     const before = this.spaces(runtime.id)
     const known = new Map(
       before.flatMap((space) => space.terminals.map((t) => [t.nativeTabId, t.id] as const)),
     )
     const seen = new Set<string>()
-    const next = spaces.map((space) => ({
+    const next = listing.spaces.map((space) => ({
       id: space.id,
       name: space.name,
       terminals: space.terminals.map(({ id: nativeTabId, name }) => {
@@ -85,8 +82,8 @@ export class TerminalDirectory {
       }),
     }))
     if (!isDeepStrictEqual(before, next)) this.save(runtime.id, next)
-    this.latestRead.set(runtime.id, at)
-    return next
+    this.latestRead.set(runtime.id, listing.readAt)
+    return true
   }
 
   /** Records a tab the server itself created, ahead of the listing that will show it. */
@@ -102,7 +99,7 @@ export class TerminalDirectory {
     let space = spaces.find((s) => s.id === nativeSpaceId)
     if (!space) spaces.push((space = { id: nativeSpaceId, name: nativeSpaceId, terminals: [] }))
     space.terminals.push({ id: nativeTabId, name })
-    this.reconcile(runtime, spaces, serverTime())
+    this.reconcile(runtime, { readAt: serverTime(), spaces })
     const id = this.idOf(runtimeId, nativeTabId)
     if (!id) throw new Error('Terminal not found')
     return id

@@ -127,7 +127,7 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
   assert.equal(f.follows[1]!.ended, true)
 })
 
-test('the terminal directory survives disconnects and ignores late or replaced snapshots', (t) => {
+test('the terminal directory survives disconnects and follows only the newest listing', (t) => {
   const f = fixture(t)
   f.watchers.view()
   const { listener, connection } = f.follows[0]!
@@ -154,8 +154,6 @@ test('the terminal directory survives disconnects and ignores late or replaced s
   })
   listener.failed(new Error('offline'))
   assert.equal(f.pushed.at(-1)?.spaces[0]?.terminals[0]?.id, id)
-  publish(2, false)
-  assert.equal(f.pushed.at(-1)?.status, 'offline')
   const now = f.pushed.at(-1)!.readAt
   publish(now + 2)
   assert.equal(f.store.directory.register(connection.id, 'previous', 'tab', 'Late'), id)
@@ -164,6 +162,8 @@ test('the terminal directory survives disconnects and ignores late or replaced s
   assert.equal(f.store.contents.currentComposer({ terminalId: id }).content, 'draft')
   publish(now + 4, false)
   publish(now + 3)
+  const { status, spaces } = f.pushed.at(-1)!
+  assert.deepEqual([status, spaces], ['online', [{ id: 's', name: 'Work', terminals: [] }]])
   assert.equal(f.store.directory.idOf(connection.id, 'tab'), undefined)
   assert.equal(f.store.contents.composer({ terminalId: id }), undefined)
   assert.deepEqual(f.store.canvases.get('work')!.nodes, [])

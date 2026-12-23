@@ -204,8 +204,7 @@ export class CompletionReads {
   projectTopology(connection: RuntimeConnection, listing: RuntimeSnapshot): RuntimeSnapshot {
     if (connection.runtime === 'hc') return listing
     const windows = this.windowsOf(connection)
-    if (listing.status !== 'online' || listing.error || !this.current(connection) || !windows)
-      return listing
+    if (listing.status !== 'online' || !this.current(connection) || !windows) return listing
     return {
       ...listing,
       spaces: listing.spaces.map((space) => ({

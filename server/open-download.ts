@@ -253,7 +253,7 @@ export class OpenDownloadService {
   private async windowAt(runtime: RuntimeConnection, paneId: string) {
     if (!paneId) return undefined
     const listing = await this.options.topology(runtime).catch(() => undefined)
-    if (!listing || listing.status !== 'online' || listing.error) return null
+    if (!listing || listing.status !== 'online') return null
     const matches = listing.spaces
       .flatMap((space) => space.terminals)
       .filter((window) => window.panes.some((pane) => paneAddress(runtime, pane) === paneId))
