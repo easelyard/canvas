@@ -20,9 +20,6 @@
   font-family: var(--content-font-family);
   font-feature-settings: var(--content-font-features);
 }
-.mobile-layout.cutout-preview-active {
-  --dialog-safe-top: max(2.75rem, var(--mobile-safe-top, 0px));
-}
 html,
 body,
 #app {
@@ -30,18 +27,6 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-}
-.app-shell {
-  --app-header-height: 3rem;
-  height: 100%;
-  display: grid;
-  grid-template-columns: 10.5rem minmax(0, 1fr);
-  grid-template-rows: var(--app-header-height) minmax(0, 1fr);
-  grid-template-areas: 'header header' 'sidebar workspace';
-}
-.app-shell.sidebar-drawer {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'header' 'workspace';
 }
 html {
   zoom: var(--ui-zoom);
@@ -72,26 +57,11 @@ html {
   --mobile-top: 0px;
   --mobile-left: 0px;
 }
-.workspace {
-  grid-area: workspace;
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
 /* Asset lists, on the page, in a terminal and on a card, on a desktop and a phone alike, share one
    row geometry: rows pad their content by --asset-row-pad, so a list lines its timestamps and its
    heading up with the names. */
 :root {
   --asset-row-pad: 0.625rem;
-}
-/* A Feature's page lies over the canvas, which stays mounted and keeps its place. */
-.workspace-page {
-  position: absolute;
-  inset: 0;
-  z-index: 8;
-  background: var(--ui-bg);
 }
 .graph-wrap {
   zoom: calc(1 / var(--ui-zoom));
@@ -477,13 +447,6 @@ html {
   white-space: nowrap;
 }
 
-.app-shell.canvas-fullscreen {
-  grid-template-areas: 'header workspace' 'sidebar workspace';
-}
-.canvas-fullscreen.sidebar-drawer {
-  --app-header-height: var(--window-controls-height);
-  grid-template: 'workspace' minmax(0, 1fr) / minmax(0, 1fr);
-}
 .canvas-fullscreen .graph-wrap {
   width: 100%;
   height: 100%;
@@ -505,13 +468,6 @@ html {
   inset: var(--mobile-top) auto auto var(--mobile-left);
   width: var(--mobile-width);
   height: var(--mobile-height);
-}
-.mobile-layout .workspace {
-  min-height: 0;
-  overflow: hidden;
-}
-.app-shell:where(.mobile-layout) {
-  --app-header-height: calc(2.75rem + var(--ui-safe-top));
 }
 /* A toolbar icon fills half its touch target. */
 .mobile-layout :is(.workspace-header, .canvas-toolbar, .feature-page-bar) button {
@@ -803,9 +759,6 @@ html {
       3rem,
       calc((env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)) / var(--ui-zoom))
     );
-  }
-  .app-shell:not(.canvas-fullscreen) {
-    --app-header-height: var(--window-controls-height);
   }
 }
 

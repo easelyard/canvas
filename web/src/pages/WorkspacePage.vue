@@ -106,3 +106,55 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     </div>
   </div>
 </template>
+
+<style scoped>
+.app-shell {
+  --app-header-height: 3rem;
+  display: grid;
+  grid-template-columns: 10.5rem minmax(0, 1fr);
+  grid-template-rows: var(--app-header-height) minmax(0, 1fr);
+  grid-template-areas: 'header header' 'sidebar workspace';
+}
+.sidebar-drawer {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'header' 'workspace';
+}
+.mobile-layout {
+  --app-header-height: calc(2.75rem + var(--ui-safe-top));
+}
+.canvas-fullscreen {
+  grid-template-areas: 'header workspace' 'sidebar workspace';
+}
+.canvas-fullscreen.sidebar-drawer {
+  --app-header-height: var(--window-controls-height);
+  grid-template: 'workspace' minmax(0, 1fr) / minmax(0, 1fr);
+}
+/* The header is the title bar of the installed app. */
+@media (display-mode: window-controls-overlay) {
+  .app-shell:not(.canvas-fullscreen) {
+    --app-header-height: var(--window-controls-height);
+  }
+}
+/* While Settings previews the camera's cutout, dialogs keep clear of the preview. */
+.cutout-preview-active {
+  --dialog-safe-top: max(2.75rem, var(--mobile-safe-top));
+}
+.workspace {
+  grid-area: workspace;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.mobile-layout .workspace {
+  overflow: hidden;
+}
+/* A Feature's page lies over the canvas, which stays mounted and keeps its place. */
+.workspace-page {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: var(--ui-bg);
+}
+</style>
