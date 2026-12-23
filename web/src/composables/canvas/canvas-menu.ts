@@ -1,4 +1,4 @@
-import { computed, nextTick, type Ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { apiRevision, segment, write } from '../../api/api.ts'
@@ -11,14 +11,8 @@ import { useDnd } from '../workspace/dnd.ts'
 import { useOverviewMenu } from './overview-menu.ts'
 import type { CanvasScene } from './scene/scene.ts'
 
-/**
- * What can be done with the canvas shown, or with the Feature page that covers it. `button` opens
- * the menu.
- */
-export function useCanvasMenu(
-  scene: CanvasScene,
-  button: Readonly<Ref<{ $el: HTMLElement } | null>>,
-) {
+/** What can be done with the canvas shown, or with the Feature page that covers it. */
+export function useCanvasMenu(scene: CanvasScene) {
   const { workspace, edits, shell, view, route } = scene
   const { t } = useI18n()
   const dnd = useDnd()
@@ -45,12 +39,6 @@ export function useCanvasMenu(
     onUpdateChecked: change,
   })
 
-  /** The item that opened a dialog is gone when it closes, so focus goes back to the button. */
-  async function returnFocus(dialog: Promise<unknown>) {
-    await dialog
-    await nextTick()
-    button.value?.$el.focus()
-  }
   async function refresh() {
     const canvas = route.canvasId.value,
       revision = apiRevision.value
@@ -162,7 +150,7 @@ export function useCanvasMenu(
         {
           label: t('app.background'),
           icon: 'i-lucide-image',
-          onSelect: () => void returnFocus(editBackground(id)),
+          onSelect: () => void editBackground(id),
         },
       ],
       [
@@ -183,13 +171,13 @@ export function useCanvasMenu(
               {
                 label: t('app.renameCanvas'),
                 icon: 'i-lucide-pencil',
-                onSelect: () => void returnFocus(editCanvasName(scene.canvas.value)),
+                onSelect: () => void editCanvasName(scene.canvas.value),
               },
               {
                 label: t('app.deleteCanvas'),
                 icon: 'i-lucide-trash',
                 color: 'error' as const,
-                onSelect: () => void returnFocus(remove()),
+                onSelect: () => void remove(),
               },
             ],
           ]

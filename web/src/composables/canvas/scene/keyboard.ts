@@ -1,6 +1,9 @@
 import { useEventListener } from '@vueuse/core'
 import type { CanvasScene } from './scene.ts'
 
+const isLayer = (item: EventTarget) =>
+  item instanceof Element && (item.role === 'menu' || item.role === 'dialog')
+
 /** The keys of the page itself: Escape leaves the topmost layer, and paged browsing turns pages. */
 export function useCanvasKeyboard(scene: CanvasScene) {
   const { shell, focus, layout, paging, minimapOpen } = scene
@@ -30,11 +33,8 @@ export function useCanvasKeyboard(scene: CanvasScene) {
     // ProseMirror consumes Escape; from a maximized note's body it still leaves the note.
     const noteEscape = escape && !!focus.cardId.value && !!target?.closest('.note-card')
     if (event.defaultPrevented && !noteEscape) return
-    if (
-      escape &&
-      event.composedPath().some((item) => item instanceof Element && item.role === 'menu')
-    )
-      return
+    // A menu, a popover or a panel closes itself.
+    if (escape && event.composedPath().some(isLayer)) return
     if (minimapOpen.value) {
       if (escape) {
         event.preventDefault()

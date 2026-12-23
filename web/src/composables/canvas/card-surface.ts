@@ -13,6 +13,7 @@ import { computed, ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
 import type { DropdownMenuItem, DropdownMenuProps } from '@nuxt/ui/components/DropdownMenu.vue'
 import { cardMenuOpen, useCardMenu } from './card-menu.ts'
+import { rememberOrigins } from '../focus-origins.ts'
 import { usePointerDismiss } from '../pointer-dismiss.ts'
 
 type Content = NonNullable<DropdownMenuProps['content']>
@@ -79,6 +80,8 @@ export function useCardSurface(options: CardSurfaceOptions) {
   let preserveInput = false
   let opener: HTMLElement | undefined
   let dismissed = false
+  /** Focus stays where it is while the surface is open. */
+  const keepsFocus = () => preserveInput || !!options.keepFocus?.()
   const target = computed(() => unrefElement(options.trigger) as HTMLElement | undefined)
   const dismiss = usePointerDismiss(open, target)
 
@@ -113,8 +116,11 @@ export function useCardSurface(options: CardSurfaceOptions) {
       dismissed = true
     },
     onOpenAutoFocus(event: Event) {
-      if (event.target instanceof HTMLElement) menuElement.value = event.target
-      if (preserveInput || options.keepFocus?.()) event.preventDefault()
+      if (event.target instanceof HTMLElement) {
+        menuElement.value = event.target
+        if (opener) rememberOrigins(event.target, [opener])
+      }
+      if (keepsFocus()) event.preventDefault()
     },
     onCloseAutoFocus(event: Event) {
       menuElement.value = undefined
@@ -122,7 +128,7 @@ export function useCardSurface(options: CardSurfaceOptions) {
       // A surface that gives way to another one opened by the same press never takes focus back
       // with it: the closing menu's exit runs after the new one took focus, and stealing it back
       // would read as a focus-outside and close the new menu.
-      if (preserveInput || options.keepFocus?.() || cardMenuOpen.value) event.preventDefault()
+      if (keepsFocus() || cardMenuOpen.value) event.preventDefault()
       else if (dismissed && opener?.isConnected && !event.defaultPrevented) {
         event.preventDefault()
         opener.focus({ preventScroll: true })
@@ -146,8 +152,8 @@ export function useCardSurface(options: CardSurfaceOptions) {
     computed(() => (open.value ? document : undefined)),
     'keydown',
     (event: KeyboardEvent) => {
-      if (!preserveInput || event.key !== 'Escape') return
-      // The input still owns IME composition; ordinary Escape dismisses only this surface.
+      if (event.key !== 'Escape' || !keepsFocus()) return
+      // What has focus still owns IME composition; ordinary Escape dismisses only this surface.
       event.stopPropagation()
       if (event.isComposing || event.keyCode === 229) return
       event.preventDefault()

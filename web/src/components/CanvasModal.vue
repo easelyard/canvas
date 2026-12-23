@@ -1,17 +1,12 @@
-<script lang="ts">
-// A dialog opened from another dialog (window menu → rename) mounts after its opener's
-// DOM is gone, so focus would return to <body>. The closing dialog hands its trigger on.
-let inheritedTrigger: HTMLElement | undefined
-</script>
-
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useForwardPropsEmits } from 'reka-ui'
 import UModal, {
   type ModalProps,
   type ModalEmits,
   type ModalSlots,
 } from '@nuxt/ui/components/Modal.vue'
+import { focusOrigins, rememberOrigins, standingOrigin } from '../composables/focus-origins'
 import { registerNotificationSurface } from '../composables/notifications/notification-surface'
 
 defineOptions({ inheritAttrs: false })
@@ -22,21 +17,16 @@ const forwarded = useForwardPropsEmits(props, emit)
 const uncontrolledOpen = ref(!!props.defaultOpen)
 const element = shallowRef<HTMLElement>()
 const open = computed(() => forwarded.value.open ?? uncontrolledOpen.value)
-const active = document.activeElement
-const trigger =
-  active instanceof HTMLElement && active !== document.body && active.isConnected
-    ? active
-    : inheritedTrigger
-onBeforeUnmount(() => {
-  inheritedTrigger = trigger
-  setTimeout(() => {
-    if (inheritedTrigger === trigger) inheritedTrigger = undefined
-  }, 0)
-})
+/** Where focus was as the dialog opened. */
+let origins: HTMLElement[] = []
 const content = computed(() => ({
   ...props.content,
   onOpenAutoFocus(event: Event) {
-    if (event.target instanceof HTMLElement) element.value = event.target
+    if (event.target instanceof HTMLElement) {
+      element.value = event.target
+      origins = focusOrigins()
+      rememberOrigins(event.target, origins)
+    }
     props.content?.onOpenAutoFocus?.(event)
   },
   onCloseAutoFocus(event: Event) {
@@ -51,9 +41,10 @@ const content = computed(() => ({
       focused !== document.body &&
       focused.isConnected &&
       !dialog?.contains(focused)
-    if (!taken && !trigger?.isConnected) return
+    const origin = taken ? undefined : standingOrigin(origins)
+    if (!taken && !origin) return
     event.preventDefault()
-    if (!taken) trigger!.focus({ preventScroll: true })
+    origin?.focus({ preventScroll: true })
   },
 }))
 

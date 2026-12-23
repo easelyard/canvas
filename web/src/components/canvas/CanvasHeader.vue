@@ -48,7 +48,7 @@ const primary = computed<PrimaryAction | undefined>(() => {
 })
 
 const menuTrigger = useTemplateRef('menuTrigger')
-const { items, createItems } = useCanvasMenu(scene, menuTrigger)
+const { items, createItems } = useCanvasMenu(scene)
 const createOpen = shell.menuModel('create')
 const menuOpen = shell.menuModel('canvas')
 const menuDismiss = usePointerDismiss(menuOpen, menuTrigger, onlyOnCanvas)
