@@ -13,13 +13,7 @@ import {
   unitsToCss,
   type CellMetrics,
 } from '../../utils/terminal/cell-metrics.ts'
-import {
-  clusterAt,
-  planRow,
-  rowText,
-  type RowPlan,
-  type RowSegment,
-} from '../../utils/terminal/cell-rows.ts'
+import { clusterAt, planRow, rowText, type RowSegment } from '../../utils/terminal/cell-rows.ts'
 import {
   cellPaint,
   BACKGROUND,
@@ -37,11 +31,9 @@ import {
   type CellFont,
   type CellFontOptions,
 } from '../../utils/terminal/cell-font.ts'
-import {
-  CORE_CELL,
-  type TerminalGraphics,
-  type ImageLayer,
-} from '../../../../shared/terminal-graphics.ts'
+import { rowBackground } from '../../utils/terminal/row-background.ts'
+import type { TerminalGraphics } from '../../../../shared/terminal-graphics.ts'
+import { CellGraphics } from './cell-graphics.ts'
 
 /** The screen a painter shows: the mirror of a window, which the painter only reads. */
 export type CellScreen = Pick<
@@ -89,49 +81,6 @@ const NO_STYLE: CellStyle = { attrs: 0, fg: -1, bg: -1, underline: -1, link: 0 }
 /** Layout pixels, per whole pixel of ratio, that a row runs on under the next. */
 const UNDER = 4
 
-/**
- * A row's background: bands from top to bottom, each one gradient with hard stops and each
- * running on under the next. Every pixel is exactly one colour, or on a band's edge two.
- */
-function rowBackground({ fills, tiles }: RowPlan, font: CellFont, base = BACKGROUND): string {
-  if (!tiles.length && !fills.some((fill) => fill.colour)) return ''
-  const edge = (column: number) => columnEdge(column, font)
-  const height = Math.round(font.height * font.ratio)
-  const cuts = [0, ...tiles.flatMap((tile) => [tile.y0, tile.y1])].filter((y) => y < height)
-  const tops = [...new Set(cuts)].sort((a, b) => a - b)
-  const bands = tops.map((top, index) => {
-    const bottom = tops[index + 1] ?? Infinity
-    const inBand = tiles.filter((tile) => tile.y0 <= top && tile.y1 >= bottom)
-    // [where it ends in layout units, colour], left to right.
-    const spans: [number, string][] = []
-    const span = (end: number, colour: string) => {
-      const last = spans.at(-1)
-      if (last?.[1] === colour) last[0] = end
-      else if (!last || end > last[0]) spans.push([end, colour])
-    }
-    let next = 0
-    fills.forEach((fill, at) => {
-      const end = at + 1 < fills.length ? edge(fills[at + 1]!.column) : Infinity
-      for (; next < inBand.length && edge(inBand[next]!.column) < end; next++) {
-        const tile = inBand[next]!
-        const start = edge(tile.column)
-        span(start + tile.x0 * 64, fill.colour || base)
-        span(Math.min(start + tile.x1 * 64, edge(tile.column + 1)), tile.colour)
-      }
-      span(end, fill.colour || base)
-    })
-    const stops = spans.map(([end, colour], at) =>
-      at === spans.length - 1
-        ? `${colour} 0`
-        : `${colour} ${at ? '0 ' : ''}${+(end / font.units).toFixed(4)}px`,
-    )
-    const image = spans.length > 1 ? `to right,${stops.join(',')}` : `${spans[0]![1]} 0 0`
-    return `linear-gradient(${image})${top ? ` 0 ${top / font.ratio}px no-repeat` : ''}`
-  })
-  // The first layer listed is painted last.
-  return bands.reverse().join(',')
-}
-
 // Every painter with changes paints in one animation frame.
 const waiting = new Set<CellPainter>()
 let frameRequest = 0
@@ -165,7 +114,7 @@ function watchRatio() {
  */
 export class CellPainter {
   readonly element: HTMLDivElement
-  private readonly images: Record<ImageLayer, HTMLCanvasElement>
+  private readonly graphics = new CellGraphics(() => schedule(this))
   private readonly paneBackgrounds = document.createElement('div')
   private paneRows: HTMLDivElement[] = []
   private readonly backgrounds = document.createElement('div')
@@ -189,12 +138,6 @@ export class CellPainter {
   private palette: readonly number[]
   private rowElements: HTMLDivElement[] = []
   private dirty: boolean[] = []
-  private placements: TerminalGraphics['placements'] = []
-  private graphicsDirty = false
-  private graphicsFont?: CellFont
-  private graphicsCols = 0
-  private graphicsRows = 0
-  private graphicsImages = new Map<string, HTMLCanvasElement | HTMLImageElement>()
 
   private cursorAt = ''
   private cursorPhase = 'a'
@@ -222,19 +165,6 @@ export class CellPainter {
     element.setAttribute('role', 'group')
     element.setAttribute('aria-live', 'off')
     if (options.label) element.setAttribute('aria-label', options.label)
-    const canvas = (layer: ImageLayer) => {
-      const element = document.createElement('canvas')
-      element.className = 'tg-images'
-      element.dataset.layer = layer
-      element.width = element.height = 0
-      element.setAttribute('aria-hidden', 'true')
-      return element
-    }
-    this.images = {
-      below_background: canvas('below_background'),
-      below_text: canvas('below_text'),
-      above_text: canvas('above_text'),
-    }
     this.paneBackgrounds.className = 'tg-backgrounds'
     this.paneBackgrounds.setAttribute('aria-hidden', 'true')
     this.backgrounds.className = 'tg-backgrounds'
@@ -250,10 +180,10 @@ export class CellPainter {
       overlay.setAttribute('aria-hidden', 'true')
     element.append(
       this.paneBackgrounds,
-      this.images.below_background,
+      this.graphics.layers.below_background,
       this.backgrounds,
-      this.images.below_text,
-      this.images.above_text,
+      this.graphics.layers.below_text,
+      this.graphics.layers.above_text,
       this.selectionLayer,
       this.linkLayer,
       this.cursorElement,
@@ -289,7 +219,7 @@ export class CellPainter {
       while (this.rowElements.length < screen.rows) {
         const row = document.createElement('div')
         row.className = 'tg-row'
-        this.images.above_text.before(row)
+        this.graphics.layers.above_text.before(row)
         this.rowElements.push(row)
       }
       this.dirty = new Array<boolean>(screen.rows).fill(true)
@@ -299,43 +229,13 @@ export class CellPainter {
   }
 
   setGraphics(graphics?: TerminalGraphics) {
-    const live = new Set(graphics?.placements.map((placement) => placement.imageId))
-    for (const id of this.graphicsImages.keys()) if (!live.has(id)) this.graphicsImages.delete(id)
-    for (const image of graphics?.images ?? []) {
-      if (image.format === 'png') {
-        const png = new Image()
-        png.onload = () => {
-          if (!this.disposed && this.graphicsImages.get(image.id) === png) {
-            this.graphicsDirty = true
-            schedule(this)
-          }
-        }
-        png.src = 'data:image/png;base64,' + image.pixels
-        this.graphicsImages.set(image.id, png)
-        continue
-      }
-      const canvas = document.createElement('canvas')
-      canvas.width = image.width
-      canvas.height = image.height
-      const pixels = Uint8Array.from(atob(image.pixels), (value) => value.charCodeAt(0))
-      canvas
-        .getContext('2d')!
-        .putImageData(
-          new ImageData(new Uint8ClampedArray(pixels.buffer), image.width, image.height),
-          0,
-          0,
-        )
-      this.graphicsImages.set(image.id, canvas)
-    }
-    this.placements =
-      graphics?.placements.toSorted((a, b) => a.z - b.z || a.imageNumber - b.imageNumber) ?? []
-    const layered = this.placements.some((p) => p.layer !== 'above_text')
+    this.graphics.set(graphics)
+    const { layered } = this.graphics
     if (this.layered !== layered) {
       this.layered = layered
       this.element.dataset.imageUnderlay = String(layered)
       this.dirty.fill(true)
     }
-    this.graphicsDirty = true
     schedule(this)
   }
 
@@ -474,92 +374,15 @@ export class CellPainter {
       this.dirty[y] = false
       this.paintRow(y, font)
     }
-    if (
-      this.graphicsDirty ||
-      this.graphicsFont !== font ||
-      this.graphicsCols !== screen.cols ||
-      this.graphicsRows !== screen.rows
-    ) {
-      this.paintGraphics(font)
-      this.graphicsDirty = false
-      this.graphicsFont = font
-      this.graphicsCols = screen.cols
-      this.graphicsRows = screen.rows
-    }
+    this.graphics.paint(font, screen.cols, screen.rows)
     this.paintCursor()
     this.showHover(true)
     this.options.onPaint?.(screen.revision)
   }
 
-  private paintGraphics(font: CellFont) {
-    const { screen } = this
-    const cssWidth = unitsToCss(columnEdge(screen.cols, font), font.units),
-      cssHeight = screen.rows * font.height,
-      pixelWidth = Math.ceil(cssWidth * font.ratio),
-      pixelHeight = Math.ceil(cssHeight * font.ratio)
-    for (const layer of Object.keys(this.images) as ImageLayer[]) {
-      const canvas = this.images[layer]
-      if (!this.placements.some((p) => p.layer === layer)) {
-        if (canvas.width) canvas.width = canvas.height = 0
-        continue
-      }
-      if (canvas.width !== pixelWidth) canvas.width = pixelWidth
-      if (canvas.height !== pixelHeight) canvas.height = pixelHeight
-      canvas.style.width = cssWidth + 'px'
-      canvas.style.height = cssHeight + 'px'
-      const context = canvas.getContext('2d')!
-      context.setTransform(font.ratio, 0, 0, font.ratio, 0, 0)
-      context.clearRect(0, 0, cssWidth, cssHeight)
-    }
-    for (const placement of this.placements) {
-      const context = this.images[placement.layer].getContext('2d')!
-      const image = this.graphicsImages.get(placement.imageId)
-      if (
-        !image ||
-        (image instanceof HTMLImageElement && !image.naturalWidth) ||
-        !placement.pixelWidth ||
-        !placement.pixelHeight
-      )
-        continue
-      const left = unitsToCss(columnEdge(placement.x, font), font.units),
-        top = placement.y * font.height,
-        scaleX = font.width / CORE_CELL.width,
-        scaleY = font.height / CORE_CELL.height
-      context.save()
-      if (placement.clip) {
-        const { x, y, width, height } = placement.clip
-        context.beginPath()
-        context.rect(x * font.width, y * font.height, width * font.width, height * font.height)
-        context.clip()
-      }
-      for (const rect of placement.covered ?? []) {
-        context.beginPath()
-        context.rect(0, 0, cssWidth, cssHeight)
-        context.rect(
-          rect.x * font.width,
-          rect.y * font.height,
-          rect.width * font.width,
-          rect.height * font.height,
-        )
-        context.clip('evenodd')
-      }
-      context.drawImage(
-        image,
-        placement.sourceX,
-        placement.sourceY,
-        placement.sourceWidth,
-        placement.sourceHeight,
-        left + placement.xOffset * scaleX,
-        top + placement.yOffset * scaleY,
-        placement.pixelWidth * scaleX,
-        placement.pixelHeight * scaleY,
-      )
-      context.restore()
-    }
-  }
-
   dispose() {
     this.disposed = true
+    this.graphics.dispose()
     waiting.delete(this)
     painters.delete(this)
     if (!painters.size) stopWatchingRatio?.()
@@ -634,11 +457,7 @@ export class CellPainter {
     const row = this.rowElements[y]!
     const background = rowBackground(plan, font, this.layered ? 'transparent' : BACKGROUND)
     if (plan.baseFills) {
-      const base = rowBackground(
-        { fills: plan.baseFills, tiles: [], segments: [] },
-        font,
-        'transparent',
-      )
+      const base = rowBackground({ fills: plan.baseFills, tiles: [] }, font, 'transparent')
       const paneRow = this.paneRows[y]!
       if (paneRow.style.background !== base) paneRow.style.background = base
     }
