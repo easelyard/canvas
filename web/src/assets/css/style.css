@@ -50,54 +50,6 @@ body,
 .brand-name {
   text-box: trim-both ex alphabetic;
 }
-.boot-screen {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  color: var(--ui-text-muted);
-}
-.login-screen {
-  height: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: safe center;
-  overflow: auto;
-  background: var(--ui-bg-muted);
-  padding: 1.5rem;
-}
-.login-content {
-  position: relative;
-  width: 20.75rem;
-  z-index: 2;
-}
-.login-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 2rem;
-}
-.login-form {
-  display: grid;
-  gap: 1rem;
-}
-.login-address {
-  margin: 0.25rem 0.25rem 0.25rem;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-.instance-checking {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 5rem;
-  color: var(--ui-text-muted);
-  font-size: var(--text-sm);
-}
 .app-shell {
   --app-header-height: 3rem;
   height: 100%;
@@ -138,9 +90,6 @@ html {
 .login-screen [role='dialog'] {
   --mobile-top: 0px;
   --mobile-left: 0px;
-}
-.login-content {
-  max-width: 100%;
 }
 .workspace {
   grid-area: workspace;
@@ -813,30 +762,6 @@ html {
   container-type: inline-size;
 }
 
-.login-endpoint {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-  min-width: 0;
-}
-.login-endpoint > .login-address {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.login-version {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 52%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--ui-text-dimmed);
-}
-
 .app-shell .note-card.card-active {
   border-color: color-mix(in srgb, var(--note-color) 60%, var(--ui-border-inverted));
 }
@@ -996,20 +921,7 @@ html {
       linear-gradient(to right, var(--chrome) var(--left), transparent calc(var(--left) + min(var(--left), var(--fade)))),
       linear-gradient(to left, var(--chrome) var(--right), transparent calc(var(--right) + min(var(--right), var(--fade))));
   }
-  .login-screen {
-    padding-top: max(1.5rem, calc(var(--window-controls-height) + 1rem));
-  }
-  .login-screen::before {
-    content: '';
-    position: fixed;
-    inset: 0 0 auto;
-    height: var(--window-controls-height);
-    background: var(--window-controls-color);
-    -webkit-app-region: drag;
-    app-region: drag;
-  }
-  .workspace-header :is(button, a, input, select, [role='menu']),
-  .login-content {
+  .workspace-header :is(button, a, input, select, [role='menu']) {
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }

@@ -117,3 +117,81 @@ async function signIn() {
     <div :ref="shell.adoptOverlayRoot" class="overlay-root" />
   </div>
 </template>
+
+<style scoped>
+.login-screen {
+  display: flex;
+  justify-content: center;
+  align-items: safe center;
+  overflow: auto;
+  background: var(--ui-bg-muted);
+  padding: 1.5rem;
+}
+.login-content {
+  width: 20.75rem;
+  max-width: 100%;
+}
+.login-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 2rem;
+}
+.login-form {
+  display: grid;
+  gap: 1rem;
+}
+.login-endpoint {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.login-address,
+.login-version {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+.login-address {
+  flex: 1;
+  margin: 0.25rem;
+  color: var(--ui-text-muted);
+}
+.login-version {
+  max-width: 52%;
+  color: var(--ui-text-dimmed);
+}
+.instance-checking {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 5rem;
+  color: var(--ui-text-muted);
+  font-size: var(--text-sm);
+}
+/* The strip beside the native controls drags the window, over a page that keeps clear of it. */
+@media (display-mode: window-controls-overlay) {
+  .login-screen {
+    padding-top: calc(var(--window-controls-height) + 1rem);
+  }
+  .login-screen::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--window-controls-height);
+    background: var(--window-controls-color);
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .login-content {
+    position: relative;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
+</style>

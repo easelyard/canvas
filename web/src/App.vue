@@ -67,7 +67,7 @@ const touchTheme = {
     >
       <NoticeHost />
       <PwaUpdatePrompt />
-      <div v-if="!session.ready" class="boot-screen">
+      <div v-if="!session.ready" class="flex h-full items-center justify-center gap-3 text-muted">
         <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
         {{ t('common.loading') }}
       </div>
