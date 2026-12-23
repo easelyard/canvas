@@ -195,6 +195,10 @@ html {
   background-image: radial-gradient(var(--scene-dot) 1px, transparent 1px);
   background-size: 24px 24px;
 }
+/* A frame would keep the moves and the release of a drag that began on the canvas. */
+.graph-wrap:active iframe {
+  pointer-events: none;
+}
 /* Vue Flow measures in screen pixels, so its stage cancels the page's zoom and the camera applies the
    interface scale to the graph (useCanvasCamera). What lies over the graph is ordinary interface. */
 .graph-wrap > :not(.canvas-layout-layer, .canvas-background),
