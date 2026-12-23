@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { clipboardBorrowingFocus } from '../clipboard.ts'
 
 export type MobileKeyboardMode = 'system' | 'builtin'
 /** `deck` paints the built-in keys; `composer` means the composer editor owns native input. */
@@ -145,7 +146,8 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
       !composer &&
       mode === 'system' &&
       event.target !== input &&
-      editing(event.target)
+      editing(event.target) &&
+      !clipboardBorrowingFocus()
     )
       controller.blur()
   }

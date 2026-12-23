@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { copyText } from '../clipboard.ts'
 import {
   bindMobileKeyboard,
   hideMobileKeyboard,
@@ -20,8 +21,11 @@ function fixture(t: TestContext, preferred?: 'builtin') {
   })
   const document = Object.assign(new EventTarget(), {
     hidden: false,
-    body: {} as object,
+    body: { append() {} },
     activeElement: null as object | null,
+    createElement: (tag: string) => new Element(tag),
+    getSelection: () => null,
+    execCommand: () => true,
   })
   document.activeElement = document.body
   class Element {
@@ -29,6 +33,8 @@ function fixture(t: TestContext, preferred?: 'builtin') {
     focuses = 0
     blurs = 0
     readonly tag: string
+    readonly isConnected = true
+    readonly style = {}
     constructor(tag = 'div') {
       this.tag = tag
     }
@@ -47,6 +53,9 @@ function fixture(t: TestContext, preferred?: 'builtin') {
       this.blurs++
       if (document.activeElement === this) document.activeElement = document.body
     }
+    setAttribute() {}
+    select() {}
+    remove() {}
   }
   const storage = new Map<string, string>(
     preferred ? [['canvas:mobile-keyboard-mode', preferred]] : [],
@@ -55,6 +64,8 @@ function fixture(t: TestContext, preferred?: 'builtin') {
     window,
     document,
     HTMLElement: Element,
+    HTMLInputElement: class extends Element {},
+    HTMLTextAreaElement: class extends Element {},
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => void storage.set(key, value),
@@ -200,6 +211,15 @@ test('another editor taking focus closes the system keyboard; a button does not'
   new Element('textarea').focus()
   await tick()
   assert.equal(keyboard.state.open, false)
+})
+
+test('a copy that passes focus through its own field keeps the keyboard open', async (t) => {
+  const { input, keyboard, document } = fixture(t)
+  keyboard.focus(true)
+  assert.equal(await copyText('copied by a program'), true)
+  assert.equal(document.activeElement, input)
+  assert.equal(input.isContentEditable, true)
+  assert.equal(keyboard.state.open, true)
 })
 
 test('a dialog borrows focus and gives the keyboard back', async (t) => {
