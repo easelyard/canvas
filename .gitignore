@@ -1,5 +1,6 @@
 node_modules/
 dist/
+/.zig-cache/
 THIRD_PARTY_NOTICES.txt
 .env
 .env.*
