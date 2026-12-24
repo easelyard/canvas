@@ -7,6 +7,7 @@ import type { DeviceSummary } from '../../../../shared/presence'
 import { api, apiContext, segment } from '../../api/api'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { confirmAction } from '../../composables/dialogs'
+import { removeSignedOut } from '../../composables/devices/device-history'
 import { viewLabel } from '../../utils/devices/device-activity'
 import CopyId from '../CopyId.vue'
 import FeatureCard from '../feature/FeatureCard.vue'
@@ -43,6 +44,7 @@ function signOut() {
   <FeatureCard
     class="content-start"
     :detail="detail"
+    :inactive="!device.signedIn"
     :open-label="device.name"
     :data-device="device.id"
     :aria-label="device.name"
@@ -50,15 +52,29 @@ function signOut() {
   >
     <header class="flex min-w-0 items-center gap-2">
       <UAvatar :src="device.avatar" :alt="device.name" size="sm" />
-      <h2 class="truncate text-sm font-semibold text-highlighted" :title="device.name">
+      <h2
+        class="truncate text-sm font-semibold"
+        :class="device.signedIn ? 'text-highlighted' : 'text-muted'"
+        :title="device.name"
+      >
         {{ device.name }}
       </h2>
       <span v-if="scene.session.deviceId === device.id" class="shrink-0 text-xs text-muted">
         {{ t('devices.thisDevice') }}
       </span>
-      <span v-else-if="!device.signedIn" class="shrink-0 text-xs text-muted">
-        {{ t('devices.signedOut') }}
-      </span>
+      <template v-else-if="!device.signedIn">
+        <span v-if="detail" class="shrink-0 text-xs text-muted">{{ t('devices.signedOut') }}</span>
+        <UButton
+          class="feature-card-control ms-auto shrink-0"
+          color="error"
+          variant="ghost"
+          size="xs"
+          icon="i-lucide-trash-2"
+          :title="t('devices.forget')"
+          :aria-label="t('devices.forget')"
+          @click="removeSignedOut(device)"
+        />
+      </template>
       <UButton
         v-else
         class="feature-card-control ms-auto shrink-0"
@@ -83,7 +99,7 @@ function signOut() {
         </span>
       </li>
     </ul>
-    <p v-else class="text-xs text-dimmed">{{ t('devices.noViews') }}</p>
+    <p v-else-if="device.signedIn" class="text-xs text-dimmed">{{ t('devices.noViews') }}</p>
     <FeatureTimeline
       v-if="!detail && recent.length"
       v-slot="{ dot }"

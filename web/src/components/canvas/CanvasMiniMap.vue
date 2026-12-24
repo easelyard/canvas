@@ -45,8 +45,7 @@ function control(node: GraphNode): keyof typeof icons | undefined {
       ? windowAutomation(node.id)
       : undefined
   if (automation?.takeover) return 'hand'
-  if (scene.pip.current.value?.node.id === node.id || scene.graph.elsewhere.has(node.id))
-    return 'external-link'
+  if (scene.pip.holds(node.id) || scene.graph.elsewhere.has(node.id)) return 'external-link'
   if (automation?.exclusive) return 'lock'
 }
 const icons = {

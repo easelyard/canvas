@@ -23,20 +23,19 @@ export function useCardActions(scene: CanvasScene) {
     })
   }
   /** Remove a card from this canvas, offering to undo until the server forgets it. */
-  async function remove(id: string) {
-    const canvas = scene.canvas.value
-    const node = canvas?.nodes.find((node) => node.id === id)
-    if (!canvas || !node) return
+  async function remove(canvasId: string, id: string) {
+    const find = () =>
+      workspace.canvases.find((item) => item.id === canvasId)?.nodes.find((node) => node.id === id)
+    const node = find()
+    if (!node) return
     const context = apiContext()
-    const removal = scene.removalUndo.begin(canvas.id, node, context)
+    const removal = scene.removalUndo.begin(canvasId, node, context)
     if (!removal) return
     let offered = false
     try {
-      if (!(await edits.flushNotes(canvas.id)) || !isCurrentApi(context)) return
-      await edits.flushLayout(canvas.id)
-      const saved = workspace.canvases
-        .find((item) => item.id === canvas.id)
-        ?.nodes.find((node) => node.id === id)
+      if (!(await edits.flushNotes(canvasId)) || !isCurrentApi(context)) return
+      await edits.flushLayout(canvasId)
+      const saved = find()
       if (!isCurrentApi(context) || !saved) return
       const name =
         saved.type === 'terminal'
@@ -46,12 +45,12 @@ export function useCardActions(scene: CanvasScene) {
             : saved.title || t('app.note')
       const started = performance.now()
       const result = await api<CardRemovalResponse<Canvas>>(
-        `/api/canvases/${segment(canvas.id)}/nodes/${segment(id)}`,
+        `/api/canvases/${segment(canvasId)}/nodes/${segment(id)}`,
         { method: 'DELETE' },
         context,
       )
       if (!isCurrentApi(context)) return
-      edits.discard(canvas.id, id)
+      edits.discard(canvasId, id)
       scene.removalUndo.offer(removal, result.undo, started, name, result.lastReference)
       offered = true
       await workspace.sync()
@@ -79,9 +78,8 @@ export function useCardActions(scene: CanvasScene) {
   const restore = () =>
     scene.focus.terminal.value ? scene.focus.restoreTerminal() : scene.focus.restoreCard()
   /** Offer the canvases a note or a file is on; a window's own are among its actions. */
-  function canvases(nodeId: string) {
-    const canvasId = scene.canvas.value?.id
-    if (canvasId) void chooseCanvases({ kind: 'card', canvasId, nodeId })
+  function canvases(canvasId: string, nodeId: string) {
+    void chooseCanvases({ kind: 'card', canvasId, nodeId })
   }
 
   return { maximize, restore, canvases, remove, scan }

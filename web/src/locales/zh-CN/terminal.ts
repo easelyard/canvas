@@ -175,7 +175,6 @@ export default {
   },
   action: {
     doNotDisturb: '请勿打扰',
-    removeFromCanvas: '从画布移除',
     hideKeyboard: '隐藏键盘',
     showKeyboard: '打开键盘',
     windowActions: '终端操作',

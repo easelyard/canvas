@@ -8,7 +8,6 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import AutomationBanner from '../automation/AutomationBanner.vue'
 import { useAutomationEdit } from '../../composables/automation/automation'
 import AssetNode from '../files/AssetNode.vue'
-import DetachedCard from './DetachedCard.vue'
 import NoteNode from '../notes/NoteNode.vue'
 import { contentFontReady } from '../../composables/settings/content-font'
 import TerminalNode from '../terminal/TerminalNode.vue'
@@ -177,22 +176,11 @@ const empty = computed(() => {
         @nodes-initialized="camera.nodesInitialized"
         @nodes-change="layout.change"
       >
-        <template #node-terminal="{ id, data }">
-          <DetachedCard
-            v-if="scene.pip.holds('terminal', id)"
-            :id="id"
-            kind="terminal"
-            :data="data"
-          />
-          <TerminalNode v-else :id="id" :data="data" />
-        </template>
-        <template #node-note="{ id, data }">
-          <DetachedCard v-if="scene.pip.holds('note', id)" :id="id" kind="note" :data="data" />
-          <NoteNode v-else :id="id" :data="data" />
-        </template>
+        <template #node-terminal="{ id, data }"><TerminalNode :id="id" :data="data" /></template>
+        <template #node-note="{ id, data }"><NoteNode :id="id" :data="data" /></template>
         <template #node-asset="{ id, data }">
-          <DetachedCard v-if="scene.pip.holds('asset', id)" :id="id" kind="asset" :data="data" />
-          <AssetNode v-else :id="id" :data="data" />
+          <!-- Re-read the file chosen in the other window when the card returns. -->
+          <AssetNode :id="id" :key="scene.pip.holds(id) ? 'away' : id" :data="data" />
         </template>
         <template #node-group="{ data }"><GroupNode :data="data" /></template>
         <template #node-create="{ id, data }">

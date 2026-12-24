@@ -30,8 +30,6 @@ export interface CardActions {
    * rest of its window's actions (useWindowActions), so only a note or an Asset asks for it here.
    */
   canvases?: boolean
-  /** The words for removing the card; without them it cannot be removed. */
-  remove?: string
   disabled?: boolean
   moreLabel?: string
   /** Mount them on the card's first use (CanvasCard). */
@@ -45,7 +43,9 @@ export interface CardActions {
 // something (attention) marks its menu and its menu item while it is there: something unseen with
 // a dot at the top, something going on, such as a recording, with a red dot at the bottom,
 // which breathes while it is live.
-const props = defineProps<CardActions & { expanded: boolean; mobile?: boolean; pip?: boolean }>()
+const props = defineProps<
+  CardActions & { remove?: string; expanded: boolean; mobile?: boolean; pip?: boolean }
+>()
 const emit = defineEmits<{ canvases: []; detach: []; toggle: []; remove: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()

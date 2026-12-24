@@ -14,7 +14,12 @@ const expanded = computed(() => focus.terminal.value ?? focus.card.value)
     class="focus-overlay"
     :class="{ 'card-focus-overlay': focus.card.value }"
   >
-    <ExpandedCard v-if="expanded" :key="expanded.id" :node="expanded" />
+    <ExpandedCard
+      v-if="expanded"
+      :key="expanded.id"
+      :node="expanded"
+      :source="focus.source.value"
+    />
   </div>
 </template>
 

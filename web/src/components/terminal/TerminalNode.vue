@@ -50,7 +50,7 @@ import '../../assets/css/terminal-grid.css'
 const props = defineProps<{ id: string; data: TerminalData }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
-const { editing } = scene.layout
+const editing = computed(() => !props.data.focus && scene.layout.editing.value)
 
 // The editor stays out of the terminal bundle until it is opened, and loads with the shape its
 // surface shows meanwhile: a slow chunk never holds it blank.
@@ -241,7 +241,6 @@ function keepKeyboard(event: PointerEvent) {
       trailing: terminalHeaderTrailing,
       attention,
       disabled: !data.focus && (closed || takenOver || elsewhere),
-      remove: data.overview ? undefined : t('terminal.action.removeFromCanvas'),
       moreLabel: t('terminal.action.windowActions'),
       lazy: !closed && recording.kind.value === 'idle',
     }"
@@ -255,7 +254,13 @@ function keepKeyboard(event: PointerEvent) {
     :data-runtime-id="data.runtimeId"
     :data-terminal-id="data.terminalId"
     :data-connection-status="closed ? 'closed' : kept ? status.status : 'unavailable'"
-    :data-presentation="elsewhere ? 'paused' : data.focus ? 'maximized' : 'normal'"
+    :data-presentation="
+      elsewhere || (!data.focus && scene.pip.holds(id))
+        ? 'paused'
+        : data.focus
+          ? 'maximized'
+          : 'normal'
+    "
     :data-program-status="muted ? 'unknown' : data.status"
     :data-resize-state="resizeState"
     :data-content-mode="appShowing ? 'app' : 'terminal'"

@@ -1,4 +1,5 @@
 export default {
+  removeFromCanvas: 'Remove from “{name}”',
   progress: 'Progress',
   maximize: 'Maximize',
   contentZoom: 'Content zoom',

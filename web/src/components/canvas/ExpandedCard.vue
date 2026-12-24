@@ -5,7 +5,7 @@ import AssetNode from '../files/AssetNode.vue'
 import NoteNode from '../notes/NoteNode.vue'
 import TerminalNode from '../terminal/TerminalNode.vue'
 
-defineProps<{ node: CanvasNode; source?: string }>()
+defineProps<{ node: CanvasNode; source: string }>()
 const { graph } = useCanvasScene()
 </script>
 
@@ -13,7 +13,7 @@ const { graph } = useCanvasScene()
   <TerminalNode
     v-if="node.type === 'terminal'"
     :id="node.id"
-    :data="{ ...graph.terminalData(node), focus: true }"
+    :data="{ ...graph.terminalData(node, source), focus: true }"
   />
   <NoteNode
     v-else-if="node.type === 'note'"

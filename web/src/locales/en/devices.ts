@@ -1,7 +1,12 @@
 export default {
   go: 'Go to',
   title: 'Devices',
-  count: '{count} device | {count} devices',
+  count: '{count} device signed in | {count} devices signed in',
+  signedIn: 'Signed in',
+  forget: 'Remove record',
+  forgetBody: 'Delete the activity history of “{name}” and remove it from this list?',
+  clearSignedOutBody:
+    'Delete all activity for signed-out devices? Signed-in devices keep their history.',
   thisDevice: 'This device',
   signOut: 'Sign out device',
   signOutTitle: 'Sign out device?',

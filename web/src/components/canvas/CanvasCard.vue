@@ -7,6 +7,8 @@ import { minimumCardSize } from '../../composables/canvas/scene/layout'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import { useCardActive, type CardKind } from '../../composables/canvas/card-focus'
 import type { CardProgress } from '../../utils/canvas/progress-fill'
+import { isSystemCanvas } from '../../../../shared/system-canvases'
+import CardElsewhere from './CardElsewhere.vue'
 import CardHeader from './CardHeader.vue'
 import CardHeaderActions, { type CardActions } from './CardHeaderActions.vue'
 import CardLayoutControls from './CardLayoutControls.vue'
@@ -20,7 +22,7 @@ defineOptions({ inheritAttrs: false })
 const props = defineProps<{
   id: string
   kind: CardKind
-  data: { width: number; height: number; mobile?: boolean; focus?: boolean }
+  data: { canvasId: string; width: number; height: number; mobile?: boolean; focus?: boolean }
   /** The card's name, for its layout handles and its preview. */
   label: string
   /** What its layout handles draw, when not its kind. */
@@ -40,15 +42,26 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ resizeStart: []; resizeEnd: []; previewOpen: [] }>()
 const { t } = useI18n()
-const { cards, focus, layout, pip } = useCanvasScene()
+const { cards, focus, layout, pip, workspace } = useCanvasScene()
 
 const root = ref<HTMLElement>()
 const previewButton = ref<InstanceType<typeof CardPreview>>()
 const { editing } = layout
-useLayoutCard(root)
+if (!props.data.focus) useLayoutCard(root)
 const active = useCardActive(root)
-const detached = computed(() => pip.holds(props.kind, props.id))
-const surface = computed(() => (detached.value ? 'pip' : props.data.focus ? 'maximized' : 'canvas'))
+const inPip = computed(() => props.data.focus && pip.holds(props.id))
+const placeholder = computed(() => !props.data.focus && pip.holds(props.id))
+const surface = computed(() => (inPip.value ? 'pip' : props.data.focus ? 'maximized' : 'canvas'))
+const removeLabel = computed(() =>
+  isSystemCanvas(props.data.canvasId)
+    ? undefined
+    : t('common.removeFromCanvas', { name: workspace.canvasName(props.data.canvasId) }),
+)
+function toggle() {
+  if (inPip.value) void pip.returnToCanvas()
+  else if (props.data.focus) void cards.restore()
+  else cards.maximize(props.id)
+}
 const touchMaximized = computed(() => !!props.data.focus && !!props.data.mobile)
 
 let withdraw: (() => void) | undefined
@@ -60,7 +73,8 @@ onMounted(() => {
       return surface.value
     },
     root: root.value!,
-    ready: () => !editing.value && (props.preview || props.ready),
+    ready: () =>
+      !placeholder.value && (props.data.focus || !editing.value) && (props.preview || props.ready),
     focus: () => (props.preview ? previewButton.value?.focus() : props.focusContent()),
   })
 })
@@ -91,7 +105,7 @@ function resizeEnd() {
 
 <template>
   <NodeResizer
-    v-if="!data.mobile && !data.focus && !fixed"
+    v-if="!data.mobile && !data.focus && !fixed && !placeholder"
     :should-resize="() => !unresizable"
     :handle-class-name="unresizable ? 'resize-refused' : undefined"
     :line-class-name="unresizable ? 'resize-refused' : undefined"
@@ -109,7 +123,7 @@ function resizeEnd() {
     :class="{
       'card-active': active,
       'card-focused': data.focus,
-      'mobile-card-preview': preview,
+      'mobile-card-preview': preview && !placeholder,
     }"
     @pointerenter.once="actionsUsed = true"
     @focusin.once="actionsUsed = true"
@@ -123,18 +137,20 @@ function resizeEnd() {
       :inert="preview || undefined"
       :aria-hidden="preview || undefined"
     >
-      <slot name="header" />
-      <template v-if="!preview" #actions>
+      <div v-if="placeholder" class="contents" inert><slot name="header" /></div>
+      <slot v-else name="header" />
+      <template v-if="!preview && !placeholder" #actions>
         <CardHeaderActions
           v-if="actionsMounted"
           v-bind="actions"
           :expanded="!!data.focus"
           :mobile="touchMaximized"
-          :pip="pip.supported && !detached"
-          @canvases="cards.canvases(id)"
-          @detach="pip.open(id)"
-          @toggle="detached ? pip.close() : data.focus ? cards.restore() : cards.maximize(id)"
-          @remove="cards.remove(id)"
+          :pip="pip.supported && !inPip"
+          :remove="removeLabel"
+          @canvases="cards.canvases(data.canvasId, id)"
+          @detach="pip.open(data.canvasId, id)"
+          @toggle="toggle"
+          @remove="cards.remove(data.canvasId, id)"
         >
           <template v-for="key in actions.shortcuts" :key="key" #[key]>
             <slot :name="key" />
@@ -146,20 +162,22 @@ function resizeEnd() {
           aria-hidden="true"
           class="shrink-0"
           :style="{
-            width: `calc((2rem + 0.25rem) * ${(actions.shortcuts?.length ?? 0) + (actions.remove ? 3 : 2)} - 0.25rem)`,
+            width: `calc((2rem + 0.25rem) * ${(actions.shortcuts?.length ?? 0) + (removeLabel ? 3 : 2)} - 0.25rem)`,
           }"
         />
       </template>
     </CardHeader>
-    <slot />
+    <CardElsewhere v-if="placeholder" local @reclaim="pip.close()" />
+    <slot v-else />
     <CardPreview
-      v-if="preview && !editing"
+      v-if="preview && !editing && !placeholder"
       ref="previewButton"
       :label="t('common.openCard', { name: label })"
       @open="kind === 'terminal' ? emit('previewOpen') : cards.maximize(id)"
     />
   </article>
   <CardLayoutControls
+    v-if="!data.focus"
     :id="id"
     :label="label"
     :kind="layoutKind ?? kind"

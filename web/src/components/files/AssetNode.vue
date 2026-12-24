@@ -86,16 +86,18 @@ function step(offset: -1 | 1) {
   else show(next.path)
 }
 /** Whether ← and → are the card's: nothing lies over it, and its layout is not being edited. */
+const hostWindow = useCardWindow()
 const keysStep = computed(
   () =>
     count.value > 1 &&
     !mobilePreview.value &&
-    !layout.editing.value &&
-    !shell.modalOpen &&
-    !shell.sidebarOpen &&
-    !shell.connectionsOpen &&
-    !shell.featurePage &&
-    !cardMenuOpen.value,
+    !cardMenuOpen.value &&
+    (hostWindow !== window ||
+      (!layout.editing.value &&
+        !shell.modalOpen &&
+        !shell.sidebarOpen &&
+        !shell.connectionsOpen &&
+        !shell.featurePage)),
 )
 function onStepKeydown(event: KeyboardEvent) {
   const offset = keysStep.value ? stepOffset(event) : undefined
@@ -107,7 +109,7 @@ function onStepKeydown(event: KeyboardEvent) {
   step(offset)
 }
 // Maximized, the card steps from wherever focus is.
-useEventListener(useCardWindow(), 'keydown', (event: KeyboardEvent) => {
+useEventListener(hostWindow, 'keydown', (event: KeyboardEvent) => {
   if (props.data.focus) onStepKeydown(event)
 })
 
@@ -227,7 +229,6 @@ const summary = computed(() =>
       shortcuts,
       priority: ['copy', 'versions', 'zoom'],
       canvases: true,
-      remove: t('panels.file.remove'),
     }"
     :preview="mobilePreview"
     :ready="!!(fileView ?? filesContent)"

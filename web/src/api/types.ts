@@ -133,6 +133,7 @@ export interface SharedState extends StateVersion {
   automation: AutomationSummary
 }
 export interface TerminalData {
+  canvasId: string
   preferenceKey: string
   runtimeId: string
   terminalId: string

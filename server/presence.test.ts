@@ -121,3 +121,35 @@ test('history merges only the latest matching target, groups by quiet time and o
   assert.deepEqual(presence.history(id).items, [])
   assert.equal(presence.list().find((d) => d.id === id)?.views[0].card?.id, 'C')
 })
+
+test('forgetting signed-out devices preserves history for devices that signed in again', async (t) => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  function record(key: string) {
+    const id = store.access.addSession(key, key)
+    using page = store.presence.open(key, () => {})
+    store.presence.update(key, { pageKey: page.pageKey, profile, view, interaction: true })
+    store.access.removeSession(key)
+    return id
+  }
+  const first = record('first'),
+    second = record('second'),
+    third = record('third')
+  store.access.addSession('new', 'first')
+  const app = testApp(store)
+  const clear = (id?: string) =>
+    app.request('http://localhost/api/devices/signed-out' + (id ? '?id=' + id : ''), {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer new', 'Content-Type': 'application/json' },
+    })
+  assert.equal((await clear(first)).status, 200)
+  assert.equal((await clear(second)).status, 200)
+  assert.equal(store.presence.history(second).items.length, 0)
+  assert.equal(store.presence.history(third).items.length, 1)
+  assert.equal((await clear()).status, 200)
+  assert.equal(store.presence.history(first).items.length, 1)
+  assert.deepEqual(
+    store.presence.list().map((d) => d.id),
+    [first],
+  )
+})

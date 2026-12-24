@@ -32,6 +32,11 @@ export const workspaceApi = new Hono<AppEnv>()
     const { before, limit } = historyQuery.parse(c.req.query())
     return c.json(c.var.app.store.presence.history(id, before, limit))
   })
+  .delete('/api/devices/signed-out', (c) => {
+    const id = deviceId.optional().parse(c.req.query('id'))
+    c.var.app.store.presence.clear({ signedOut: true, id })
+    return c.json({ ok: true })
+  })
   .delete('/api/devices/:id/history', (c) => {
     c.var.app.store.presence.clear(deviceId.parse(c.req.param('id')))
     return c.json({ ok: true })

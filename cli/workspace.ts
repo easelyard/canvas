@@ -160,7 +160,7 @@ Run canvas skills get automation for examples and handoff workflows.`,
     )
   routed(terminals.command('send <terminal> <text>'))
     .description('Type text and press Enter in a terminal you control')
-    .option('--wait', 'wait for the program after submitting input')
+    .option('--wait', 'wait for a reported status change or program exit')
     .option('--force', 'type even if the program is blocked')
     .addOption(timeout())
     .addOption(json())

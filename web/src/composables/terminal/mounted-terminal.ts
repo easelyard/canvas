@@ -58,7 +58,7 @@ export function useMountedTerminal(
       app.value ? captureToolbarHeight : 0,
     ),
     settings: settings.value,
-    editing: scene.layout.editing.value,
+    editing: !data().focus && scene.layout.editing.value,
     appShowing: appShowing.value,
     closed: data().closed,
   }))
@@ -94,7 +94,7 @@ export function useMountedTerminal(
           )
             place.done()
           if (superseded) {
-            if (scene.pip.holds('terminal', data().terminalId)) scene.pip.close()
+            if (scene.pip.holds(data().terminalId)) scene.pip.close()
             else void scene.cards.restore()
           }
         },

@@ -1,6 +1,26 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { DeviceHistory, DeviceSummary } from '../../../../shared/presence.ts'
-import { api, segment } from '../../api/api.ts'
+import { api, apiContext, segment } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
+import { confirmAction } from '../dialogs.ts'
+
+export function removeSignedOut(device?: DeviceSummary) {
+  const context = apiContext()
+  void confirmAction({
+    title: t(device ? 'devices.forget' : 'devices.clear'),
+    description: device
+      ? t('devices.forgetBody', { name: device.name })
+      : t('devices.clearSignedOutBody'),
+    button: t(device ? 'devices.forget' : 'devices.clear'),
+    danger: true,
+    submit: () =>
+      api(
+        '/api/devices/signed-out' + (device ? '?id=' + segment(device.id) : ''),
+        { method: 'DELETE' },
+        context,
+      ),
+  })
+}
 
 /** Read only an open detail page. A new target refreshes its head, not every page already read. */
 export function useDeviceHistory(device: () => DeviceSummary) {

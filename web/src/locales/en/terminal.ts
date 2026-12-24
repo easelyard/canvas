@@ -175,7 +175,6 @@ export default {
   },
   action: {
     doNotDisturb: 'Do not disturb',
-    removeFromCanvas: 'Remove from canvas',
     hideKeyboard: 'Hide keyboard',
     showKeyboard: 'Show keyboard',
     windowActions: 'Terminal actions',

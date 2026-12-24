@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
+import CardElsewhere from '../canvas/CardElsewhere.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { useMicaCover } from '../../composables/canvas/mica'
@@ -30,25 +31,15 @@ useMicaCover(loadingCover, () => props.firstFrame)
     <strong>{{ t('terminal.unavailable') }}</strong>
   </div>
   <template v-else>
-    <div
+    <CardElsewhere
       v-if="state === 'maximized'"
-      v-card-control
-      class="terminal-maximized"
+      class="absolute inset-0"
       :inert="preview || undefined"
       :aria-hidden="preview || undefined"
-      @click.stop
-    >
-      <span>{{ t('terminal.maximized') }}</span>
-      <UButton
-        color="neutral"
-        variant="outline"
-        size="xs"
-        :loading="status.presentationCancelling"
-        :disabled="status.status !== 'connected' || status.presentation?.lease === undefined"
-        :label="t('automation.takeBack')"
-        @click="emit('cancelMaximized')"
-      />
-    </div>
+      :busy="status.presentationCancelling"
+      :disabled="status.status !== 'connected' || status.presentation?.lease === undefined"
+      @reclaim="emit('cancelMaximized')"
+    />
     <div
       v-if="status.status === 'disconnected'"
       v-card-control
@@ -96,7 +87,6 @@ useMicaCover(loadingCover, () => props.firstFrame)
 
 <style scoped>
 .terminal-closed,
-.terminal-maximized,
 .terminal-loading {
   position: absolute;
   inset: 0;
@@ -125,13 +115,6 @@ useMicaCover(loadingCover, () => props.firstFrame)
   color: var(--ui-text-muted);
   font-size: var(--text-sm);
   font-weight: 500;
-}
-.terminal-maximized {
-  z-index: 5;
-  flex-direction: column;
-  gap: 0.75rem;
-  color: var(--ui-text-dimmed);
-  font-size: var(--text-sm);
 }
 .terminal-disconnected {
   position: absolute;

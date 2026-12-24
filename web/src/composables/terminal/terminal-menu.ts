@@ -72,14 +72,15 @@ export function useTerminalMenu(id: string, data: () => TerminalData, parts: Ter
   }
 
   function newWindow() {
-    const { runtimeId, nativeSpaceId } = data()
-    const canvasId = scene.canvas.value?.id
-    const anchor = scene.graph.terminalOf(id) ?? scene.focus.terminal.value
-    if (anchor && canvasId && nativeSpaceId)
+    const { runtimeId, nativeSpaceId, canvasId } = data()
+    const anchor = scene.workspace.canvases
+      .find((item) => item.id === canvasId)
+      ?.nodes.find((node) => node.id === id)
+    if (anchor?.type === 'terminal' && nativeSpaceId)
       scene.windows.createWindow(runtimeId, nativeSpaceId, {
         canvasId,
         anchor,
-        focusedId: scene.focus.terminal.value?.id,
+        focusedId: scene.focus.terminal.value?.id === id ? id : undefined,
       })
   }
   const newWindowItem = computed<DropdownMenuItem[]>(() => {

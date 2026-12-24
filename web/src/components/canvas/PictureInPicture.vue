@@ -44,10 +44,10 @@ useEventListener(target, 'mouseup', finishTerminalReadGesture)
     <div class="pip-host" :style="contentFontStyle" :data-content-font="appliedContentFont">
       <div :ref="(el) => (portal = (el as HTMLElement) || false)" class="overlay-root" />
       <ExpandedCard
-        v-if="pip.card.value && portal"
+        v-if="pip.current.value && pip.card.value && portal"
         :key="pip.card.value.id"
         :node="pip.card.value"
-        :source="pip.current.value?.source"
+        :source="pip.current.value.source"
       />
     </div>
   </Teleport>

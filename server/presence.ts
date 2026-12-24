@@ -190,9 +190,17 @@ export class Presence {
     this.changed()
   }
 
-  clear(id: string) {
+  /** Resolve sign-in status at deletion time, even if a listed device signed in again. */
+  clear(target: string | { signedOut: true; id?: string }) {
     using transaction = this.store.begin()
-    this.db.prepare('DELETE FROM device_activity WHERE device_id=?').run(id)
+    if (typeof target === 'string')
+      this.db.prepare('DELETE FROM device_activity WHERE device_id=?').run(target)
+    else
+      this.db
+        .prepare(
+          'DELETE FROM device_activity WHERE (? IS NULL OR device_id=?) AND device_id NOT IN (SELECT device_id FROM sessions WHERE expires>?)',
+        )
+        .run(target.id ?? null, target.id ?? null, Date.now())
     this.prune()
     transaction.commit()
     this.saved = undefined

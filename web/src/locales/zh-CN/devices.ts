@@ -1,7 +1,11 @@
 export default {
   go: '前往',
   title: '设备',
-  count: '{count} 台设备',
+  count: '{count} 台已登录',
+  signedIn: '已登录',
+  forget: '移除记录',
+  forgetBody: '确定删除「{name}」的活动记录并从列表中移除该设备？',
+  clearSignedOutBody: '确定清空所有已注销设备的活动记录？已登录设备的记录将保留。',
   thisDevice: '当前设备',
   signOut: '注销设备',
   signOutTitle: '注销设备？',

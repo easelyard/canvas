@@ -58,27 +58,16 @@ export function useMembership(scene: CanvasScene) {
     await workspace.sync()
   }
 
-  async function leave(target: MembershipTarget, canvas: Canvas) {
-    const node =
-      target.kind === 'terminal'
-        ? nodeForCard(canvas, target.terminalId)
-        : nodeForCard(canvas, target.nodeId)
-    if (!node) return
-    // Leaving the canvas being shown is that canvas's own remove: it keeps the undo offer.
-    if (scene.route.canvasId.value === canvas.id) {
-      await scene.cards.remove(node.id)
-      return
-    }
-    await write(`/api/canvases/${segment(canvas.id)}/nodes/${segment(node.id)}`, 'DELETE')
-    await workspace.sync()
-  }
-
   async function set(target: MembershipTarget, canvas: Canvas, joined: boolean) {
     if (busy.value) return
     busy.value = true
     try {
       if (joined) await join(target, canvas)
-      else await leave(target, canvas)
+      else
+        await scene.cards.remove(
+          canvas.id,
+          target.kind === 'terminal' ? target.terminalId : target.nodeId,
+        )
     } catch (reason) {
       notify.error(reason)
     } finally {

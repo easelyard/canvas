@@ -48,6 +48,7 @@ function clearHistory() {
         :label="t('devices.activity')"
       />
       <UButton
+        v-if="device.signedIn"
         class="shrink-0"
         icon="i-lucide-trash-2"
         color="error"

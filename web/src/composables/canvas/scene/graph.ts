@@ -5,6 +5,7 @@ import { useEventListener, useMousePressed, useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiRevision } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
+import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import { defaultWindowSize } from '../../../../../shared/window-size.ts'
 import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
 import { isReachable } from '../../../utils/workspace/runtime-status.ts'
@@ -70,13 +71,17 @@ export function useCanvasGraph(scene: CanvasScene) {
     ),
   )
 
-  function terminalData(node: TerminalCanvasNode, system = !scene.custom.value): TerminalData {
+  function terminalData(
+    node: TerminalCanvasNode,
+    canvasId = scene.route.canvasId.value,
+  ): TerminalData {
     const found = workspace.terminalFor(node.id)
     const runtimeId = found?.runtimeId ?? ''
     const visual = windowVisualState(found?.listing, found?.window, workspace.freshStatuses)
     const closed = liveTerminalMetadata.value.get(node.id) === null
     return {
       runtimeId,
+      canvasId,
       width: node.width,
       height: node.height,
       terminalId: node.id,
@@ -94,7 +99,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       closed,
       runtimeOffline: !!found && !isReachable(found.listing),
       panes: found?.window?.panes || [],
-      overview: system,
+      overview: isSystemCanvas(canvasId),
       focus: false,
       mobile: shell.mobile,
     }
@@ -158,7 +163,7 @@ export function useCanvasGraph(scene: CanvasScene) {
   function terminalNode(node: TerminalCanvasNode, system = false): Node {
     if (!system)
       node = { ...node, ...workspace.windowSize(node.id), ...scene.layout.geometry(node.id) }
-    return cardNode(node, terminalData(node, system), system)
+    return cardNode(node, terminalData(node), system)
   }
   function canvasNode(node: CanvasNode): Node {
     if (isTerminalNode(node)) return terminalNode(node)

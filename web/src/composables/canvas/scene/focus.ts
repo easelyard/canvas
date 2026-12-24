@@ -170,7 +170,7 @@ export function useCardFocus(scene: CanvasScene) {
   }
   function maximizeTerminal(node: TerminalCanvasNode, paneId?: string) {
     if (windowAutomation(node.id)?.takeover) return
-    if (scene.pip.holds('terminal', node.id)) scene.pip.close()
+    if (scene.pip.holds(node.id)) scene.pip.close()
     shell.closePanels()
     scene.camera.save()
     terminal.value = node
@@ -181,7 +181,7 @@ export function useCardFocus(scene: CanvasScene) {
       (item) => item.id === id && item.type !== 'terminal',
     )
     if (!node) return
-    if (scene.pip.holds(node.type, id)) scene.pip.close()
+    if (scene.pip.holds(id)) scene.pip.close()
     shell.closePanels()
     hideMobileKeyboard()
     scene.camera.save()
@@ -260,6 +260,12 @@ export function useCardFocus(scene: CanvasScene) {
 
   return {
     terminal,
+    // Notifications can open an unplaced terminal over a custom canvas.
+    source: computed(() =>
+      terminal.value && scene.custom.value && !referenced.value
+        ? 'overview'
+        : scene.route.canvasId.value,
+    ),
     cardId,
     card,
     maximized,
