@@ -79,7 +79,8 @@ export function useContentFontEditor() {
       const write = writes.then(() => save(value, superseded))
       writes = write.catch(() => {})
       await write
-      if (!superseded()) show(stored)
+      // An edit made while this one was loading is not overwritten by the stored value.
+      if (!superseded() && dequal(font.value, value)) show(stored)
     } catch (reason) {
       if (superseded()) return
       loading.value = false
@@ -107,8 +108,10 @@ export function useContentFontEditor() {
     }
   }
 
-  // Loading, showing and storing a font happen outside Vue, whichever control changed it.
-  watch(font, schedule, { immediate: true })
+  // Loading and showing the stored font when the dialog opens; a family typed into the field is
+  // applied when the field is left, not at every letter of a partial name.
+  schedule(font.value)
+  watch(ligatures, () => schedule(font.value))
   // Another device changed the font: follow it, unless this one is being edited.
   watch(
     () => workspace.settings?.contentFont,
@@ -116,7 +119,10 @@ export function useContentFontEditor() {
       if (!value) return
       const pristine = dequal(font.value, stored)
       stored = value
-      if (pristine && !saving.value) show(value)
+      if (pristine && !saving.value) {
+        show(value)
+        schedule(value)
+      }
     },
   )
   onScopeDispose(() => {
@@ -133,11 +139,16 @@ export function useContentFontEditor() {
     loading,
     saving,
     failure,
+    commit: () => schedule(font.value),
     add: () => rows.value.push({ id: nextId++, family: '' }),
     move(index: number, by: 1 | -1) {
       rows.value.splice(index + by, 0, ...rows.value.splice(index, 1))
+      schedule(font.value)
     },
-    remove: (index: number) => rows.value.splice(index, 1),
+    remove(index: number) {
+      rows.value.splice(index, 1)
+      schedule(font.value)
+    },
     retry: () => schedule(font.value),
   }
 }

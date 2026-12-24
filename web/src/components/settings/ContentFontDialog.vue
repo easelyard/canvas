@@ -16,7 +16,7 @@ import SettingRow from './SettingRow.vue'
 // confirm: an edit applies to every device as soon as its font has loaded.
 const emit = defineEmits<{ close: [] }>()
 const { t, n } = useI18n()
-const { rows, ligatures, preview, loading, saving, failure, add, move, remove, retry } =
+const { rows, ligatures, preview, loading, saving, failure, add, move, remove, retry, commit } =
   useContentFontEditor()
 const families = [...FONT_CATALOG.map((font) => font.family), 'monospace']
 const maxFonts = 12
@@ -56,6 +56,8 @@ const sample =
               :title="row.family"
               :placeholder="t('settings.fontPlaceholder')"
               :maxlength="100"
+              @keydown.enter="commit"
+              @update:open="(open: boolean) => open || commit()"
             >
               <template #empty>{{ t('settings.localFont') }}</template>
             </UInputMenu>
