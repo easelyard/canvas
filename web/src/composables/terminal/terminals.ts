@@ -85,7 +85,10 @@ export function retainTerminalMetadata(
   if (next.size !== liveTerminalMetadata.value.size) liveTerminalMetadata.value = next
 }
 /** Sources were listed: metadata they have caught up with is dropped, and vanished windows close. */
-export function acknowledgeTerminalMetadata(topology: readonly RuntimeSnapshot[]) {
+export function acknowledgeTerminalMetadata(
+  topology: readonly RuntimeSnapshot[],
+  recovered: ReadonlySet<string>,
+) {
   const current = liveTerminalMetadata.value
   for (const connection of topology) sawServerTime(connection.readAt)
   const online = new Map(
@@ -106,6 +109,7 @@ export function acknowledgeTerminalMetadata(topology: readonly RuntimeSnapshot[]
     if (present) {
       if (session.state.status === 'closed' && next.get(key) !== null)
         session.reconnect.resume(true)
+      else if (recovered.has(runtime.id)) session.reconnect.recovered()
     } else if (!next.has(key)) windowRemoved(session, runtime.readAt)
   }
 }

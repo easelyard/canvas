@@ -21,8 +21,8 @@ interface ReconnectOptions {
 export class TerminalReconnect {
   private attempt = 0
   private started = false
-  private exhausted = false
-  private removed = false
+  private stopped?: 'exhausted' | 'removed' | 'refused'
+  private recovery?: 'pending' | 'probing'
   private retryTimer?: ReturnType<typeof setTimeout>
   private handshakeTimer?: ReturnType<typeof setTimeout>
   private stableTimer?: ReturnType<typeof setTimeout>
@@ -34,7 +34,7 @@ export class TerminalReconnect {
 
   private connect() {
     this.retryTimer = undefined
-    if (!this.options.active() || this.exhausted) return
+    if (!this.options.active() || this.stopped) return
     this.options.waiting(this.attempt)
     this.handshakeTimer = setTimeout(() => {
       this.handshakeTimer = undefined
@@ -46,14 +46,13 @@ export class TerminalReconnect {
   }
 
   resume(windowPresent = false) {
-    if (windowPresent && this.removed) {
-      this.removed = false
+    if (windowPresent && this.stopped === 'removed') {
       this.attempt = 0
-      this.exhausted = false
+      this.stopped = undefined
     }
     if (
       !this.options.active() ||
-      this.exhausted ||
+      this.stopped ||
       this.retryTimer !== undefined ||
       this.handshakeTimer !== undefined
     )
@@ -63,15 +62,28 @@ export class TerminalReconnect {
     else this.connect()
   }
 
+  /** One probe after the runtime returns. Only a stable connection earns more retries. */
+  recovered() {
+    if (this.recovery) return
+    if (this.stopped === 'exhausted') {
+      this.stopped = undefined
+      this.recovery = 'probing'
+      this.connect()
+    } else if (this.handshakeTimer !== undefined && this.attempt === retryDelays.length) {
+      // The last probe may still be waiting on the old server. Do not race it.
+      this.recovery = 'pending'
+    }
+  }
+
   restart() {
     this.pause()
     this.attempt = 0
-    this.exhausted = false
-    this.removed = false
+    this.stopped = undefined
     this.connect()
   }
 
   connected() {
+    this.recovery = undefined
     clearTimeout(this.handshakeTimer)
     this.handshakeTimer = undefined
     clearTimeout(this.retryTimer)
@@ -86,11 +98,11 @@ export class TerminalReconnect {
   /** A confirmed window removal retires this view without showing an outage. */
   stop() {
     this.pause()
-    this.exhausted = true
-    this.removed = true
+    this.stopped = 'removed'
   }
 
   failed(retry = true) {
+    const recovered = this.recovery === 'pending'
     this.pause()
     // A hidden or detached view cannot spend retries. Reserve its next attempt
     // for resume; a failure arriving in the background cannot exhaust it.
@@ -99,8 +111,12 @@ export class TerminalReconnect {
       this.options.waiting(this.attempt)
       return
     }
+    if (retry && recovered) {
+      this.recovery = 'probing'
+      return this.connect()
+    }
     if (!retry || this.attempt === retryDelays.length) {
-      this.exhausted = true
+      this.stopped = retry ? 'exhausted' : 'refused'
       this.options.failed()
       return
     }
@@ -111,6 +127,7 @@ export class TerminalReconnect {
   }
 
   pause() {
+    this.recovery = undefined
     clearTimeout(this.retryTimer)
     this.retryTimer = undefined
     clearTimeout(this.handshakeTimer)
