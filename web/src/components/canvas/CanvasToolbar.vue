@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActualSizeIcon from '../ActualSizeIcon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
+import ToolTransition from '../ToolTransition.vue'
 import { segment, write } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
@@ -41,84 +42,86 @@ const control = (title: string, pressed?: boolean) => ({
     :aria-label="t('app.navigation')"
     @focusout.capture="camera.preserveFitTarget"
   >
-    <UButton
-      v-if="shell.fullscreen && shell.sidebarDrawer"
-      key="menu"
-      v-bind="control(t('app.openCanvasList'))"
-      icon="i-lucide-menu"
-      aria-controls="canvas-sidebar"
-      :aria-expanded="shell.sidebarOpen"
-      @click="shell.sidebarOpen = !shell.sidebarOpen"
-    />
-    <UButton
-      key="fullscreen"
-      v-bind="
-        control(t(shell.fullscreen ? 'app.exitFullscreen' : 'app.fullscreen'), shell.fullscreen)
-      "
-      :icon="shell.fullscreen ? 'i-lucide-shrink' : 'i-lucide-expand'"
-      @click="camera.navigation.toggleFullscreen"
-    />
-    <template v-if="!shell.fullscreen || !shell.sidebarDrawer || view.navigation">
+    <ToolTransition anchor="left">
       <UButton
-        v-if="scene.kind.value === 'overview'"
-        key="paged"
-        class="canvas-paging"
-        v-bind="control(t('app.pagedBrowsing'), paging.overviewPaged.value)"
-        icon="i-lucide-gallery-horizontal"
-        @click="paging.toggle"
+        v-if="shell.fullscreen && shell.sidebarDrawer"
+        key="menu"
+        v-bind="control(t('app.openCanvasList'))"
+        icon="i-lucide-menu"
+        aria-controls="canvas-sidebar"
+        :aria-expanded="shell.sidebarOpen"
+        @click="shell.sidebarOpen = !shell.sidebarOpen"
       />
       <UButton
-        v-if="scene.custom.value"
-        key="snap"
-        v-bind="control(t('app.snapToGrid'), !!scene.canvas.value?.snapToGrid)"
-        icon="i-lucide-magnet"
-        @click="toggleSnap"
+        key="fullscreen"
+        v-bind="
+          control(t(shell.fullscreen ? 'app.exitFullscreen' : 'app.fullscreen'), shell.fullscreen)
+        "
+        :icon="shell.fullscreen ? 'i-lucide-shrink' : 'i-lucide-expand'"
+        @click="camera.navigation.toggleFullscreen"
       />
-      <template v-if="paging.active.value">
+      <template v-if="!shell.fullscreen || !shell.sidebarDrawer || view.navigation">
         <UButton
-          v-for="item in paging.directions.value"
-          :key="item.direction"
-          v-bind="control(item.label)"
-          :icon="item.icon"
-          :disabled="!paging.neighbor(item.direction)"
+          v-if="scene.kind.value === 'overview'"
+          key="paged"
+          class="canvas-paging"
+          v-bind="control(t('app.pagedBrowsing'), paging.overviewPaged.value)"
+          icon="i-lucide-gallery-horizontal"
+          @click="paging.toggle"
+        />
+        <UButton
+          v-if="scene.custom.value"
+          key="snap"
+          v-bind="control(t('app.snapToGrid'), !!scene.canvas.value?.snapToGrid)"
+          icon="i-lucide-magnet"
+          @click="toggleSnap"
+        />
+        <template v-if="paging.active.value">
+          <UButton
+            v-for="item in paging.directions.value"
+            :key="item.direction"
+            v-bind="control(item.label)"
+            :icon="item.icon"
+            :disabled="!paging.neighbor(item.direction)"
+            @pointerdown.prevent
+            @click="paging.move(item.direction)"
+          />
+        </template>
+        <UButton
+          v-if="!paging.active.value"
+          key="zoom-out"
+          v-bind="control(t('app.zoomOut'))"
+          icon="i-lucide-zoom-out"
+          @click="camera.zoomOut"
+        />
+        <UButton
+          v-if="!paging.active.value"
+          key="fit"
+          v-bind="control(fitLabel)"
+          class="canvas-fit"
+          :icon="fitIcon"
+          :disabled="!scene.graph.nodes.value.length"
           @pointerdown.prevent
-          @click="paging.move(item.direction)"
+          @click="camera.fit"
+        />
+        <UButton
+          v-if="!paging.active.value"
+          key="actual"
+          v-bind="control(t('app.actualSize'))"
+          class="canvas-actual"
+          :icon="ActualSizeIcon"
+          :disabled="!scene.graph.nodes.value.length"
+          @click="camera.actualSize"
+        />
+        <UButton
+          v-if="!paging.active.value"
+          key="zoom-in"
+          v-bind="control(t('app.zoomIn'))"
+          icon="i-lucide-zoom-in"
+          @click="camera.zoomIn"
         />
       </template>
-      <UButton
-        v-if="!paging.active.value"
-        key="zoom-out"
-        v-bind="control(t('app.zoomOut'))"
-        icon="i-lucide-zoom-out"
-        @click="camera.zoomOut"
-      />
-      <UButton
-        v-if="!paging.active.value"
-        key="fit"
-        v-bind="control(fitLabel)"
-        class="canvas-fit"
-        :icon="fitIcon"
-        :disabled="!scene.graph.nodes.value.length"
-        @pointerdown.prevent
-        @click="camera.fit"
-      />
-      <UButton
-        v-if="!paging.active.value"
-        key="actual"
-        v-bind="control(t('app.actualSize'))"
-        class="canvas-actual"
-        :icon="ActualSizeIcon"
-        :disabled="!scene.graph.nodes.value.length"
-        @click="camera.actualSize"
-      />
-      <UButton
-        v-if="!paging.active.value"
-        key="zoom-in"
-        v-bind="control(t('app.zoomIn'))"
-        icon="i-lucide-zoom-in"
-        @click="camera.zoomIn"
-      />
-    </template>
+    </ToolTransition>
   </div>
 </template>
 
