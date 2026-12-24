@@ -32,8 +32,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_TYPE" != tag || ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo 'Select a stable vX.Y.Z release tag to publish.' >&2
+          if [[ "$GITHUB_REF_TYPE" != tag || ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo 'Select a vX.Y.Z release tag (with an optional pre-release suffix) to publish.' >&2
             exit 1
           fi
 
@@ -52,24 +52,38 @@ jobs:
           version: 0.17.1
 
       - name: Verify release and install dependencies
+        id: verify
         shell: bash
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs'
+          import { appendFileSync, readFileSync } from 'node:fs'
           import { execFileSync } from 'node:child_process'
           const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'))
           if (process.env.RELEASE_TAG !== `v${version}`) {
             throw new Error(`Release tag ${process.env.RELEASE_TAG} must match package version v${version}`)
           }
           const versions = JSON.parse(execFileSync('npm', ['view', name, 'versions', '--json'], { encoding: 'utf8' }))
-          if ([].concat(versions).includes(version)) throw new Error(`${name}@${version} is already published; bump the version and create a new tag`)
+          // A re-run after a later step failed resumes from what is already published.
+          const published = [].concat(versions).includes(version)
+          appendFileSync(process.env.GITHUB_OUTPUT, `published=${published}\n`)
           NODE
           npm ci
 
       - run: npm run build
         env:
           CANVAS_RELEASE_REVISION: ${{ github.sha }}
+
+      - name: Choose npm distribution tag
+        id: dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(node scripts/release-notes.ts --prerelease "$RELEASE_TAG")" == true ]]; then
+            echo 'tag=next' >> "$GITHUB_OUTPUT"
+          else
+            echo 'tag=latest' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Pack and verify release archive
         shell: bash
@@ -82,9 +96,15 @@ jobs:
           const [pack] = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/npm-pack.json', 'utf8'))
           const files = new Set(pack.files.map(file => file.path))
           const licenses = [...files].filter(path => /(?:^|\/)(?:licenses?|licences?)\//i.test(path) || /(?:^|\/)(?:license|licence|copying|copyright|notice|(?:[^/]*[-_])?ofl)(?:\.(?:md|txt))?$/i.test(path))
-          if (licenses.length !== 1 || licenses[0] !== 'LICENSE') throw new Error('Release must contain exactly one top-level LICENSE')
-          if (!execFileSync('tar', ['-xOf', pack.filename, 'package/LICENSE']).equals(readFileSync('LICENSE'))) throw new Error('Release LICENSE must match the original project LICENSE exactly')
+          if (licenses.sort().join() !== 'LICENSE,dist/web/LICENSE') throw new Error('Release must contain only the project LICENSE at the root and in dist/web')
+          const licence = readFileSync('LICENSE')
+          for (const path of ['package/LICENSE', 'package/dist/web/LICENSE'])
+            if (!execFileSync('tar', ['-xOf', pack.filename, path]).equals(licence)) throw new Error(`Release ${path} must match the original project LICENSE exactly`)
           if (!files.has('dist/web/index.html')) throw new Error('Release archive is missing dist/web/index.html')
+          if (!files.has('THIRD_PARTY_NOTICES.txt')) throw new Error('Release archive is missing THIRD_PARTY_NOTICES.txt')
+          const notices = execFileSync('tar', ['-xOf', pack.filename, 'package/THIRD_PARTY_NOTICES.txt'])
+          if (!notices.length || !notices.equals(readFileSync('dist/web/third-party-notices.txt')))
+            throw new Error('Release THIRD_PARTY_NOTICES.txt must match dist/web/third-party-notices.txt')
           // The packed program runs on its own and names the version it was released as.
           const unpacked = process.env.RUNNER_TEMP + '/canvas-package'
           execFileSync('mkdir', ['-p', unpacked])
@@ -94,8 +114,49 @@ jobs:
           NODE
 
       - name: Publish with npm Trusted Publishing
+        if: steps.verify.outputs.published != 'true'
         shell: bash
         run: |
           set -euo pipefail
           archive="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; console.log(JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/npm-pack.json', 'utf8'))[0].filename)")"
-          npm publish "$archive" --provenance --access public --tag latest
+          npm publish "$archive" --provenance --access public --tag "${{ steps.dist.outputs.tag }}"
+
+  release:
+    needs: publish
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Generate release notes
+        run: node scripts/release-notes.ts --to "$RELEASE_TAG" --output "$RUNNER_TEMP/notes.md"
+
+      - name: Create GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md")
+          if [[ "$(node scripts/release-notes.ts --prerelease "$RELEASE_TAG")" == true ]]; then
+            flags+=(--prerelease --latest=false)
+          else
+            flags+=(--latest)
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" "${flags[@]}"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag "${flags[@]}"
+          fi

@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -47,6 +48,9 @@ jobs:
           echo "14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d  $herdr" | sha256sum --check --strict
           chmod +x "$herdr"
           echo "CANVAS_TEST_HERDR_SERVER_BINARY=$herdr" >> "$GITHUB_ENV"
+
+      - name: Check release note trailers
+        run: node scripts/release-notes.ts --check
 
       - run: npm ci
       - run: npm run check
