@@ -118,7 +118,9 @@ const items = computed<DropdownMenuItem[][]>(() => [
 }
 .sidebar-account small {
   display: block;
-  margin-top: 0.25rem;
+  margin-top: 0.125rem;
+  font-size: var(--text-xs);
+  line-height: 1.2;
   color: var(--ui-text-dimmed);
 }
 </style>

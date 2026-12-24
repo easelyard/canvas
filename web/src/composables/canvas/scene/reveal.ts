@@ -325,6 +325,7 @@ export function useWindowReveal(scene: CanvasScene) {
     openAssetPage,
     openFeaturePage,
     assetFocus,
+    cardInView,
     show,
     jump,
     finishJump,
