@@ -86,26 +86,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm pack --ignore-scripts --json > "$RUNNER_TEMP/npm-pack.json"
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/npm-pack.json"
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs'
           import { execFileSync } from 'node:child_process'
           const [pack] = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/npm-pack.json', 'utf8'))
+          const archive = process.env.RUNNER_TEMP + '/' + pack.filename
           const files = new Set(pack.files.map(file => file.path))
           const licenses = [...files].filter(path => /(?:^|\/)(?:licenses?|licences?)\//i.test(path) || /(?:^|\/)(?:license|licence|copying|copyright|notice|(?:[^/]*[-_])?ofl)(?:\.(?:md|txt))?$/i.test(path))
           if (licenses.sort().join() !== 'LICENSE,dist/web/LICENSE') throw new Error('Release must contain only the project LICENSE at the root and in dist/web')
           const licence = readFileSync('LICENSE')
           for (const path of ['package/LICENSE', 'package/dist/web/LICENSE'])
-            if (!execFileSync('tar', ['-xOf', pack.filename, path]).equals(licence)) throw new Error(`Release ${path} must match the original project LICENSE exactly`)
+            if (!execFileSync('tar', ['-xOf', archive, path]).equals(licence)) throw new Error(`Release ${path} must match the original project LICENSE exactly`)
           if (!files.has('dist/web/index.html')) throw new Error('Release archive is missing dist/web/index.html')
           if (!files.has('THIRD_PARTY_NOTICES.txt')) throw new Error('Release archive is missing THIRD_PARTY_NOTICES.txt')
-          const notices = execFileSync('tar', ['-xOf', pack.filename, 'package/THIRD_PARTY_NOTICES.txt'])
+          const notices = execFileSync('tar', ['-xOf', archive, 'package/THIRD_PARTY_NOTICES.txt'])
           if (!notices.length || !notices.equals(readFileSync('dist/web/third-party-notices.txt')))
             throw new Error('Release THIRD_PARTY_NOTICES.txt must match dist/web/third-party-notices.txt')
           // The packed program runs on its own and names the version it was released as.
           const unpacked = process.env.RUNNER_TEMP + '/canvas-package'
           execFileSync('mkdir', ['-p', unpacked])
-          execFileSync('tar', ['-xzf', pack.filename, '-C', unpacked])
+          execFileSync('tar', ['-xzf', archive, '-C', unpacked])
           const version = execFileSync(process.execPath, [unpacked + '/package/dist/canvas.mjs', '--version'], { encoding: 'utf8' }).trim()
           if (version !== pack.version) throw new Error(`Packed canvas.mjs reports ${version}, not ${pack.version}`)
           NODE
@@ -116,6 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; console.log(JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/npm-pack.json', 'utf8'))[0].filename)")"
+          archive="$RUNNER_TEMP/$archive"
           npm publish "$archive" --provenance --access public --tag "${{ steps.dist.outputs.tag }}"
 
       - name: Build release archives
