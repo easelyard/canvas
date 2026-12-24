@@ -19,6 +19,7 @@ import {
   type Runtime,
   type TerminalIdentity,
 } from './terminal.ts'
+import { owned, sealed } from './internal/ownership.ts'
 import { rejectedResponse } from './open.ts'
 import { quoteSegment } from './static-server.ts'
 
@@ -195,7 +196,7 @@ async function bootstrapUrl(
   let value: unknown
   try {
     const info = await file.stat()
-    if (!info.isFile() || info.uid !== process.getuid?.() || info.mode & 0o077 || info.size > 32768)
+    if (!info.isFile() || !owned(info) || !sealed(info, 0o077) || info.size > 32768)
       throw new CanvasError(
         'capture bootstrap file must be a private regular file owned by this account',
       )

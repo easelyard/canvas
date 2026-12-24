@@ -5,8 +5,8 @@ import { link, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from 
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { CanvasError } from '../errors.ts'
+import { owned, sealed, windows } from './ownership.ts'
 
-const windows = process.platform === 'win32'
 /** The first lines of a launcher Canvas wrote; any other `canvas` is left alone. */
 const LAUNCHER_MARKER = windows
   ? '@echo off\r\nrem @easelyard/canvas managed launcher\r\n'
@@ -17,9 +17,7 @@ const STALE_MS = 24 * 60 * 60_000
 export const payloadRoot = () => join(homedir(), '.local/share/canvas/cli')
 
 export const launcherPath = () => join(homedir(), '.local/bin', windows ? 'canvas.cmd' : 'canvas')
-// Windows protects the user profile with ACLs, not POSIX ownership and mode bits.
-const owned = (info: Stats) => windows || info.uid === process.getuid?.()
-const safe = (info: Stats) => owned(info) && (windows || !(info.mode & 0o002))
+const safe = (info: Stats) => owned(info) && sealed(info)
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
 /** A directory owned by this account that nobody else can write. */
