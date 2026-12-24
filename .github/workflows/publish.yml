@@ -79,11 +79,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$(node scripts/release-notes.ts --prerelease "$RELEASE_TAG")" == true ]]; then
-            echo 'tag=next' >> "$GITHUB_OUTPUT"
-          else
-            echo 'tag=latest' >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=$(node scripts/release-notes.ts --dist-tag "$RELEASE_TAG")" >> "$GITHUB_OUTPUT"
 
       - name: Pack and verify release archive
         shell: bash
@@ -125,7 +121,7 @@ jobs:
     needs: publish
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
     env:
@@ -141,6 +137,28 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.1
+
+      - run: npm ci
+
+      - name: Build release archives
+        shell: bash
+        env:
+          CANVAS_RELEASE_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/assets"
+          mkdir -p "$assets"
+          # The downloadable frontend is standalone and has no Whiteboard instance to preview sites with.
+          VITE_CANVAS_BUILTIN_SERVER=false npm run build:web
+          (cd dist/web && zip -qrX "$assets/webui.zip" .)
+          npm run build
+          mkdir "$RUNNER_TEMP/cli"
+          cp dist/canvas.mjs LICENSE THIRD_PARTY_NOTICES.txt "$RUNNER_TEMP/cli/"
+          (cd "$RUNNER_TEMP/cli" && zip -qX "$assets/cli.zip" canvas.mjs LICENSE THIRD_PARTY_NOTICES.txt)
 
       - name: Generate release notes
         run: node scripts/release-notes.ts --to "$RELEASE_TAG" --output "$RUNNER_TEMP/notes.md"
@@ -160,3 +178,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" --verify-tag "${flags[@]}"
           fi
+
+      - name: Upload release archives
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/assets/webui.zip" "$RUNNER_TEMP/assets/cli.zip" --clobber

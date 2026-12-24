@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildNotes, isPrerelease, parseLog, splitMessage, type Commit } from './release-notes.ts'
+import {
+  buildNotes,
+  distTag,
+  isPrerelease,
+  parseLog,
+  splitMessage,
+  type Commit,
+} from './release-notes.ts'
 
 const commit = (hash: string, subject: string, body = '', trailers: string[] = []): Commit => ({
   hash: hash.padEnd(40, '0'),
@@ -127,10 +134,19 @@ test('a range without entries says so', () => {
   assert.equal(buildNotes([commit('1', 'chore: plain')]), 'No user-facing changes.\n')
 })
 
-test('pre-release tags follow semver', () => {
+test('GitHub releases before 1.0.0 and with a pre-release suffix are pre-releases', () => {
   assert.equal(isPrerelease('v1.2.3'), false)
   assert.equal(isPrerelease('v1.2.3-rc.1'), true)
+  assert.equal(isPrerelease('v0.10.0'), true)
   assert.equal(isPrerelease('v0.10.0-beta'), true)
   assert.throws(() => isPrerelease('v01.2.3'), /not a release tag/)
   assert.throws(() => isPrerelease('1.2.3'), /not a release tag/)
+})
+
+test('npm dist-tags follow semver pre-release suffixes, not the 0.x series', () => {
+  assert.equal(distTag('v0.10.0'), 'latest')
+  assert.equal(distTag('v0.10.0-beta'), 'next')
+  assert.equal(distTag('v1.2.3'), 'latest')
+  assert.equal(distTag('v1.2.3-rc.1'), 'next')
+  assert.throws(() => distTag('1.2.3'), /not a release tag/)
 })

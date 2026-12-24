@@ -175,11 +175,21 @@ function previousTag(to: string): string | undefined {
   }
 }
 
-/** Whether a release tag carries a semver pre-release part. */
-export function isPrerelease(tag: string): boolean {
+function parseTag(tag: string) {
   const match = TAG.exec(tag)
   if (!match) throw new Error(`${tag} is not a release tag vX.Y.Z[-prerelease]`)
-  return match[4] !== undefined
+  return { major: Number(match[1]), prerelease: match[4] }
+}
+
+/** Whether a release tag is a GitHub pre-release: before 1.0.0, or with a semver pre-release part. */
+export function isPrerelease(tag: string): boolean {
+  const { major, prerelease } = parseTag(tag)
+  return major === 0 || prerelease !== undefined
+}
+
+/** The npm distribution tag: semver pre-release parts go to `next`, other versions to `latest`. */
+export function distTag(tag: string): 'next' | 'latest' {
+  return parseTag(tag).prerelease === undefined ? 'latest' : 'next'
 }
 
 async function main() {
@@ -193,6 +203,10 @@ async function main() {
   try {
     if (args.includes('--prerelease')) {
       console.log(String(isPrerelease(option('--prerelease') ?? '')))
+      return
+    }
+    if (args.includes('--dist-tag')) {
+      console.log(distTag(option('--dist-tag') ?? ''))
       return
     }
     const log = git(['log', '--reverse', '--format=%x1e%H%x00%B', from ? `${from}..${to}` : to])
