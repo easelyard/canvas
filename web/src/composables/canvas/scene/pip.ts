@@ -38,7 +38,7 @@ export function usePictureInPicture(scene: CanvasScene) {
     shown.target.close()
   }
   watch(card, (value) => {
-    if (!value) close()
+    if (current.value && !value) close()
   })
   // Only the card's Return command navigates. Closing the native window or reclaiming
   // it elsewhere must leave the current canvas and any other maximized card alone.
@@ -50,18 +50,27 @@ export function usePictureInPicture(scene: CanvasScene) {
     const { source, node } = shown
     const { id } = node
     close()
-    if (
+    const inView =
       !scene.shell.featurePage &&
       !scene.focus.maximized.value &&
       scene.route.canvasId.value === source &&
       scene.reveal.cardInView(id)
-    )
-      return
-    if (isSystemCanvas(source)) {
-      const destination =
-        source === 'working-set' && !scene.workspace.workingSetIds.has(id) ? 'overview' : source
-      await scene.reveal.goTo(destination, { terminalId: id })
-    } else await scene.visit(source, { fitNodeId: id, frameId: id })
+    if (!inView) {
+      if (node.type === 'terminal') {
+        const destination =
+          source === 'working-set' && !scene.workspace.workingSetIds.has(id) ? 'overview' : source
+        return scene.reveal.goTo(destination, { terminalId: id })
+      }
+      const request = generation
+      await scene.visit(source, { fitNodeId: id })
+      if (
+        generation !== request ||
+        scene.route.canvasId.value !== source ||
+        scene.shell.featurePage
+      )
+        return
+    }
+    scene.focus.requestFocus({ kind: node.type, id }, 'canvas')
   }
   onScopeDispose(close)
   async function open(source: string, id: string) {
