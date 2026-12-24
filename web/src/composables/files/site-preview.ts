@@ -162,6 +162,7 @@ export function useSitePreview(
             { source: current.asset, entry: current.entry },
             (asset) => prepareSite(asset, asset.name, context),
             () => triggerRef(active),
+            frame.ownerDocument.defaultView!,
           ),
         )
         sessions.set(current.key, active)

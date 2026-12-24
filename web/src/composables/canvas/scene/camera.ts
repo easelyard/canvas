@@ -106,7 +106,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     if (
       scene.focus.maximized.value ||
       !active ||
-      (!scene.focus.windowFocused.value && !(active instanceof HTMLIFrameElement))
+      (!scene.focus.windowFocused.value && active.localName !== 'iframe')
     )
       return
     return toolbar.value?.contains(active) ? findNode(toolbarTarget.value) : cardWithFocus(active)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
+import { useCardWindow } from '../../composables/document-focus'
 import { useCardMenu } from '../../composables/canvas/card-menu'
 import { useI18n } from 'vue-i18n'
 import { computed, ref, useId } from 'vue'
@@ -13,6 +14,7 @@ import StatusDot from '../StatusDot.vue'
 import type { PaneSnapshot, ProgramStatus } from '../../api/types'
 
 const { t } = useI18n()
+const { document } = useCardWindow()
 const props = defineProps<{
   panes: PaneSnapshot[]
   status: ProgramStatus

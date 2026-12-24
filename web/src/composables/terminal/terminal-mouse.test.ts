@@ -12,8 +12,9 @@ function fixture(t: TestContext) {
   const saved = ['document', 'window', 'WheelEvent'].map(
     (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
   )
+  Object.assign(page, { defaultView: view })
   Object.assign(surface, { ownerDocument: page })
-  const globals = { document: page, window: view, WheelEvent: { DOM_DELTA_PIXEL: 0 } }
+  const globals = { document: page, window: new EventTarget(), WheelEvent: { DOM_DELTA_PIXEL: 0 } }
   for (const [name, value] of Object.entries(globals))
     Object.defineProperty(globalThis, name, { configurable: true, value })
   const sent: string[] = [],

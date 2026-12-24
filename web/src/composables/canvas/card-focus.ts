@@ -142,10 +142,10 @@ export function useCardViews() {
  * captured app, a site) holds focus for this page: the page's window is blurred meanwhile.
  */
 export function useCardActive(root: Ref<HTMLElement | undefined>) {
-  const { activeElement, focusedElement, windowFocused } = useDocumentFocus()
+  const { focusedElement, contentFocused } = useDocumentFocus()
   return computed(
     () =>
-      (windowFocused.value || activeElement.value instanceof HTMLIFrameElement) &&
+      contentFocused.value &&
       !!focusedElement.value &&
       !!root.value?.contains(focusedElement.value),
   )

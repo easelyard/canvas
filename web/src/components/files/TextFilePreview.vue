@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useIntersectionObserver } from '@vueuse/core'
+import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import { useI18n } from 'vue-i18n'
 import { apiFetch } from '../../api/api'
 import { useApiResource } from '../../composables/api-resource'
@@ -30,16 +30,7 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()
-const near = ref(false)
-const { stop } = useIntersectionObserver(
-  root,
-  (entries) => {
-    if (!entries.some((entry) => entry.isIntersecting)) return
-    near.value = true
-    stop()
-  },
-  { rootMargin: '200px' },
-)
+const near = usePreviewVisibility(root, { once: true, rootMargin: '200px' })
 const { result, failure, refresh } = useApiResource(
   () => (near.value ? props.path : undefined),
   async (signal) => {

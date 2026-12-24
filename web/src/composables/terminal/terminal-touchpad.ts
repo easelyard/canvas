@@ -214,13 +214,9 @@ export function bindTerminalTouchpad(
     useEventListener(surface, ['touchstart', 'touchmove'], touch, { passive: false })
     useEventListener(surface, 'touchend', end, { passive: false })
     useEventListener(surface, 'touchcancel', cancel)
-    useEventListener(window, 'blur', cancel)
-    useEventListener(document, 'visibilitychange', () => {
-      if (document.hidden) cancel()
-    })
     useEventListener(surface, 'focusout', () =>
       queueMicrotask(() => {
-        if (!surface.contains(document.activeElement)) cancel()
+        if (!surface.contains(surface.ownerDocument.activeElement)) cancel()
       }),
     )
     useResizeObserver(screen, render)
@@ -238,7 +234,7 @@ export function bindTerminalTouchpad(
         return
       }
       if (!active()) return
-      if (!surface.contains(document.activeElement)) options.focus()
+      if (!surface.contains(surface.ownerDocument.activeElement)) options.focus()
       if (action.type === 'left') pressLeft()
       else if (action.type === 'click') click(action.button)
       else scroll(action.x, action.y)

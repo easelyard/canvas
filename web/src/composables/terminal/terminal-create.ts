@@ -229,8 +229,7 @@ export function createSession(
 export function disposeSession(session: Session) {
   session.fileRead?.abort()
   session.uploads.clear()
-  session.keyboardLock?.dispose()
-  session.mouseDefaults?.dispose()
+  session.releaseHost?.()
   session.removeTouch()
   session.touchpad.dispose()
   session.mouse.dispose()
@@ -238,7 +237,6 @@ export function disposeSession(session: Session) {
   session.mobileInput?.dispose()
   session.desktopInput?.dispose()
   session.reconnect.pause()
-  session.cancelPresentation?.()
   session.clipboard.dispose()
   session.painter.dispose()
 }

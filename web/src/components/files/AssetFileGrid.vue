@@ -30,7 +30,7 @@ function move(event: KeyboardEvent) {
     return
   }
   const tiles = [...grid.value!.querySelectorAll<HTMLElement>('.asset-tile')]
-  const index = tiles.indexOf(document.activeElement as HTMLElement)
+  const index = tiles.indexOf(grid.value!.ownerDocument.activeElement as HTMLElement)
   if (index < 0) return
   let next: number
   if (event.key === 'ArrowRight') next = index + 1

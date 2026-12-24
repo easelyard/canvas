@@ -4,23 +4,17 @@ import { effectScope, nextTick, ref } from 'vue'
 import { bindDocumentInput, useDocumentInputMode } from './document-input.ts'
 
 test('only a source- and origin-verified document handshake receives current and changing input hints', async (t) => {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const host = new EventTarget()
-  let dispose = () => {}
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: host })
-  t.after(() => {
-    dispose()
-    if (previous) Object.defineProperty(globalThis, 'window', previous)
-    else delete (globalThis as { window?: unknown }).window
-  })
   const received: unknown[] = [],
     peer = { postMessage: (message: unknown, origin: string) => received.push([message, origin]) }
   const frame = Object.assign(new EventTarget(), {
     src: 'https://backend.test/api/capture/fixture/',
     contentWindow: peer,
+    ownerDocument: { defaultView: host },
   }) as unknown as HTMLIFrameElement
   const touch = ref(false)
-  dispose = bindDocumentInput(frame, touch)
+  const dispose = bindDocumentInput(frame, touch)
+  t.after(dispose)
   const ready = (source: unknown, origin: string) =>
     host.dispatchEvent(
       Object.assign(new Event('message'), {

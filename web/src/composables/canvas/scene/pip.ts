@@ -3,8 +3,6 @@ import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import { notify } from '../../notify.ts'
 import type { CanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
-import { windowAutomation } from '../../terminal/window-automation.ts'
-import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 
 interface PictureInPicture {
   requestWindow(size: { width: number; height: number }): Promise<Window>
@@ -20,13 +18,7 @@ export function usePictureInPicture(scene: CanvasScene) {
     const shown = current.value
     if (!shown) return
     const { source, node } = shown
-    if (
-      node.type === 'terminal' &&
-      (windowAutomation(node.id)?.takeover ||
-        liveTerminalMetadata.value.get(node.id) === null ||
-        (scene.workspace.discovered && !scene.workspace.terminalFor(node.id)))
-    )
-      return
+    if (node.type === 'terminal' && !scene.graph.canExpandTerminal(node.id)) return
     if (isSystemCanvas(source)) return node
     return scene.workspace.canvases
       .find((c) => c.id === source)
@@ -76,7 +68,7 @@ export function usePictureInPicture(scene: CanvasScene) {
     if (!api || scene.layout.editing.value) return
     const placed = scene.canvas.value?.nodes.find((n) => n.id === id)
     const node = placed ?? scene.graph.terminalOf(id) ?? scene.focus.terminal.value
-    if (!node || node.id !== id || (node.type === 'terminal' && windowAutomation(id)?.takeover))
+    if (!node || node.id !== id || (node.type === 'terminal' && !scene.graph.canExpandTerminal(id)))
       return
     const request = ++generation
     try {

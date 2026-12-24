@@ -7,8 +7,6 @@ import { cardMenuOpen } from '../card-menu.ts'
 import { useDocumentFocus } from '../../document-focus.ts'
 import { contentFontReady } from '../../settings/content-font.ts'
 import { hideMobileKeyboard } from '../../terminal/mobile-keyboard.ts'
-import { windowAutomation } from '../../terminal/window-automation.ts'
-import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import {
   prepareTerminalReadFocus,
   setTerminalReadFocus,
@@ -169,7 +167,7 @@ export function useCardFocus(scene: CanvasScene) {
     if (terminal.value) await dismissTerminal()
   }
   function maximizeTerminal(node: TerminalCanvasNode, paneId?: string) {
-    if (windowAutomation(node.id)?.takeover) return
+    if (!scene.graph.canExpandTerminal(node.id)) return
     if (scene.pip.holds(node.id)) scene.pip.close()
     shell.closePanels()
     scene.camera.save()
@@ -196,31 +194,18 @@ export function useCardFocus(scene: CanvasScene) {
   }
 
   watch(
-    () => terminal.value && windowAutomation(terminal.value.id)?.takeover,
-    (held) => {
-      if (held) void dismissTerminal()
+    () => terminal.value && !scene.graph.canExpandTerminal(terminal.value.id),
+    (unavailable) => {
+      if (unavailable) void dismissTerminal()
     },
   )
-
-  // The maximized window closed natively, or its card left this canvas.
-  watch(
-    () => terminal.value && liveTerminalMetadata.value.get(terminal.value.id) === null,
-    (closed) => {
-      if (closed) void dismissTerminal()
-    },
-  )
+  // A terminal opened outside the canvas need never have had a reference here.
   const referenced = computed(
     () => !!scene.canvas.value?.nodes.some((node) => node.id === terminal.value?.id),
   )
   watch(referenced, (now, before) => {
     if (before && !now && terminal.value && scene.custom.value) void dismissTerminal()
   })
-  watch(
-    () => workspace.discovered && !!terminal.value && !workspace.terminalFor(terminal.value.id),
-    (gone) => {
-      if (gone) void dismissTerminal()
-    },
-  )
 
   /** A press, or a key that acts, on a terminal chooses it; elsewhere on the canvas, none is chosen. */
   function select(event: PointerEvent | KeyboardEvent) {

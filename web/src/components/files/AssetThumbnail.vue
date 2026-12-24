@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from 'vue'
-import { useIntersectionObserver } from '@vueuse/core'
+import { watchOnce } from '@vueuse/core'
+import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import { assetFileName, type AssetFileView } from '../../../../shared/assets'
 import FileIcon from './FileIcon.vue'
 import { thumbnailUrl } from '../../composables/files/thumbnails'
@@ -13,9 +14,7 @@ const root = useTemplateRef('root')
 const filename = computed(() => assetFileName(props.file.path))
 const url = ref('')
 const loaded = ref(false)
-const { stop } = useIntersectionObserver(root, async (entries) => {
-  if (!entries.some((entry) => entry.isIntersecting)) return
-  stop()
+watchOnce(usePreviewVisibility(root, { once: true }), async () => {
   url.value = await thumbnailUrl({ hash: props.file.current.hash, filename: filename.value }).catch(
     () => '',
   )

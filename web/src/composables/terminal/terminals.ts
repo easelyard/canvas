@@ -1,4 +1,5 @@
 import { watch } from 'vue'
+import { useDevicePixelRatio, useEventListener } from '@vueuse/core'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 import { t } from '../../plugins/i18n.ts'
 import { preventFileNavigation } from '../../utils/terminal/file-input.ts'
@@ -114,20 +115,27 @@ export function acknowledgeTerminalMetadata(
   }
 }
 
-const visibilityChanged = () => {
-  for (const session of sessions.values()) terminalVisibilityChanged(session)
-}
-let events: AbortController | undefined
-/** Page-wide listeners that every terminal shares, from the first mount until sign-out. */
-export function installTerminalEvents() {
-  if (events) return
-  events = new AbortController()
-  const { signal } = events
-  document.addEventListener('dragover', preventFileNavigation, { signal })
-  document.addEventListener('drop', preventFileNavigation, { signal })
-  document.addEventListener('visibilitychange', visibilityChanged, { signal })
-  window.addEventListener('mouseup', finishTerminalReadGesture, { signal })
-  window.addEventListener('focus', finishTerminalReadGesture, { signal })
+/** Each workspace window observes only its own terminals, for the life of its Vue scope. */
+export function useTerminalWindow(view: Window) {
+  const page = view.document
+  const { pixelRatio } = useDevicePixelRatio({ window: view })
+  watch(pixelRatio, () => {
+    for (const session of sessions.values())
+      if (session.host?.ownerDocument === page) session.painter.refreshMetrics()
+  })
+  useEventListener(page, ['dragover', 'drop'], preventFileNavigation)
+  useEventListener(page, 'visibilitychange', () => {
+    for (const session of sessions.values()) {
+      if (session.host?.ownerDocument !== page) continue
+      if (page.hidden) session.touchpad.cancel()
+      terminalVisibilityChanged(session)
+    }
+  })
+  useEventListener(view, 'blur', () => {
+    for (const session of sessions.values())
+      if (session.host?.ownerDocument === page) session.touchpad.cancel()
+  })
+  useEventListener(view, ['mouseup', 'focus'], finishTerminalReadGesture)
 }
 /** A session or instance ends: its terminals end with it, and nothing of them remains. */
 function clearTerminals() {
@@ -144,7 +152,5 @@ function clearTerminals() {
     disposeSession(session)
   }
   sessions.clear()
-  events?.abort()
-  events = undefined
 }
 watch(apiRevision, clearTerminals, { flush: 'sync' })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import { useIntersectionObserver } from '@vueuse/core'
+import { watchOnce } from '@vueuse/core'
+import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import { useI18n } from 'vue-i18n'
 import { apiFetch, uuid } from '../../api/api'
 import { officeBytes, officeLimit } from '../../utils/files/office'
@@ -74,9 +75,7 @@ function render(event: Event) {
   target.postMessage({ format, bytes }, '*', [bytes, channel.port2])
 }
 
-const { stop } = useIntersectionObserver(host, (entries) => {
-  if (!entries.some((entry) => entry.isIntersecting)) return
-  stop()
+watchOnce(usePreviewVisibility(host, { once: true }), () => {
   if (!tooLarge) void load().catch(fail)
 })
 onBeforeUnmount(() => {

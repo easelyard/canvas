@@ -159,15 +159,12 @@ export class TerminalClipboard {
     this.surface = surface
     this.options = options
     surface.addEventListener('mousedown', this.mouseDown, true)
-    this.attach(surface.ownerDocument)
     surface.addEventListener('keyup', this.keyUp, true)
     surface.addEventListener('focusout', this.focusOut)
   }
-  private listeners?: AbortController
-  attach(document: Document) {
-    this.listeners?.abort()
-    this.reset()
-    const { signal } = (this.listeners = new AbortController())
+  attach(signal: AbortSignal) {
+    const document = this.surface.ownerDocument
+    signal.addEventListener('abort', this.reset, { once: true })
     document.addEventListener('mousemove', this.mouseMove, { capture: true, signal })
     document.addEventListener('mouseup', this.mouseUp, { signal })
     document.defaultView?.addEventListener('blur', this.reset, { signal })
@@ -328,7 +325,6 @@ export class TerminalClipboard {
     this.reset()
     clearTimeout(this.noticeTimer)
     this.surface.removeEventListener('mousedown', this.mouseDown, true)
-    this.listeners?.abort()
     this.surface.removeEventListener('keyup', this.keyUp, true)
     this.surface.removeEventListener('focusout', this.focusOut)
   }

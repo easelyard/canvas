@@ -79,31 +79,22 @@ const NO_STYLE: CellStyle = { attrs: 0, fg: -1, bg: -1, underline: -1, link: 0 }
 /** Layout pixels, per whole pixel of ratio, that a row runs on under the next. */
 const UNDER = 4
 
-// Every painter with changes paints in one animation frame.
-const waiting = new Set<CellPainter>()
-const requested = new WeakSet<Window>()
+// A hidden window must not delay the visible window or flush its work.
+const queues = new WeakMap<Window, Set<CellPainter>>()
 function schedule(painter: CellPainter) {
-  waiting.add(painter)
-  const host = painter.element.ownerDocument.defaultView
-  if (!host || requested.has(host)) return
-  requested.add(host)
-  host.requestAnimationFrame(() => {
-    requested.delete(host)
-    for (const each of [...waiting]) each.flush()
-  })
-}
-
-// A new device pixel ratio (another screen, browser zoom) changes every painter's cell.
-const painters = new Set<CellPainter>()
-let stopWatchingRatio: (() => void) | undefined
-function watchRatio() {
-  const query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
-  const changed = () => {
-    for (const painter of painters) painter.refreshMetrics()
-    watchRatio()
+  const view = painter.element.ownerDocument.defaultView
+  if (!view) return
+  const queue = queues.get(view)
+  if (queue) {
+    queue.add(painter)
+    return
   }
-  query.addEventListener('change', changed, { once: true })
-  stopWatchingRatio = () => query.removeEventListener('change', changed)
+  const pending = new Set([painter])
+  queues.set(view, pending)
+  view.requestAnimationFrame(() => {
+    queues.delete(view)
+    for (const each of pending) each.flush()
+  })
 }
 
 /**
@@ -194,8 +185,6 @@ export class CellPainter {
     this.element = element
     this.applyTheme()
     host.append(element)
-    if (!painters.size) watchRatio()
-    painters.add(this)
   }
 
   /** The cell in CSS pixels, measured once per font. */
@@ -226,6 +215,13 @@ export class CellPainter {
       this.sized = false
     } else for (const y of change.rows) this.dirty[y] = true
     schedule(this)
+  }
+
+  /** Release window listeners and pending work before the surface changes hands. */
+  detach() {
+    const view = this.element.ownerDocument.defaultView
+    if (view) queues.get(view)?.delete(this)
+    this.pointerLeft()
   }
 
   documentChanged() {
@@ -351,7 +347,6 @@ export class CellPainter {
 
   /** Paints now what would otherwise wait for the next animation frame. */
   flush() {
-    waiting.delete(this)
     const { screen } = this
     if (this.disposed || screen.revision < 0) return
     const font = this.measure()
@@ -388,14 +383,10 @@ export class CellPainter {
   dispose() {
     this.disposed = true
     this.graphics.dispose()
-    waiting.delete(this)
-    painters.delete(this)
-    if (!painters.size) stopWatchingRatio?.()
+    this.detach()
     this.element.removeEventListener('mousemove', this.pointerMoved)
     this.element.removeEventListener('mouseleave', this.pointerLeft)
     this.element.removeEventListener('click', this.clicked)
-    window.removeEventListener('keydown', this.modifierChanged)
-    window.removeEventListener('keyup', this.modifierChanged)
     this.element.remove()
   }
 
@@ -650,8 +641,9 @@ export class CellPainter {
     const cell = this.cellAt(event.clientX, event.clientY),
       modifier = event.ctrlKey || event.metaKey
     // Only while the pointer is over the grid; adding the same listener again does nothing.
-    window.addEventListener('keydown', this.modifierChanged)
-    window.addEventListener('keyup', this.modifierChanged)
+    const view = this.element.ownerDocument.defaultView
+    view?.addEventListener('keydown', this.modifierChanged)
+    view?.addEventListener('keyup', this.modifierChanged)
     const same = cell.column === this.pointer?.column && cell.row === this.pointer.row
     if (same && !this.virtual && modifier === this.modifier) return
     this.pointer = cell
@@ -669,8 +661,9 @@ export class CellPainter {
   }
 
   private readonly pointerLeft = () => {
-    window.removeEventListener('keydown', this.modifierChanged)
-    window.removeEventListener('keyup', this.modifierChanged)
+    const view = this.element.ownerDocument.defaultView
+    view?.removeEventListener('keydown', this.modifierChanged)
+    view?.removeEventListener('keyup', this.modifierChanged)
     this.pointer = undefined
     this.modifier = false
     this.showHover()

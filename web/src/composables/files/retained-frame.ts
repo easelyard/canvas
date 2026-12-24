@@ -2,7 +2,7 @@ import { onBeforeUnmount, watch, type Ref } from 'vue'
 import { useMobileLayout } from '../mobile-layout.ts'
 import { bindDocumentInput } from './document-input.ts'
 
-/** One iframe per resource survives card remounts, maximize and canvas switches.
+/** Retain an iframe within one document. A new window needs its own browsing context.
  * `moveBefore` keeps the frame's document alive while it changes parent; browsers
  * without it reload the frame, as an ordinary remount would. */
 interface RetainedFrame {
@@ -60,7 +60,10 @@ export function useRetainedFrame(
     releaseInput?.()
     releaseInput = undefined
     const entry = current === undefined ? undefined : frames.get(current)
-    if (entry?.owner === owner) {
+    if (entry?.owner === owner && entry.frame.ownerDocument !== document) {
+      // Only the workspace can park frames after their card goes away.
+      destroy(current!)
+    } else if (entry?.owner === owner) {
       const rect = entry.frame.getBoundingClientRect()
       // Parked frames keep their last size so the page inside does not reflow.
       if (rect.width && rect.height) {
@@ -82,9 +85,14 @@ export function useRetainedFrame(
         return
       }
       if (current !== value.key) release()
+      const page = element.ownerDocument
       let entry = frames.get(value.key)
+      if (entry && entry.frame.ownerDocument !== page) {
+        destroy(value.key)
+        entry = undefined
+      }
       if (!entry) {
-        const frame = document.createElement('iframe')
+        const frame = page.createElement('iframe')
         entry = { frame, detach: value.attach?.(frame) }
         frame.src = value.src
         frames.set(value.key, entry)

@@ -5,7 +5,7 @@ import { portalTargetInjectionKey } from '@nuxt/ui/composables/usePortal'
 import { provideCardWindow } from '../../composables/document-focus'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { appliedContentFont, contentFontStyle } from '../../composables/settings/content-font'
-import { finishTerminalReadGesture } from '../../composables/terminal/terminal-read-focus'
+import { useTerminalWindow } from '../../composables/terminal/terminals'
 import { shareContentFonts } from '../../utils/settings/fonts'
 import ExpandedCard from './ExpandedCard.vue'
 
@@ -41,7 +41,7 @@ syncTheme()
 useMutationObserver(document.documentElement, syncTheme, { attributes: true })
 host.title = 'Canvas'
 useEventListener(host, 'pointerdown', focus.press, { capture: true })
-useEventListener(target, 'mouseup', finishTerminalReadGesture)
+useTerminalWindow(target)
 </script>
 <template>
   <Teleport :to="host.body">

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { useDocumentVisibility, useElementVisibility } from '@vueuse/core'
+import { useDocumentVisibility } from '@vueuse/core'
+import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import { useI18n } from 'vue-i18n'
+import { useCardWindow } from '../../composables/document-focus'
 import PreviewStatus from './PreviewStatus.vue'
 
 const props = defineProps<{
@@ -15,8 +17,9 @@ const { t } = useI18n()
 const root = ref<HTMLElement>(),
   player = ref<HTMLMediaElement>()
 const failed = ref(false)
-const visible = useElementVisibility(root, { initialValue: true })
-const visibility = useDocumentVisibility()
+const window = useCardWindow()
+const visible = usePreviewVisibility(root)
+const visibility = useDocumentVisibility({ document: window.document })
 let position = 0,
   resume = false
 watch([visible, visibility], ([onScreen, documentVisibility]) => {
@@ -60,7 +63,7 @@ function keydown(event: KeyboardEvent) {
     event.defaultPrevented ||
     event.isComposing ||
     event.keyCode === 229 ||
-    document.fullscreenElement === player.value
+    window.document.fullscreenElement === player.value
   )
     event.stopPropagation()
 }

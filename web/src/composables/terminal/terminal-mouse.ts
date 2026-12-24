@@ -90,6 +90,7 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
     const document = surface.ownerDocument
     document.addEventListener('mousemove', drag, anywhere)
     document.addEventListener('mouseup', release, anywhere)
+    document.defaultView?.addEventListener('blur', cancel, { signal: gesture.signal })
   }
   const hover = (event: MouseEvent) => {
     // A pointer on its way to select, or beside a selection, is not the program's.
@@ -126,8 +127,8 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
   surface.addEventListener('mousemove', hover, { signal })
   surface.addEventListener('mouseleave', left, { signal })
   surface.addEventListener('wheel', turned, { passive: false, signal })
-  window.addEventListener('blur', cancel, { signal })
   return {
+    cancel,
     dispose() {
       cancel()
       listening.abort()

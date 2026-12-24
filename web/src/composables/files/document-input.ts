@@ -27,6 +27,7 @@ export function useDocumentInputMode(fallback: Ref<boolean>) {
 
 /** Bound to a retained frame's active owner, and only active after that document's handshake. */
 export function bindDocumentInput(frame: HTMLIFrameElement, touch: Ref<boolean>) {
+  const window = frame.ownerDocument.defaultView!
   const origin = new URL(frame.src).origin
   let documentReady = false
   const send = () => {

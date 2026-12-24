@@ -31,7 +31,7 @@ import {
   setTerminalZoom,
   updateFocusSize,
 } from './terminal-presentation.ts'
-import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus.ts'
+import { syncViewVisibility } from './terminal-read-focus.ts'
 import {
   claimFocus,
   contentFocusable,
@@ -47,7 +47,6 @@ import {
 } from './terminal-session.ts'
 import type { TerminalSettings } from './terminal-settings.ts'
 import { disconnect, refreshUploads, setContentHidden, windowRemoved } from './terminal-stream.ts'
-import { installTerminalEvents } from './terminals.ts'
 
 /** A composer send holds terminal input at most this long, so a stalled delivery never freezes typing. */
 const COMPOSER_INPUT_HOLD_MS = 5000
@@ -76,21 +75,17 @@ export function mountTerminal(
   view: CardView,
   listener: (state: TerminalStatus) => void,
 ) {
-  installTerminalEvents()
   const context = apiContext()
   const id = target.terminalId
   const session = sessions.get(id) ?? createSession(target, view.settings, context)
   sessions.set(id, session)
   // Vue may mount a replacement host before disposing the old component. Only
   // the current host owns its presentation and temporary size request.
-  if (session.host !== host || session.mobile !== mobile || session.magnified !== magnified)
-    session.touchpad.cancel()
+  session.releaseHost?.()
   if (session.host !== host) {
-    session.cancelPresentation?.()
     endFocusSize(session)
     session.available = undefined
   }
-  session.mouseDefaults?.dispose()
   session.host = host
   session.viewVisible = true
   session.mobile = mobile
@@ -101,12 +96,14 @@ export function mountTerminal(
   session.nativeKey = undefined
   if (!interactive(session)) blurTerminal(session)
   setModifiers(session)
-  const changedDocument = host.ownerDocument !== session.surface.ownerDocument
+  const page = host.ownerDocument
+  const window = page.defaultView!
+  const changedDocument = page !== session.surface.ownerDocument
   host.appendChild(session.surface)
-  if (changedDocument) {
-    session.clipboard.attach(host.ownerDocument)
-    session.painter.documentChanged()
-  }
+  if (changedDocument) session.painter.documentChanged()
+  else session.painter.refreshMetrics()
+  const binding = new AbortController()
+  session.clipboard.attach(binding.signal)
   host.style.backgroundColor = session.painter.background
   setTerminalZoom(session, view.settings.maximizedZoom)
   // A frame fitted to the previous host stays covered until this host has been measured.
@@ -116,11 +113,12 @@ export function mountTerminal(
   const usable = () =>
     isCurrentApi(context) && session.host === host && host.isConnected && acceptsFile(session)
   const mine = () => session.host === host && isCurrentApi(context)
-  session.keyboardLock?.dispose()
-  session.keyboardLock = bindTerminalKeyboardLock(
-    inputElement(session)!,
-    () => !!session.host?.isConnected && canWrite(session),
-  )
+  // Native fullscreen and its keyboard lock belong to the workspace window.
+  if (page === document)
+    session.keyboardLock = bindTerminalKeyboardLock(
+      inputElement(session)!,
+      () => host.isConnected && canWrite(session),
+    )
   session.listeners.add(listener)
   if (view.closed) windowRemoved(session)
   listener(session.state)
@@ -128,7 +126,7 @@ export function mountTerminal(
     session.reconnect.resume(liveTerminalMetadata.value.get(target.terminalId) !== null)
   else if (session.state.status === 'connected') session.reconnect.connected()
 
-  const mouseDefaults = (session.mouseDefaults = bindTerminalMouseDefaults(
+  const mouseDefaults = bindTerminalMouseDefaults(
     session.surface,
     usable,
     () => session.settings.rightClick,
@@ -149,7 +147,7 @@ export function mountTerminal(
       )
       return true
     },
-  ))
+  )
   const removeFileInput = bindFileInput(
     host,
     session.uploads,
@@ -158,7 +156,7 @@ export function mountTerminal(
     },
     (data) => receivePaste(session, data, usable),
   )
-  const observer = new ResizeObserver((entries) => {
+  const observer = new window.ResizeObserver((entries) => {
     const box = entries.at(-1)?.contentRect
     if (session.host !== host || !box) return
     session.available = { width: box.width, height: box.height }
@@ -169,7 +167,7 @@ export function mountTerminal(
     session.touchpad.refresh()
   })
   observer.observe(host)
-  const intersection = new host.ownerDocument.defaultView!.IntersectionObserver(
+  const intersection = new window.IntersectionObserver(
     (entries) => {
       const entry = entries.at(-1)
       if (session.host !== host || !entry) return
@@ -179,6 +177,21 @@ export function mountTerminal(
     { rootMargin: '96px' },
   )
   intersection.observe(host)
+  session.releaseHost = () => {
+    session.releaseHost = undefined
+    session.cancelPresentation?.()
+    session.mouse.cancel()
+    session.touchpad.cancel()
+    session.painter.detach()
+    binding.abort()
+    mouseDefaults.dispose()
+    session.keyboardLock?.dispose()
+    session.keyboardLock = undefined
+    removeFileInput()
+    observer.disconnect()
+    intersection.disconnect()
+    session.listeners.delete(listener)
+  }
   syncViewVisibility(session)
   schedulePresentation(session)
 
@@ -205,7 +218,7 @@ export function mountTerminal(
       if (view.closed && session.state.status !== 'closed') windowRemoved(session)
     },
     allowsContextMenu() {
-      return session.mouseDefaults?.allowsContextMenu() ?? true
+      return mouseDefaults.allowsContextMenu()
     },
     /** The pane under a viewport point, once the screen that shows it has settled. */
     async paneContext(x: number, y: number, signal: AbortSignal): Promise<PaneContext | null> {
@@ -400,25 +413,22 @@ export function mountTerminal(
       session.reconnect.restart()
     },
     dispose() {
-      mouseDefaults.dispose()
-      if (session.mouseDefaults === mouseDefaults) session.mouseDefaults = undefined
-      removeFileInput()
-      observer.disconnect()
-      intersection.disconnect()
-      session.listeners.delete(listener)
-      if (session.host !== host) return
+      if (session.host !== host || binding.signal.aborted) return
+      session.releaseHost?.()
       session.selectionRevision++
       session.uploads.invalidate(t('terminal.upload.targetChanged'))
       session.uploadUnverified = false
-      session.touchpad.cancel()
       session.pasteChoice?.abort()
       endFocusSize(session)
       if (session.mobile) session.keyboard?.blur()
       session.host = undefined
-      refreshReadFocus()
+      // A cached terminal must never keep a dismissed window alive.
+      if (session.surface.ownerDocument !== document) {
+        document.adoptNode(session.surface)
+        session.painter.documentChanged()
+      }
       syncViewVisibility(session)
-      session.keyboardLock?.dispose()
-      session.keyboardLock = undefined
+
       session.magnified = false
       session.reconnect.pause()
       if (session.state.status !== 'connected') disconnect(session)

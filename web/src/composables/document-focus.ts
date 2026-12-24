@@ -32,15 +32,19 @@ function observeFocus(window: Window) {
   const activeElement = useActiveElement({ window, document, triggerOnRemoval: true })
   // The parent gets a window blur, not a focus event on the iframe element.
   useEventListener(window, 'blur', () => {
-    if (document.activeElement instanceof HTMLIFrameElement)
-      activeElement.value = document.activeElement
+    const element = document.activeElement
+    if (element?.localName === 'iframe') activeElement.value = element as HTMLIFrameElement
   })
   /**
    * Where focus stands in the page: in a popup (a menu, a popover) it stands at the control that
    * opened it, so whatever holds that control still holds focus while its popup is open.
    */
   const focusedElement = computed(() => popupOwner(activeElement.value) ?? activeElement.value)
-  return { activeElement, focusedElement, windowFocused: useWindowFocus({ window }) }
+  const windowFocused = useWindowFocus({ window })
+  const contentFocused = computed(
+    () => windowFocused.value || activeElement.value?.localName === 'iframe',
+  )
+  return { activeElement, focusedElement, windowFocused, contentFocused }
 }
 const pageFocus = createSharedComposable(() => observeFocus(window))
 const cardWindow: InjectionKey<Window> = Symbol('card window')

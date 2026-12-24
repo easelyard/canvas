@@ -19,6 +19,7 @@ import CutoutPreview from '../components/settings/CutoutPreview.vue'
 import SettingsDialog from '../components/settings/SettingsDialog.vue'
 import { capturedApp } from '../composables/terminal/capture'
 import DirectoryDialog from '../components/terminal/DirectoryDialog.vue'
+import { useTerminalWindow } from '../composables/terminal/terminals'
 import { setTerminalTheme } from '../composables/terminal/terminal-presentation'
 import UrlDialog from '../components/terminal/UrlDialog.vue'
 import ConnectionsPanel from '../components/connections/ConnectionsPanel.vue'
@@ -33,6 +34,7 @@ watch(
   ([mode, dark]) => setTerminalTheme(mode ?? 'dark', dark ? 'dark' : 'light'),
   { immediate: true, flush: 'sync' },
 )
+useTerminalWindow(window)
 useAutomationPrompts()
 const { hasSafeTop } = useDisplayCutout()
 const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)

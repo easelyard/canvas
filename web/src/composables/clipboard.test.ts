@@ -96,7 +96,11 @@ function terminalClipboard(
 ) {
   const writes: string[] = []
   let clipboard: TerminalClipboard
-  t.after(() => clipboard?.dispose())
+  const host = new AbortController()
+  t.after(() => {
+    host.abort()
+    clipboard?.dispose()
+  })
   clipboardEnvironment(t, async (text) => {
     if (refuse) throw new Error('Document is not focused')
     writes.push(text)
@@ -118,6 +122,7 @@ function terminalClipboard(
     selects: (event) => event.shiftKey,
     programCopy: () => programCopy,
   })
+  clipboard.attach(host.signal)
   return {
     clipboard,
     writes,

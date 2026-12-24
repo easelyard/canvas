@@ -3,7 +3,6 @@ import type { CompletionToken } from '../../../../shared/completion.ts'
 import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
 import type { ClipboardNotice, TerminalClipboard } from '../clipboard.ts'
 import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
-import type { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
 import type { TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import type { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
 import type { TerminalReconnect } from '../../utils/terminal/terminal-reconnect.ts'
@@ -154,8 +153,8 @@ export interface Session {
   clipboard: TerminalClipboard
   touchpad: ReturnType<typeof bindTerminalTouchpad>
   removeTouch(): void
-  /** The right button's owner, bound by the card that shows the session now. */
-  mouseDefaults?: ReturnType<typeof bindTerminalMouseDefaults>
+  /** Release the current host before another card adopts this session. */
+  releaseHost?: () => void
 
   uploads: TerminalUploads
   /** The dialog asking how to paste rich content into this connection. */

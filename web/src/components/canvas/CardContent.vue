@@ -27,14 +27,14 @@ const props = withDefaults(
 const { t } = useI18n()
 const body = ref<HTMLElement>()
 const touch = useMobileLayout()
-const { activeElement, windowFocused } = useDocumentFocus()
+const { activeElement, contentFocused } = useDocumentFocus()
 // Picked while focus is inside, past the layer. A native viewer (a frame) stays picked until focus
 // moves elsewhere in this page: its own focus events do not reach this document.
 const picked = computed(() => {
   const element = activeElement.value
   return (
     !props.readOnly &&
-    (windowFocused.value || element instanceof HTMLIFrameElement) &&
+    contentFocused.value &&
     !!element &&
     !!body.value?.contains(element) &&
     !element.closest('.card-content-activate')
