@@ -1,7 +1,6 @@
 # Canvas
 
-Single-account terminal canvas for existing herdr windows. Read [CONTRIBUTING.md](CONTRIBUTING.md)
-first: it describes the architecture, the layout and the conventions of this repository.
+Single-account terminal canvas for existing herdr windows.
 
 - Never attach tests to real user sessions. Use isolated sockets and synthetic data.
 - Keep credentials and runtime databases outside the checkout.

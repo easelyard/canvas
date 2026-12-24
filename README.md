@@ -62,9 +62,6 @@ npm run build
 npm start
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains development, tests and how the code is
-organised. [CHANGELOG.md](CHANGELOG.md) lists what each release changes.
-
 To host the frontend apart from a server, build it with
 `VITE_CANVAS_BUILTIN_SERVER=false`. It then has no server of its own, and you add
 your instances in the browser.
@@ -73,6 +70,14 @@ To enable optional website previews for Assets, deploy
 [Easelyard Whiteboard](https://github.com/easelyard/whiteboard) and set
 `VITE_CANVAS_WHITEBOARD_ORIGIN` to your trusted runtime template
 (`https://{id}.preview.example.net`) when building the frontend.
+
+## Contributing
+
+Issues are open to everyone. Pull requests are accepted from invited contributors.
+Report security problems privately through GitHub's
+[vulnerability reporting](https://github.com/easelyard/canvas/security/advisories/new).
+Release notes on [GitHub Releases](https://github.com/easelyard/canvas/releases) are generated from
+`Changelog:` commit trailers.
 
 ## License
 
