@@ -85,6 +85,9 @@ const copyVersion = () => copyText(JSON.stringify(frontendBuild, null, 2))
         <span class="settings-version-number">{{ frontendBuild.version }}</span>
         <span v-if="revision" class="settings-version-revision">{{ revision }}</span>
       </UButton>
+      <a href="./third-party-notices.txt" target="_blank" rel="noopener" class="settings-notices">
+        {{ t('settings.thirdPartyNotices') }}
+      </a>
       <UButton color="neutral" variant="outline" class="settings-done" @click="emit('close')">
         {{ t('common.done') }}
       </UButton>
@@ -106,6 +109,16 @@ const copyVersion = () => copyText(JSON.stringify(frontendBuild, null, 2))
   font-size: var(--text-xs);
   font-weight: 400;
   white-space: nowrap;
+}
+.settings-notices {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ui-text-muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.settings-notices:hover {
+  text-decoration: underline;
 }
 .settings-version-number {
   flex: none;

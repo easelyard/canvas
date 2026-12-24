@@ -68,6 +68,7 @@ export default {
   notificationPermissionMissing: '未获得通知权限',
   notificationPermissionFailed: '未能请求通知权限',
   copyFrontendVersion: '复制前端版本信息',
+  thirdPartyNotices: '第三方声明',
   left: '左',
   center: '中',
   right: '右',

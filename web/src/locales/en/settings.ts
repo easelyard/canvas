@@ -68,6 +68,7 @@ export default {
   notificationPermissionMissing: 'Permission not granted',
   notificationPermissionFailed: 'Could not request permission',
   copyFrontendVersion: 'Copy frontend version',
+  thirdPartyNotices: 'Third-party notices',
   left: 'Left',
   center: 'Center',
   right: 'Right',
