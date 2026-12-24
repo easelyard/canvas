@@ -63,8 +63,8 @@ npm start
 ```
 
 To host the frontend apart from a server, build it with
-`VITE_CANVAS_BUILTIN_SERVER=false`. It then has no server of its own, and you add
-your instances in the browser.
+`VITE_CANVAS_BUILTIN_SERVER=false npm run build:web`. It then has no server of its
+own, and you add your instances in the browser.
 
 To enable optional website previews for Assets, deploy
 [Easelyard Whiteboard](https://github.com/easelyard/whiteboard) and set

@@ -17,7 +17,7 @@
     "build:wasm": "bash wasm/ghostty/build.sh",
     "build:server": "node scripts/build-server.ts",
     "prebuild:server": "npm run build:wasm",
-    "build:web": "vite build",
+    "build:web": "vite build && node scripts/notices.ts --web",
     "build": "npm run build:server && npm run build:web && node scripts/notices.ts",
     "start": "node dist/canvas.mjs serve",
     "prepack": "npm run build",

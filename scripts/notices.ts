@@ -117,8 +117,11 @@ export function renderNotices(notices: Notice[]): string {
 }
 
 async function main() {
+  const webOnly = process.argv.includes('--web')
   const listDir = join(root, 'dist/.notices')
-  const lists = (await readdir(listDir)).filter((name) => name.endsWith('.json'))
+  const lists = (await readdir(listDir)).filter(
+    (name) => name.endsWith('.json') && !(webOnly && name === 'server.json'),
+  )
   const modules = (
     await Promise.all(
       lists.map(async (name) => JSON.parse(await readFile(join(listDir, name), 'utf8'))),
@@ -145,11 +148,14 @@ async function main() {
   ]
   const packages = await packageNotices(dirs)
   const text = renderNotices([...packages, ...(await vendored())])
-  await writeFile(join(root, 'THIRD_PARTY_NOTICES.txt'), text)
   await writeFile(join(root, 'dist/web/third-party-notices.txt'), text)
   // The frontend may be hosted without the npm package; its notices refer to the project licence.
   await writeFile(join(webDir, 'LICENSE'), await readFile(join(root, 'LICENSE')))
-  await rm(listDir, { recursive: true, force: true })
+  // A frontend-only build leaves the server's module list for the full build that follows it.
+  if (!webOnly) {
+    await writeFile(join(root, 'THIRD_PARTY_NOTICES.txt'), text)
+    await rm(listDir, { recursive: true, force: true })
+  }
   console.log(`notices: ${packages.length} packages, ${Math.round(text.length / 1024)} KiB`)
 }
 
