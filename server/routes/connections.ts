@@ -53,6 +53,8 @@ export const connectionsApi = new Hono<AppEnv>()
     const { store } = c.var.app
     const input = connectionSchema.parse(await c.req.json())
     if (input.id) return c.json({ error: 'ID is assigned by the server' }, 400)
+    if (!store.allowedTransports.includes(input.transport))
+      return c.json({ error: 'Transport disabled by server' }, 403)
     validateConnection({ ...input, id: 'new' } as Connection)
     const saved = store.saveConnection(input)
     return c.json(
@@ -71,7 +73,8 @@ export const connectionsApi = new Hono<AppEnv>()
   .post('/api/connections/:id/reset-pairing', async (c) => {
     const { store, terminals, watchers, closeConnection } = c.var.app
     const { id, transport } = store.requireConnection(c.req.param('id'))
-    if (transport !== 'connect') return c.json({ error: 'Canvas Connect required' }, 400)
+    if (!store.allowedTransports.includes('connect') || transport !== 'connect')
+      return c.json({ error: 'Canvas Connect required' }, 400)
     await terminals.closeConnection(id, () => closeConnection(id))
     const code = store.access.issuePairingCode(id)
     // The machine's watches ended with its links, and nothing saved here has them made again.
@@ -130,6 +133,8 @@ export const connectionsApi = new Hono<AppEnv>()
     const patch = await c.req.json()
     const previous = store.requireConnection(id)
     const input = { ...connectionSchema.parse({ ...previous, ...patch, id }), id }
+    if (!store.allowedTransports.includes(input.transport))
+      return c.json({ error: 'Transport disabled by server' }, 403)
     validateConnection(input)
     if (connectionKey(input) !== connectionKey(previous)) {
       await terminals.closeConnection(id, () => {

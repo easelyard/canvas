@@ -5,6 +5,7 @@ import { useDark } from '@vueuse/core'
 import CanvasControls from '../components/canvas/CanvasControls.vue'
 import CanvasHeader from '../components/canvas/CanvasHeader.vue'
 import CanvasStage from '../components/canvas/CanvasStage.vue'
+import PictureInPicture from '../components/canvas/PictureInPicture.vue'
 import FocusOverlay from '../components/canvas/FocusOverlay.vue'
 import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
@@ -82,6 +83,7 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     </WorkspaceSidebar>
     <ConnectionsPanel />
     <FocusOverlay />
+    <PictureInPicture v-if="scene.pip.current.value" :target="scene.pip.current.value.target" />
     <DirectoryDialog />
     <UrlDialog />
     <DownloadPreviewDialog

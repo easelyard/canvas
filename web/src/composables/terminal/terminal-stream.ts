@@ -59,7 +59,7 @@ export function refreshUploads(session: Session) {
   if (
     session.uploadUnverified &&
     !session.pickerPing &&
-    !document.hidden &&
+    !session.surface.ownerDocument.hidden &&
     session.host?.isConnected &&
     online(session)
   ) {
@@ -67,7 +67,8 @@ export function refreshUploads(session: Session) {
     const timer = setTimeout(() => {
       if (session.pickerPing?.id !== id || session.connection !== connection) return
       clearPickerPing(session)
-      if (!document.hidden) connectionFailed(session, t('terminal.connection.timeout'))
+      if (!session.surface.ownerDocument.hidden)
+        connectionFailed(session, t('terminal.connection.timeout'))
     }, 3000)
     session.pickerPing = { id, timer }
     connection!.send({ type: 'ping', id })
@@ -271,6 +272,7 @@ function receiveState(session: Session, message: Record<string, unknown>) {
     if (!held && session.state.keyboardRequested) blurTerminal(session)
     // The input reads whether it may be typed into as the state changes.
     setState(session, {})
+    present(session)
   }
   return true
 }
@@ -409,7 +411,11 @@ export async function connect(session: Session, probe: boolean) {
       return
     }
   }
-  if (session.connectionRevision !== revision || !session.host?.isConnected || document.hidden)
+  if (
+    session.connectionRevision !== revision ||
+    !session.host?.isConnected ||
+    session.surface.ownerDocument.hidden
+  )
     return
   const connection: TerminalConnection = openTerminalConnection(
     context,
@@ -454,7 +460,7 @@ export async function connect(session: Session, probe: boolean) {
 /** The page went to the background or came back. */
 export function terminalVisibilityChanged(session: Session) {
   syncViewVisibility(session)
-  if (document.hidden) {
+  if (session.surface.ownerDocument.hidden) {
     doubtUploads(session)
     // Typed just before leaving, it would land in whatever the screen shows on return.
     session.view.forgetInput()

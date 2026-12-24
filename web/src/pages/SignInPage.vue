@@ -74,6 +74,13 @@ async function signIn() {
         <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
         {{ t('common.loading') }}
       </div>
+      <UAlert
+        v-else-if="session.mismatch"
+        color="error"
+        variant="subtle"
+        :title="session.mismatch"
+        role="alert"
+      />
       <form v-else class="login-form" @submit.prevent="signIn">
         <div class="login-endpoint">
           <p class="login-address" :title="activeInstance.base">{{ activeInstance.base }}</p>

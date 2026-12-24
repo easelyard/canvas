@@ -3,6 +3,8 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DeviceSummary } from '../../../../shared/presence'
+import { api, apiContext, segment } from '../../api/api'
+import { confirmAction } from '../../composables/dialogs'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useTimeFormat } from '../../composables/time-format'
 import { timelineModes, useTimelineMode } from '../../composables/feature/timeline-mode'
@@ -22,6 +24,18 @@ const time = useTimeFormat()
 const { rows, pending, failure, next, loadMore, retry } = useDeviceHistory(() => props.device)
 const dots = computed(() => activityWindows(rows.value))
 const mode = useTimelineMode('devices')
+
+function clearHistory() {
+  const { id, name } = props.device
+  const context = apiContext()
+  void confirmAction({
+    title: t('devices.clearTitle'),
+    description: t('devices.clearBody', { name }),
+    button: t('devices.clear'),
+    danger: true,
+    submit: () => api(`/api/devices/${segment(id)}/history`, { method: 'DELETE' }, context),
+  })
+}
 </script>
 
 <template>
@@ -32,6 +46,16 @@ const mode = useTimelineMode('devices')
         class="ms-auto"
         :items="timelineModes()"
         :label="t('devices.activity')"
+      />
+      <UButton
+        class="shrink-0"
+        icon="i-lucide-trash-2"
+        color="error"
+        variant="ghost"
+        size="xs"
+        :title="t('devices.clear')"
+        :aria-label="t('devices.clear')"
+        @click="clearHistory"
       />
     </template>
     <FeatureFailure v-if="failure" :error="failure" compact @retry="retry" />

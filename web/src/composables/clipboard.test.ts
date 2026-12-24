@@ -101,7 +101,7 @@ function terminalClipboard(
     if (refuse) throw new Error('Document is not focused')
     writes.push(text)
   })
-  const surface = { addEventListener() {}, removeEventListener() {} }
+  const surface = { ownerDocument: document, addEventListener() {}, removeEventListener() {} }
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   Object.defineProperty(globalThis, 'window', { configurable: true, value: surface })
   t.after(() => {

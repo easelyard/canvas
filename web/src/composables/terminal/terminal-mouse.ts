@@ -87,6 +87,7 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
     }
     gesture = new AbortController()
     const anywhere = { capture: true, signal: gesture.signal }
+    const document = surface.ownerDocument
     document.addEventListener('mousemove', drag, anywhere)
     document.addEventListener('mouseup', release, anywhere)
   }

@@ -174,7 +174,6 @@ export default {
     },
   },
   action: {
-    cancelMaximized: '取消最大化',
     doNotDisturb: '请勿打扰',
     removeFromCanvas: '从画布移除',
     hideKeyboard: '隐藏键盘',
@@ -222,7 +221,7 @@ export default {
     copyAll: '复制全部',
   },
   unavailable: '终端不可用',
-  maximized: '已在其他位置最大化',
+  maximized: '正在其他窗口中展示',
   windowStatus: '终端状态',
   statusSummary: '终端状态：{status}',
   readOnly: '只读',

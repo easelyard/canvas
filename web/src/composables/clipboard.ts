@@ -18,7 +18,7 @@ export const clipboardBorrowingFocus = () => borrowingFocus
 export async function copyText(
   text: string,
   formats: Record<string, string> = {},
-  { quiet = false }: { quiet?: boolean } = {},
+  { quiet = false, document = globalThis.document }: { quiet?: boolean; document?: Document } = {},
 ): Promise<boolean> {
   const report = beginCopyFeedback()
   const feedback = (kind: 'copied' | 'failed') => {
@@ -30,6 +30,7 @@ export async function copyText(
   }
   // Canvas's own formats ride in the copied HTML, which every system clipboard keeps.
   const html = Object.keys(formats).length ? clipboardHtml(text, formats) : ''
+  const navigator = document.defaultView?.navigator ?? globalThis.navigator
   const documentSelection = document.getSelection()
   const ranges = documentSelection
     ? Array.from({ length: documentSelection.rangeCount }, (_, index) =>
@@ -158,14 +159,22 @@ export class TerminalClipboard {
     this.surface = surface
     this.options = options
     surface.addEventListener('mousedown', this.mouseDown, true)
-    document.addEventListener('mousemove', this.mouseMove, true)
-    document.addEventListener('mouseup', this.mouseUp)
+    this.attach(surface.ownerDocument)
     surface.addEventListener('keyup', this.keyUp, true)
     surface.addEventListener('focusout', this.focusOut)
-    window.addEventListener('blur', this.reset)
+  }
+  private listeners?: AbortController
+  attach(document: Document) {
+    this.listeners?.abort()
+    this.reset()
+    const { signal } = (this.listeners = new AbortController())
+    document.addEventListener('mousemove', this.mouseMove, { capture: true, signal })
+    document.addEventListener('mouseup', this.mouseUp, { signal })
+    document.defaultView?.addEventListener('blur', this.reset, { signal })
   }
 
   private ready() {
+    const document = this.surface.ownerDocument
     return this.options.visible() && document.hasFocus() && document.visibilityState === 'visible'
   }
   private allowProgramCopy() {
@@ -186,10 +195,14 @@ export class TerminalClipboard {
   private async copy(text: string) {
     clearTimeout(this.noticeTimer)
     this.options.copyError?.(undefined)
-    return copyText(text)
+    return copyText(text, {}, { document: this.surface.ownerDocument })
   }
   private async copyForProgram(text: string) {
-    if (this.ready() && (await copyText(text, {}, { quiet: true }))) return
+    if (
+      this.ready() &&
+      (await copyText(text, {}, { quiet: true, document: this.surface.ownerDocument }))
+    )
+      return
     if (this.disposed) return
     notify.info(t('terminal.clipboard.programCopied'), {
       id: 'copy',
@@ -315,10 +328,8 @@ export class TerminalClipboard {
     this.reset()
     clearTimeout(this.noticeTimer)
     this.surface.removeEventListener('mousedown', this.mouseDown, true)
-    document.removeEventListener('mousemove', this.mouseMove, true)
-    document.removeEventListener('mouseup', this.mouseUp)
+    this.listeners?.abort()
     this.surface.removeEventListener('keyup', this.keyUp, true)
     this.surface.removeEventListener('focusout', this.focusOut)
-    window.removeEventListener('blur', this.reset)
   }
 }

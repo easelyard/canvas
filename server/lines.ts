@@ -53,3 +53,54 @@ export class LineSplitter {
     return this.pending
   }
 }
+
+/** Reads exact byte counts from a socket, in order. */
+export class ByteReader {
+  private chunks: Buffer[] = []
+  private waiting?: () => void
+  private ended = false
+  private readonly socket
+
+  constructor(socket: Duplex) {
+    this.socket = socket
+    socket.on('data', (chunk: Buffer) => {
+      this.chunks.push(chunk)
+      socket.pause()
+      this.waiting?.()
+    })
+    socket.once('end', () => {
+      this.ended = true
+      this.waiting?.()
+    })
+    socket.once('close', () => {
+      this.ended = true
+      this.waiting?.()
+    })
+  }
+  async *take(size: number): AsyncGenerator<Uint8Array> {
+    let remaining = size
+    while (remaining > 0) {
+      if (!this.chunks.length) {
+        if (this.ended) throw new Error('Transfer ended before its files')
+        await new Promise<void>((resolve) => {
+          this.waiting = () => {
+            this.waiting = undefined
+            resolve()
+          }
+          this.socket.resume()
+        })
+        continue
+      }
+      const chunk = this.chunks[0]!
+      if (chunk.length <= remaining) {
+        this.chunks.shift()
+        remaining -= chunk.length
+        yield chunk
+      } else {
+        this.chunks[0] = chunk.subarray(remaining)
+        yield chunk.subarray(0, remaining)
+        remaining = 0
+      }
+    }
+  }
+}

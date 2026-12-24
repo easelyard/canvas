@@ -54,7 +54,7 @@ function pointerDown(event: PointerEvent) {
     (native !== body.value || native.matches('input,textarea,select,[contenteditable]'))
   )
     return
-  if (!body.value?.contains(document.activeElement)) focus()
+  if (body.value && !body.value.contains(body.value.ownerDocument.activeElement)) focus()
 }
 defineExpose({ focus, element: body, active: picked })
 </script>

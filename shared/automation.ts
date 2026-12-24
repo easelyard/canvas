@@ -169,7 +169,7 @@ export type AutomationEvent =
   | { event: 'start' }
   | {
       event: 'operation'
-      operation: Permission
+      operation: Permission | 'terminals.upload' | 'upload'
       label: string
       objectId?: string
       result: string

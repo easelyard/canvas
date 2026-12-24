@@ -2,6 +2,7 @@ import { InvalidArgumentError, Option, type Command } from '@commander-js/extra-
 import type { Operation } from '../shared/operations.ts'
 import {
   automationRequest,
+  upload,
   printResult,
   sessionVariable,
   type AutomationRequest,
@@ -97,6 +98,12 @@ Run canvas skills get automation for examples and handoff workflows.`,
         `canvas: later commands need this session: --session ${String(reply.session)}, or ${sessionVariable}=${String(reply.session)} in the environment or in a .env here or above`,
       )
     })
+  group
+    .command('upload <files...>')
+    .description("Run inside a controlled terminal to send files back to its controller's inbox")
+    .addOption(runtimeOption())
+    .option('--json', 'print the received paths as JSON')
+    .action((files, opts) => upload(files, opts))
   routed(group.command('end'))
     .description('End the session and release all control')
     .action((opts) => terminal({ action: 'end', ...opts }))
@@ -143,6 +150,14 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .description('Give the terminal back')
     .addOption(json())
     .action((target, opts) => terminal({ action: 'release', target, ...opts }))
+  routed(terminals.command('upload <terminal> <files...>'))
+    .description(
+      'Send files to a terminal you control on another connection and print its inbox paths',
+    )
+    .option('--json', 'print the received paths as JSON')
+    .action((target, files, opts) =>
+      upload(files, opts, { target, session: requiredSession(opts.session) }),
+    )
   routed(terminals.command('send <terminal> <text>'))
     .description('Type text and press Enter in a terminal you control')
     .option('--wait', 'wait for the program after submitting input')

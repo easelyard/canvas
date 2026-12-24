@@ -72,8 +72,8 @@ export function useMountedTerminal(
       return (
         box.bottom > 0 &&
         box.right > 0 &&
-        box.top < window.innerHeight &&
-        box.left < window.innerWidth
+        box.top < element.ownerDocument.documentElement.clientHeight &&
+        box.left < element.ownerDocument.documentElement.clientWidth
       )
     }
     return terminalStarts.request(focus || hasTerminalFrame(data()), inView, (place) => {
@@ -93,7 +93,10 @@ export function useMountedTerminal(
             (state.status !== 'connecting' && (state.status !== 'connected' || !inView()))
           )
             place.done()
-          if (superseded) void scene.cards.restore()
+          if (superseded) {
+            if (scene.pip.holds('terminal', data().terminalId)) scene.pip.close()
+            else void scene.cards.restore()
+          }
         },
       )
       // The status it just reported decides whether the app shows.

@@ -65,7 +65,7 @@ export async function writeInboxFile(
         if (typeof message?.error === 'string') settle(undefined, new Error('failed'))
         else if (
           typeof message.path === 'string' &&
-          message.path.startsWith('/') &&
+          (message.path.startsWith('/') || /^[a-z]:[\\/]/iu.test(message.path)) &&
           !/[\x00-\x1f\x7f]/u.test(message.path)
         )
           settle(message.path)

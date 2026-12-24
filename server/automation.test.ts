@@ -289,7 +289,10 @@ test('a takeover is exclusive across sessions, and a kept window refuses it outr
   for (const pane of ['origin-pane', 'docs-pane']) {
     const again = await f.run(['terminals', 'take', f.terminalId('build')], pane)
     assert.equal(again.code, 1)
-    assert.match(again.stderr, /a person keeps this terminal/u)
+    assert.match(
+      again.stderr,
+      /end Human only or restore the maximized or picture-in-picture card/u,
+    )
   }
   assert.deepEqual(f.store.snapshot().automation.prompts, [], 'a kept window is never asked about')
   f.automation.setExclusive(target(f, 'build'), false)
@@ -1075,15 +1078,14 @@ test('workspace: a device history approval does not grant live views or survive 
   const f = await fixture(t)
   const run = (...args: string[]) => f.run(args)
   const session = await f.start()
-  const id = 'cvd_111111111111'
-  f.store.access.addSession('browser')
+  const id = f.store.access.addSession('browser')
   using page = f.store.presence.open('browser', () => {})
   const canvas = { id: 'overview', name: 'Overview' }
   const note = { kind: 'note', id: 'cvn_111111111111', name: 'Private' } as const
   const visit = (card?: typeof note) =>
     f.store.presence.update('browser', {
       pageKey: page.pageKey,
-      profile: { id, name: 'Desk', color: '#111111', avatar: 'data:image/png;base64,AAAA' },
+      profile: { name: 'Desk', color: '#111111', avatar: 'data:image/png;base64,AAAA' },
       view: { canvas, card, width: 600, height: 400 },
       interaction: true,
     })

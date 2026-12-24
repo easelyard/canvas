@@ -22,6 +22,7 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import { cardMenuOpen } from '../../composables/canvas/card-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
+import { useCardWindow } from '../../composables/document-focus'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useAssetCard } from '../../composables/files/asset-card'
 import { assetMenuItems } from '../../composables/files/asset-menu'
@@ -81,7 +82,7 @@ function step(offset: -1 | 1) {
   const next = beside(offset)
   if (!next) return
   readAsset(asset.value)
-  if (fileView.value?.$el.contains(document.activeElement)) open(next.path)
+  if (fileView.value?.$el.contains(fileView.value.$el.ownerDocument.activeElement)) open(next.path)
   else show(next.path)
 }
 /** Whether ← and → are the card's: nothing lies over it, and its layout is not being edited. */
@@ -106,7 +107,7 @@ function onStepKeydown(event: KeyboardEvent) {
   step(offset)
 }
 // Maximized, the card steps from wherever focus is.
-useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+useEventListener(useCardWindow(), 'keydown', (event: KeyboardEvent) => {
   if (props.data.focus) onStepKeydown(event)
 })
 

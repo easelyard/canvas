@@ -9,9 +9,13 @@ import {
   requireCurrentApi,
   resetApiRequests,
   setSessionToken,
+  uuid,
   write,
   ApiError,
 } from '../api/api.ts'
+import { compatibility } from '../../../shared/compatibility.ts'
+import { frontendBuild } from '../utils/build-info.ts'
+import { notify } from '../composables/notify.ts'
 import { t } from '../plugins/i18n.ts'
 import {
   activeInstance,
@@ -20,6 +24,7 @@ import {
   rememberInstance,
   rememberInstanceUsername,
 } from '../composables/instances/instances.ts'
+import { deviceKey } from '../utils/instances/instance-session.ts'
 import { isCanvasSession } from '../utils/instances/instance-url.ts'
 import {
   instanceBuild,
@@ -42,11 +47,34 @@ export const useSessionStore = defineStore('session', () => {
   const unavailable = ref(invalidInstanceLink)
   const setupMessage = ref(invalidInstanceLink ? 'instances.invalidUrl' : '')
   const username = ref('')
+  const deviceId = ref<string>()
   const signingIn = ref(false)
   const failure = shallowRef<unknown>()
   /** The address names an instance this browser has not saved. */
   const unknownInstance = ref<string>()
   const serverBuild = computed(() => instanceBuild(activeInstance.value))
+  const mismatch = computed(() => {
+    const server = serverBuild.value?.build.version
+    if (server && compatibility(frontendBuild.version, server) === 'incompatible')
+      return t('instances.incompatible', { web: frontendBuild.version, server })
+    return ''
+  })
+  const warned = new Set<string>()
+  function acceptBuild(
+    context: ReturnType<typeof apiContext>,
+    build: Parameters<typeof observeInstanceBuild>[1],
+  ) {
+    observeInstanceBuild(context, build)
+    if (mismatch.value) return false
+    const key = context.base + '/' + build.version
+    if (!warned.has(key) && compatibility(frontendBuild.version, build.version) === 'warning') {
+      warned.add(key)
+      notify.warning(
+        t('instances.versionWarning', { web: frontendBuild.version, server: build.version }),
+      )
+    }
+    return true
+  }
   const loginError = computed(() => {
     const reason = failure.value
     if (!reason) return ''
@@ -77,6 +105,7 @@ export const useSessionStore = defineStore('session', () => {
     workspace.reset()
     resetApiRequests()
     authenticated.value = false
+    deviceId.value = undefined
     signingIn.value = false
     failure.value = undefined
     username.value = activeInstance.value.username || ''
@@ -104,10 +133,11 @@ export const useSessionStore = defineStore('session', () => {
       )
       requireCurrentApi(context)
       if (!isCanvasSession(session)) throw new Error('Invalid Canvas session')
-      observeInstanceBuild(context, session.server)
+      if (!acceptBuild(context, session.server)) return
       rememberInstance()
       if (!session.authenticated && context.token) setSessionToken('')
       authenticated.value = session.authenticated
+      deviceId.value = session.deviceId
       username.value = session.username
       if (authenticated.value) await workspace.load()
     } catch (reason) {
@@ -136,13 +166,21 @@ export const useSessionStore = defineStore('session', () => {
     try {
       const session = await api<{ token: string }>(
         '/api/login',
-        { method: 'POST', body: JSON.stringify({ username: username.value, password }) },
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            username: username.value,
+            password,
+            deviceKey: deviceKey(context, uuid),
+          }),
+        },
         context,
       )
       requireCurrentApi(context)
       if (!isCanvasSession(session)) throw new Error('Invalid Canvas session')
-      observeInstanceBuild(context, session.server)
+      if (!acceptBuild(context, session.server)) return false
       setSessionToken(session.token)
+      deviceId.value = session.deviceId
       username.value = session.username
       authenticated.value = true
       await workspace.load()
@@ -206,6 +244,7 @@ export const useSessionStore = defineStore('session', () => {
   return {
     ready,
     authenticated,
+    deviceId,
     checking,
     unavailable,
     setupMessage,
@@ -214,6 +253,7 @@ export const useSessionStore = defineStore('session', () => {
     signingIn,
     loginError,
     serverBuild,
+    mismatch,
     onBeforeLeave,
     canLeave,
     activate,

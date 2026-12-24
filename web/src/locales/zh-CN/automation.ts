@@ -68,6 +68,8 @@ export default {
     devices_history: '查看设备与活动历史',
     presence: '查看设备当前视野',
     terminals_read: '读取终端',
+    terminals_upload: '发送文件至终端',
+    upload: '接收终端文件',
     terminals_take: '接管终端',
     terminals_manage: '创建并获准接管新终端',
     terminals_resize: '调整终端共享尺寸',

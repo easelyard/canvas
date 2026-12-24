@@ -33,6 +33,7 @@ import { useCanvasBackground, type CanvasBackground } from './background.ts'
 import { useCanvasCamera, type CanvasCamera } from './camera.ts'
 import { useCardActions, type CardActions } from './cards.ts'
 import { useFileDrop, type FileDrop } from './file-drop.ts'
+import { usePictureInPicture } from './pip.ts'
 import { useCardFocus, type CardFocus } from './focus.ts'
 import { useCanvasGraph, type CanvasGraph } from './graph.ts'
 import { useCanvasKeyboard } from './keyboard.ts'
@@ -77,6 +78,7 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   featureHeader: FeatureHeaderController
   openSettings(): void
   removalUndo: ReturnType<typeof useCardRemovalUndo>
+  pip: ReturnType<typeof usePictureInPicture>
   focus: CardFocus
   graph: CanvasGraph
   paging: CanvasPaging
@@ -152,6 +154,7 @@ export function createCanvasScene(): CanvasScene {
   })
 
   // State first; the parts below only read one another lazily.
+  scene.pip = usePictureInPicture(scene)
   scene.focus = useCardFocus(scene)
   scene.layout = useCanvasLayout(scene)
   scene.paging = useCanvasPaging(scene)

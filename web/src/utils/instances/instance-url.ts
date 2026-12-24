@@ -67,12 +67,18 @@ export function parseInstanceLink(
 
 export function isCanvasSession(
   value: unknown,
-): value is { authenticated: boolean; username: string; server: BuildInfo } {
+): value is { authenticated: boolean; username: string; server: BuildInfo; deviceId?: string } {
   if (!value || typeof value !== 'object') return false
-  const session = value as { authenticated?: unknown; username?: unknown; server?: unknown }
+  const session = value as {
+    authenticated?: unknown
+    username?: unknown
+    server?: unknown
+    deviceId?: unknown
+  }
   return (
     typeof session.authenticated === 'boolean' &&
     typeof session.username === 'string' &&
+    (session.deviceId === undefined || typeof session.deviceId === 'string') &&
     isBuildInfo(session.server)
   )
 }

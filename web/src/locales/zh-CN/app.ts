@@ -1,4 +1,7 @@
 export default {
+  pictureInPicture: '画中画',
+  inPip: '已在画中画中打开',
+  transportDisabled: '服务器已禁用此连接方式',
   concurrentText: '已保留同时发生的修改，请核对内容。',
   layoutEdit: '调整布局',
   layoutApply: '应用',

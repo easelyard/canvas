@@ -7,6 +7,7 @@ import { cardMenuOpen } from '../card-menu.ts'
 import { useDocumentFocus } from '../../document-focus.ts'
 import { contentFontReady } from '../../settings/content-font.ts'
 import { hideMobileKeyboard } from '../../terminal/mobile-keyboard.ts'
+import { windowAutomation } from '../../terminal/window-automation.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import {
   prepareTerminalReadFocus,
@@ -55,6 +56,8 @@ export function useCardFocus(scene: CanvasScene) {
 
   /** Reading follows the terminal the user is actually looking at and able to type into. */
   const logical = computed<WindowTarget | undefined>(() => {
+    const pip = scene.pip.current.value
+    if (scene.pip.focused.value && pip?.node.type === 'terminal') return { terminalId: pip.node.id }
     if (
       !session.authenticated ||
       !workspace.pageVisible ||
@@ -166,6 +169,8 @@ export function useCardFocus(scene: CanvasScene) {
     if (terminal.value) await dismissTerminal()
   }
   function maximizeTerminal(node: TerminalCanvasNode, paneId?: string) {
+    if (windowAutomation(node.id)?.takeover) return
+    if (scene.pip.holds('terminal', node.id)) scene.pip.close()
     shell.closePanels()
     scene.camera.save()
     terminal.value = node
@@ -176,6 +181,7 @@ export function useCardFocus(scene: CanvasScene) {
       (item) => item.id === id && item.type !== 'terminal',
     )
     if (!node) return
+    if (scene.pip.holds(node.type, id)) scene.pip.close()
     shell.closePanels()
     hideMobileKeyboard()
     scene.camera.save()
@@ -188,6 +194,13 @@ export function useCardFocus(scene: CanvasScene) {
     cardId.value = ''
     views.request.value = undefined
   }
+
+  watch(
+    () => terminal.value && windowAutomation(terminal.value.id)?.takeover,
+    (held) => {
+      if (held) void dismissTerminal()
+    },
+  )
 
   // The maximized window closed natively, or its card left this canvas.
   watch(

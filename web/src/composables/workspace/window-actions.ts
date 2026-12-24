@@ -74,6 +74,7 @@ export function useWindowActions(
       },
       { ...workingDirectoryAction(ref.terminalId), disabled: !scannable || closed },
       {
+        slot: 'canvases',
         label: t('app.canvases'),
         icon: 'i-lucide-layout-grid',
         onSelect: () => void chooseCanvases({ kind: 'terminal', ...ref }),

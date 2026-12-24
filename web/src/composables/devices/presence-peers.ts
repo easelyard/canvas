@@ -5,7 +5,6 @@ import { isSystemCanvas } from '../../../../shared/system-canvases.ts'
 import { recallCanvasLocation } from '../../utils/canvas/canvas-location.ts'
 import type { CanvasTarget } from '../../utils/canvas/canvas-jump.ts'
 import { useTimeFormat } from '../time-format.ts'
-import { device } from './device.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 
 // Only custom canvases share their coordinates. Managed canvases follow a terminal.
@@ -66,7 +65,7 @@ export function usePeers(scene: CanvasScene) {
     const here = (v: DeviceView) => v.canvas.id === route.canvasId.value
     return workspace.devices
       .flatMap(({ id, name, avatar, color, views, positions }) => {
-        if (id === device.value.id) return []
+        if (id === scene.session.deviceId) return []
         const live = views.find(here),
           view = live ?? positions.find(here)
         if (!view) return []

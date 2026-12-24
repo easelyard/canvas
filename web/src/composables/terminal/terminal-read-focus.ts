@@ -61,7 +61,7 @@ export function refreshReadFocus() {
     readHost = host
     readVisible = false
     if (host) {
-      readObserver ??= new IntersectionObserver((entries) => {
+      readObserver = new host.ownerDocument.defaultView!.IntersectionObserver((entries) => {
         const entry = entries.find((entry) => entry.target === readHost)
         if (entry) {
           readVisible = entry.isIntersecting
@@ -77,8 +77,8 @@ export function refreshReadFocus() {
     !paneId ||
     (logicalFocus?.paneId && logicalFocus.paneId !== paneId) ||
     !readVisible ||
-    document.hidden ||
-    !document.hasFocus() ||
+    session.surface.ownerDocument.hidden ||
+    !session.surface.ownerDocument.hasFocus() ||
     session.viewVisible === false ||
     !interactive(session) ||
     !online(session) ||
@@ -121,7 +121,7 @@ export function reportViewState(session: Session) {
   const visible =
     !!session.host?.isConnected &&
     session.viewVisible !== false &&
-    !document.hidden &&
+    !session.surface.ownerDocument.hidden &&
     !session.editing &&
     !session.appShowing
   const focus = terminalReadFocus.value

@@ -118,6 +118,7 @@ export class Machines {
   }
 
   ensure(connection: Connection) {
+    if (!this.options.store.allowedTransports.includes(connection.transport)) return
     const key = connectionKey(connection)
     const current = this.launchers.get(connection.id)
     if (current?.key === key) return

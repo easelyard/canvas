@@ -18,7 +18,7 @@ export interface CardRef {
   id: string
 }
 /** The same card can be shown on the canvas or maximized over it. */
-export type CardSurface = 'canvas' | 'maximized'
+export type CardSurface = 'canvas' | 'maximized' | 'pip'
 
 /** A mounted card, as its shell (CanvasCard) offers it. */
 export interface CardView extends CardRef {
@@ -57,7 +57,7 @@ function focusesItself(target: Element) {
 }
 /** Whether focus is in the card's content, past a layer that waits for a first click. */
 function contentFocused(root: HTMLElement) {
-  const active = document.activeElement
+  const active = root.ownerDocument.activeElement
   return (
     !!active?.closest('.card-content') &&
     !active.closest('.card-content-activate') &&

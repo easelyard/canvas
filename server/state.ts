@@ -37,8 +37,19 @@ import { TerminalDirectory } from './terminal-directory.ts'
 /** Documents that belong to one service, and that no other record refers to. */
 type ServiceDocument = 'live-server' | 'completion-read'
 
+function transports(value = process.env.CANVAS_ALLOWED_TRANSPORTS) {
+  const all = ['local', 'ssh', 'connect'] as const
+  if (value === undefined) return [...all]
+  const names = new Set(value.split(',').map((name) => name.trim()))
+  const allowed = all.filter((name) => names.has(name))
+  if (allowed.length !== names.size)
+    throw new Error('Invalid CANVAS_ALLOWED_TRANSPORTS. Use local, ssh or connect.')
+  return allowed
+}
+
 export class Store extends EventEmitter {
   readonly db: DatabaseSync
+  readonly allowedTransports = transports()
   readonly instanceId = randomUUID()
   revision = 0
   readonly directory: TerminalDirectory
@@ -54,17 +65,34 @@ export class Store extends EventEmitter {
     this.setMaxListeners(0)
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(path)
-    this.db.exec(
-      [
-        'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON',
-        'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
-        ...ACCESS_SCHEMA,
-        ...CONTENT_SCHEMA,
-        ...ASSET_SCHEMA,
-        ...AUTOMATION_SCHEMA,
-        ...DEVICE_SCHEMA,
-      ].join('; '),
-    )
+    try {
+      // Schema 1 is the first supported release. A populated unversioned database is a pre-1.0 installation.
+      const version = this.db.prepare('PRAGMA user_version').get()!.user_version
+      if (
+        version !== 1 &&
+        (version !== 0 || this.db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get())
+      )
+        throw new Error(`Unsupported Canvas database schema ${version}. Expected schema 1.`)
+      this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
+      if (version === 0) {
+        using initialization = this.begin()
+        this.db.exec(
+          [
+            'PRAGMA user_version=1',
+            'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
+            ...ACCESS_SCHEMA,
+            ...CONTENT_SCHEMA,
+            ...ASSET_SCHEMA,
+            ...AUTOMATION_SCHEMA,
+            ...DEVICE_SCHEMA,
+          ].join('; '),
+        )
+        initialization.commit()
+      }
+    } catch (error) {
+      this.db.close()
+      throw error
+    }
     // A system canvas only owns its background. Its name and generated window
     // layout never enter the editable canvas collection.
     const system = this.db.prepare(
@@ -294,6 +322,7 @@ export class Store extends EventEmitter {
       navigationOrder: this.navigationOrder(),
       settings: this.settings(),
       ...this.version,
+      allowedTransports: this.allowedTransports,
       connections: this.list<Connection>('connection'),
       runtimes: this.list<Runtime>('runtime'),
       ...this.canvases.views(),

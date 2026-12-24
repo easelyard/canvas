@@ -121,7 +121,7 @@ export interface Session {
    * not asked under a token of its own, which renames it. Restoring the view ends it.
    */
   handedLease?: string
-  presentationFrame?: number
+  cancelPresentation?: () => void
   presentationRevision: number
 
   connection?: TerminalConnection

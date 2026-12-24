@@ -10,7 +10,7 @@ import {
 } from '../../utils/terminal/terminal-geometry.ts'
 import { normalizeContentZoom } from '../canvas/content-zoom.ts'
 import type { CellFontOptions } from '../../utils/terminal/cell-font.ts'
-import { online, paused, sessions, setState, type Session } from './terminal-session.ts'
+import { takenOver, online, paused, sessions, setState, type Session } from './terminal-session.ts'
 
 // A view is a scaled projection of the shared native window, not its size owner. Only a
 // maximized view asks for a size of its own, and gives it back when it ends.
@@ -25,7 +25,7 @@ function proposedSize(session: Session): TerminalGrid | undefined {
 
 /** The grid this view expects: its own maximized size, or its card's. */
 function targetGrid(session: Session): TerminalGrid | undefined {
-  if (!session.magnified) return session.cardGrid
+  if (!session.magnified) return takenOver(session) ? undefined : session.cardGrid
   if (session.focusResize?.suspended) return
   return proposedSize(session)
 }
@@ -97,17 +97,29 @@ export function present(session: Session) {
   style.transform = transform
 }
 export function schedulePresentation(session: Session) {
-  if (session.presentationFrame !== undefined) return
-  session.presentationFrame = requestAnimationFrame(() => {
-    session.presentationFrame = undefined
+  if (session.cancelPresentation) return
+  const view = session.surface.ownerDocument.defaultView
+  if (!view) return
+  const frame = view.requestAnimationFrame(() => {
+    session.cancelPresentation = undefined
     updateFocusSize(session)
     present(session)
   })
+  session.cancelPresentation = () => {
+    view.cancelAnimationFrame(frame)
+    session.cancelPresentation = undefined
+  }
 }
 
 /** Asks for the grid that fills a maximized view, or for another when the view changed. */
 export function updateFocusSize(session: Session) {
-  if (!session.magnified || session.focusResize?.suspended || !online(session)) return
+  if (
+    takenOver(session) ||
+    !session.magnified ||
+    session.focusResize?.suspended ||
+    !online(session)
+  )
+    return
   const proposed = proposedSize(session)
   if (!proposed) return
   if (!session.focusResize) {

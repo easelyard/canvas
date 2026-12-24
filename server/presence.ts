@@ -21,7 +21,7 @@ export const DEVICE_SCHEMA = [
 interface Stream {
   session: string
   publish(): void
-  profile?: DeviceProfile
+  deviceId?: string
   view?: DeviceView
   sequence: number
 }
@@ -44,6 +44,11 @@ export class Presence {
   constructor(store: Store) {
     this.store = store
     this.prune()
+    store.on('sessions', () => {
+      this.saved = undefined
+      this.prune()
+      this.changed()
+    })
   }
 
   private get db() {
@@ -79,21 +84,18 @@ export class Presence {
   update(session: string, report: DeviceReport) {
     const { pageKey, profile, sequence, view, interaction } = report
     const stream = this.streams.get(pageKey)
-    if (!stream || stream.session !== session || !this.store.access.hasSession(session))
-      return false
+    const id = this.store.access.sessionDevice(session)
+    if (!stream || stream.session !== session || !id) return false
     if (sequence && sequence <= stream.sequence) return true
-    const device = profile ?? stream.profile
-    if (!device) return false
+    if (!profile && !stream.deviceId) return false
     if (sequence) stream.sequence = sequence
     if (profile) {
-      if (stream.profile?.id !== profile.id) stream.view = undefined
-      stream.profile = profile
-      for (const peer of this.streams.values())
-        if (peer.profile?.id === device.id) peer.profile = device
-      const encoded = JSON.stringify(profile)
+      stream.deviceId = id
       const result = this.db
-        .prepare('UPDATE devices SET profile=? WHERE id=? AND profile<>?')
-        .run(encoded, device.id, encoded)
+        .prepare(
+          'INSERT INTO devices VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile WHERE devices.profile<>excluded.profile',
+        )
+        .run(id, JSON.stringify(profile))
       if (result.changes) this.saved = undefined
     }
     if (view && !this.store.canvases.get(view.canvas.id)) return true
@@ -108,15 +110,14 @@ export class Presence {
       this.streams.delete(pageKey)
       this.streams.set(pageKey, stream)
       const settings = this.store.settings().devices
-      if (settings.historyHours) this.record(device, stream.view, settings)
+      if (settings.historyHours) this.record(id, stream.view, settings)
     }
     if (report.hidden) stream.view = undefined
     this.changed()
     return true
   }
 
-  private record(profile: DeviceProfile, view: DeviceView, settings: DeviceSettings) {
-    const { id } = profile
+  private record(id: string, view: DeviceView, settings: DeviceSettings) {
     const latest = this.db
       .prepare('SELECT * FROM device_activity WHERE device_id=? ORDER BY id DESC LIMIT 1')
       .get(id)
@@ -133,10 +134,6 @@ export class Presence {
         .run(view.activeAt, JSON.stringify(view), previous.id)
     } else {
       using transaction = this.store.begin()
-      if (!previous)
-        this.db
-          .prepare('INSERT OR IGNORE INTO devices VALUES(?,?)')
-          .run(id, JSON.stringify(profile))
       this.db
         .prepare('INSERT INTO device_activity(device_id,started_at,active_at,body) VALUES(?,?,?,?)')
         .run(id, view.activeAt, view.activeAt, JSON.stringify(view))
@@ -157,17 +154,25 @@ export class Presence {
         'DELETE FROM device_activity WHERE id IN (SELECT id FROM device_activity ORDER BY active_at DESC,id DESC LIMIT -1 OFFSET ?)',
       )
       .run(historyRows)
-    this.db.exec(
-      'DELETE FROM devices WHERE NOT EXISTS (SELECT 1 FROM device_activity WHERE device_id=devices.id)',
-    )
-    if (expired.changes || excess.changes) {
+    const retired = this.db
+      .prepare(
+        'DELETE FROM devices WHERE NOT EXISTS (SELECT 1 FROM device_activity WHERE device_id=devices.id) AND NOT EXISTS (SELECT 1 FROM sessions WHERE device_id=devices.id AND expires>?)',
+      )
+      .run(now)
+    if (expired.changes || excess.changes || retired.changes || now >= this.expiresAt) {
       this.saved = undefined
       this.changed()
     }
     clearTimeout(this.expiry)
     const oldest = this.db.prepare('SELECT MIN(active_at) AS at FROM device_activity').get()!.at
-    this.expiresAt = oldest === null ? Infinity : Number(oldest) + ttl
-    if (oldest !== null)
+    const nextSignOut = this.db
+      .prepare('SELECT MIN(expires) AS at FROM sessions WHERE expires>?')
+      .get(now)!.at
+    this.expiresAt = Math.min(
+      oldest === null ? Infinity : Number(oldest) + ttl,
+      Number(nextSignOut ?? Infinity),
+    )
+    if (this.expiresAt !== Infinity)
       this.expiry = setTimeout(
         () => this.prune(),
         Math.min(this.expiresAt - now, 2_147_483_647),
@@ -224,21 +229,28 @@ export class Presence {
     const saved: DeviceSummary[] = []
     for (const row of this.db
       .prepare(
-        'SELECT profile,(SELECT MIN(id) FROM device_activity WHERE device_id=devices.id) AS oldest FROM devices',
+        `SELECT COALESCE(devices.id, s.device_id) AS id, devices.profile, s.device_id IS NOT NULL AS signed_in,
+         (SELECT MIN(id) FROM device_activity WHERE device_id=devices.id) AS oldest
+         FROM devices FULL JOIN (SELECT device_id FROM sessions WHERE expires>?) s ON s.device_id=devices.id`,
       )
-      .all()) {
-      const profile = JSON.parse(String(row.profile)) as DeviceProfile
+      .all(Date.now())) {
+      const id = String(row.id)
+      const profile: DeviceProfile = row.profile
+        ? JSON.parse(String(row.profile))
+        : { name: id, avatar: '', color: '#94a3b8' }
       saved.push({
         ...profile,
+        id,
+        signedIn: !!row.signed_in,
         views: [],
-        recent: this.recent(profile.id),
+        recent: this.recent(id),
         positions: this.db
           .prepare(
             "SELECT body FROM device_activity WHERE id IN (SELECT MAX(id) FROM device_activity WHERE device_id=? GROUP BY json_extract(body,'$.canvas.id'))",
           )
-          .all(profile.id)
+          .all(id)
           .map((row) => JSON.parse(String(row.body)) as DeviceView),
-        oldestId: Number(row.oldest),
+        oldestId: row.oldest === null ? undefined : Number(row.oldest),
       })
     }
     return saved
@@ -249,18 +261,13 @@ export class Presence {
     const devices = new Map<string, DeviceSummary>()
     this.saved ??= this.retained()
     for (const device of this.saved) devices.set(device.id, { ...device, views: [] })
-    for (const { profile, view } of this.streams.values()) {
-      if (!profile || !view) continue
-      const device: DeviceSummary = devices.get(profile.id) ?? {
-        ...profile,
-        views: [],
-        recent: [],
-        positions: [],
-      }
+    for (const { deviceId, view } of this.streams.values()) {
+      if (!deviceId || !view) continue
+      const device = devices.get(deviceId)
+      if (!device?.signedIn) continue
       const index = device.views.findIndex((other) => other.canvas.id === view.canvas.id)
       if (index < 0) device.views.push(view)
       else if (view.activeAt >= device.views[index]!.activeAt) device.views[index] = view
-      devices.set(profile.id, device)
     }
     for (const device of devices.values()) device.views.sort((a, b) => b.activeAt - a.activeAt)
     return [...devices.values()]

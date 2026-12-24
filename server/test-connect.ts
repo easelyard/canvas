@@ -199,6 +199,7 @@ export async function connectFixture(t: TestContext) {
       }
     },
     terminals: {
+      expanded: () => false,
       windowState: () => {},
       publish: async (terminalId, message) => void published.push({ terminalId, message }),
       announce: () => {},

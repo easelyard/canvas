@@ -75,7 +75,8 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
         icon: 'i-lucide-pencil',
         onSelect: () => editConnection(connection),
       },
-      ...(connection.transport === 'connect'
+      ...(connection.transport === 'connect' &&
+      (workspace.state?.allowedTransports?.includes('connect') ?? true)
         ? [
             {
               label: t('app.resetPairingAction'),
@@ -126,6 +127,14 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
             :title="connection.name"
           >
             {{ connection.name }}
+            <span
+              v-if="
+                workspace.state?.allowedTransports &&
+                !workspace.state.allowedTransports.includes(connection.transport)
+              "
+            >
+              · {{ t('app.transportDisabled') }}
+            </span>
           </h2>
           <UDropdownMenu
             :open="openMenu === connection.id"

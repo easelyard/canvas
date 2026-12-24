@@ -86,6 +86,7 @@ export function mountTerminal(
   if (session.host !== host || session.mobile !== mobile || session.magnified !== magnified)
     session.touchpad.cancel()
   if (session.host !== host) {
+    session.cancelPresentation?.()
     endFocusSize(session)
     session.available = undefined
   }
@@ -100,6 +101,8 @@ export function mountTerminal(
   session.nativeKey = undefined
   if (!interactive(session)) blurTerminal(session)
   setModifiers(session)
+  if (host.ownerDocument !== session.surface.ownerDocument)
+    session.clipboard.attach(host.ownerDocument)
   host.appendChild(session.surface)
   host.style.backgroundColor = session.painter.background
   setTerminalZoom(session, view.settings.maximizedZoom)
@@ -163,7 +166,7 @@ export function mountTerminal(
     session.touchpad.refresh()
   })
   observer.observe(host)
-  const intersection = new IntersectionObserver(
+  const intersection = new host.ownerDocument.defaultView!.IntersectionObserver(
     (entries) => {
       const entry = entries.at(-1)
       if (session.host !== host || !entry) return
@@ -211,7 +214,9 @@ export function mountTerminal(
         !session.state.transitioning &&
         session.shown === session.mirror.revision
       for (let frames = 0; !settled() && frames < 60 && !signal.aborted; frames++)
-        await new Promise(requestAnimationFrame)
+        await new Promise((resolve) =>
+          host.ownerDocument.defaultView?.requestAnimationFrame(resolve),
+        )
       const layout = session.completion?.layout
       if (!usable() || !layout || !settled() || signal.aborted) return null
       const rect = session.painter.element.getBoundingClientRect()

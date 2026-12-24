@@ -1,6 +1,5 @@
 import { computed } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { newId, idDigits } from '../../../../shared/ids.ts'
 import type { DeviceProfile } from '../../../../shared/presence.ts'
 import { browserHints, mobileDevice } from '../mobile-layout.ts'
 
@@ -101,7 +100,6 @@ export function photoAvatar(image: HTMLImageElement, x: number, y: number, size:
 }
 
 export const deviceSettings = useLocalStorage('canvas:device-profile', {
-  id: newId('device', crypto.getRandomValues(new Uint8Array(idDigits))),
   name: [browser, system].filter(Boolean).join(' · ') || 'Canvas',
   color: avatarColors[0],
   preset: devicePresets[0],
@@ -114,6 +112,6 @@ if (!profile.avatar && profile.preset !== 'photo')
 
 // Only the selected bitmap leaves this browser. Keep the last upload for the picker.
 export const device = computed<DeviceProfile>(() => {
-  const { id, name, color, avatar, preset, photo } = deviceSettings.value
-  return { id, name, color, avatar: preset === 'photo' ? photo : avatar }
+  const { name, color, avatar, preset, photo } = deviceSettings.value
+  return { name, color, avatar: preset === 'photo' ? photo : avatar }
 })

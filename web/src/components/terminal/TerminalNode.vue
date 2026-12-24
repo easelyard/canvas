@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, h, ref, watch } from 'vue'
+import { computed, h, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
+import USlideover from '@nuxt/ui/components/Slideover.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import type { TerminalData } from '../../api/types'
+import { keepWindow } from '../../composables/automation/actions'
 import { useCanvasJumps } from '../../composables/canvas/canvas-jumps'
 import { useMicaCover } from '../../composables/canvas/mica'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
@@ -101,7 +103,27 @@ function stopLive() {
   recording.stopOpen.value = true
 }
 
-const takenOver = computed(() => !!windowAutomation(props.data.terminalId)?.takeover)
+const takeover = computed(() => windowAutomation(props.data.terminalId)?.takeover)
+const takenOver = computed(() => !!takeover.value)
+watchEffect((cleanup) => {
+  if (!elsewhere.value || props.data.focus) return
+  const id = props.data.terminalId
+  scene.graph.elsewhere.add(id)
+  cleanup(() => scene.graph.elsewhere.delete(id))
+})
+
+// A touch preview is inert. Offer its take-back action without first changing the terminal grid.
+const reclaim = ref(false)
+function openPreview() {
+  if (takenOver.value || elsewhere.value) reclaim.value = true
+  else scene.cards.maximize(props.id)
+}
+watch([takeover, () => status.value.presentation?.lease], () => (reclaim.value = false))
+function takeBack() {
+  reclaim.value = false
+  if (takenOver.value) void keepWindow(props.data, true)
+  else if (elsewhere.value) terminal.value?.cancelMaximized()
+}
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
 const muted = computed(() => dnd.windowMuted(props.data.terminalId))
@@ -218,7 +240,7 @@ function keepKeyboard(event: PointerEvent) {
       priority: terminalHeaderOrder,
       trailing: terminalHeaderTrailing,
       attention,
-      disabled: closed && !data.focus,
+      disabled: !data.focus && (closed || takenOver || elsewhere),
       remove: data.overview ? undefined : t('terminal.action.removeFromCanvas'),
       moreLabel: t('terminal.action.windowActions'),
       lazy: !closed && recording.kind.value === 'idle',
@@ -228,7 +250,7 @@ function keepKeyboard(event: PointerEvent) {
     :ready="contentReady"
     :focus-content="focusContent"
     :fixed="data.overview || elsewhere"
-    :unresizable="!connected && !closed"
+    :unresizable="takenOver || (!connected && !closed)"
     :data-terminal-theme="terminalMode"
     :data-runtime-id="data.runtimeId"
     :data-terminal-id="data.terminalId"
@@ -240,6 +262,7 @@ function keepKeyboard(event: PointerEvent) {
     :data-input-focused="inputFocused"
     :style="{ '--program-color': statusColor(frameStatus) }"
     :aria-label="`${label} · ${data.subtitle}`"
+    @preview-open="openPreview"
     @resize-start="terminal?.setResizing(true)"
     @resize-end="terminal?.setResizing(false)"
   >
@@ -450,6 +473,33 @@ function keepKeyboard(event: PointerEvent) {
       @composer="panels.show('composer')"
     />
   </CanvasCard>
+  <USlideover
+    v-if="reclaim && mobilePreview"
+    v-model:open="reclaim"
+    side="bottom"
+    :title="label"
+    :description="
+      takeover ? t('automation.controlling', { name: takeover.name }) : t('terminal.maximized')
+    "
+    :ui="{
+      content: 'rounded-t-xl',
+      title: 'truncate',
+      description: 'break-words',
+      wrapper: 'min-w-0 pe-8',
+    }"
+  >
+    <template #footer>
+      <UButton
+        block
+        size="lg"
+        color="neutral"
+        variant="outline"
+        :disabled="!connected"
+        :label="t('automation.takeBack')"
+        @click="takeBack"
+      />
+    </template>
+  </USlideover>
 </template>
 
 <!-- Unscoped: the card and its header are CanvasCard's elements. -->

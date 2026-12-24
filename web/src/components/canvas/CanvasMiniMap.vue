@@ -4,9 +4,11 @@ import { useElementSize, useMutationObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { MiniMap } from '@vue-flow/minimap'
 import type { GraphNode } from '@vue-flow/core'
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { isCard } from '../../composables/canvas/scene/graph'
+import { windowAutomation } from '../../composables/terminal/window-automation'
 import { useTimeFormat } from '../../composables/time-format'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
@@ -37,8 +39,26 @@ onBeforeUnmount(() => (expanded.value = false))
 // Keep VueFlow's global bounds and viewport. Paint the cards once, in canvas stacking order.
 const nodes = computed(() => flow.getNodesInitialized.value.filter((node) => !node.hidden))
 const types = computed(() => [...new Set(nodes.value.map((node) => node.type))])
+function control(node: GraphNode): keyof typeof icons | undefined {
+  const automation =
+    node.type === 'terminal' && !node.data.closed && node.data.available
+      ? windowAutomation(node.id)
+      : undefined
+  if (automation?.takeover) return 'hand'
+  if (scene.pip.current.value?.node.id === node.id || scene.graph.elsewhere.has(node.id))
+    return 'external-link'
+  if (automation?.exclusive) return 'lock'
+}
+const icons = {
+  hand: 'i-lucide-hand',
+  lock: 'i-lucide-lock',
+  'external-link': 'i-lucide-external-link',
+}
 const ordered = computed(() =>
-  nodes.value.filter(isCard).sort((a, b) => a.computedPosition.z - b.computedPosition.z),
+  nodes.value
+    .filter(isCard)
+    .sort((a, b) => a.computedPosition.z - b.computedPosition.z)
+    .map((node) => ({ node, mark: control(node) })),
 )
 function status(node: GraphNode) {
   return dnd.windowMuted(node.data.terminalId) ? 'unknown' : node.data.status
@@ -57,20 +77,29 @@ const preview = computed(() => {
   return id ? flow.findNode(id) : undefined
 })
 
-// Vue Flow owns the map scale. Observe it only while previewing a saved region.
+// Vue Flow owns the map scale. Measure only when a marker or a region needs it.
 const region = computed(() => selected.value?.destination.region)
 const map = useTemplateRef<{ $el: HTMLElement }>('map')
-const svg = computed(() => region.value && map.value?.$el.querySelector('svg'))
+const svg = computed(() =>
+  region.value || ordered.value.some(({ mark }) => mark)
+    ? map.value?.$el.querySelector('svg')
+    : undefined,
+)
+const unit = ref(0)
 const edge = ref('')
-function updateEdge() {
+function measure() {
   const box = svg.value?.viewBox.baseVal
+  unit.value =
+    box && width.value && height.value
+      ? Math.max(box.width / width.value, box.height / height.value)
+      : 0
   edge.value =
     box && region.value
       ? minimapEdge(box, { width: width.value, height: height.value }, region.value)
       : ''
 }
-watchPostEffect(updateEdge)
-useMutationObserver(svg, updateEdge, { attributeFilter: ['viewBox'] })
+watchPostEffect(measure)
+useMutationObserver(svg, measure, { attributeFilter: ['viewBox'] })
 
 watch(expanded, () => (previewId.value = ''))
 function choose(node?: GraphNode) {
@@ -197,7 +226,7 @@ function release(event: PointerEvent) {
         >
           <template v-for="type in types" :key="type" #[`node-${type}`]="slot">
             <g v-if="slot.id === nodes[0]?.id">
-              <g v-for="node in ordered" :key="node.id">
+              <g v-for="{ node, mark } in ordered" :key="node.id">
                 <!-- Keep covered cards opaque even while their covering card pulses. -->
                 <rect
                   class="minimap-card-backing"
@@ -238,6 +267,21 @@ function release(event: PointerEvent) {
                   :y="node.computedPosition.y"
                   v-bind="node.dimensions"
                 />
+                <foreignObject
+                  v-if="
+                    mark &&
+                    unit &&
+                    Math.min(node.dimensions.width, node.dimensions.height) >= 20 * unit
+                  "
+                  :data-control="mark"
+                  :x="node.computedPosition.x + node.dimensions.width / 2 - 8 * unit"
+                  :y="node.computedPosition.y + node.dimensions.height / 2 - 8 * unit"
+                  :width="16 * unit"
+                  :height="16 * unit"
+                  pointer-events="none"
+                >
+                  <UIcon :name="icons[mark]" class="block size-full text-black/85" />
+                </foreignObject>
               </g>
               <g v-if="selected" fill="none" stroke-width="2" pointer-events="none">
                 <rect

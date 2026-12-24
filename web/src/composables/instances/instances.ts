@@ -2,7 +2,7 @@ import { computed, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { normalizeApiBase, parseInstanceLink } from '../../utils/instances/instance-url.ts'
 import { canvasHref } from '../../utils/canvas/canvas-location.ts'
-import { removeSessionToken } from '../../utils/instances/instance-session.ts'
+import { forgetInstanceLogin } from '../../utils/instances/instance-session.ts'
 import {
   instanceConfiguration,
   type CanvasInstance,
@@ -117,7 +117,7 @@ export function saveInstance(value: {
   if (!previous && value.username) result.username = value.username
   if (previous && previous.base !== base) {
     delete result.username
-    removeSessionToken(previous.id)
+    forgetInstanceLogin(previous.id)
     clearInstancePreferences(previous.id)
     forgetInstanceBuild(previous.id)
   }
@@ -129,7 +129,7 @@ export function saveInstance(value: {
 }
 export function removeInstance(id: string) {
   if (instances.value.find((instance) => instance.id === id)?.builtin) return
-  removeSessionToken(id)
+  forgetInstanceLogin(id)
   clearInstancePreferences(id)
   forgetInstanceBuild(id)
   instances.value = instances.value.filter((instance) => instance.id !== id)

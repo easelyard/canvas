@@ -299,6 +299,10 @@ export class LiveTerminal {
     )
     owned.use(proc.exit.subscribe((event) => void this.close(event.reason)))
   }
+  get expanded() {
+    return !!this.maximized
+  }
+
   /** The progress the window's programs report, as its terminal last published it. */
   get progress() {
     return this.rawMetadata?.progress
@@ -679,6 +683,10 @@ export class LiveTerminal {
     else this.reads.acknowledge(this.runtime, this.options.nativeTabId, paneId, frame.completion)
   }
   private focusResizeBegin(ws: TerminalChannel, view: View, token: string, size: Size) {
+    if (this.locked) {
+      ws.send({ type: 'focus-resize', active: false, owned: false, token, reason: 'ended' })
+      return
+    }
     const handed = this.maximized
     if (handed?.handedOver && handed.owner === ws) {
       // The lease passed to this channel: the browser names it anew, and nothing else changes.
@@ -711,7 +719,10 @@ export class LiveTerminal {
   /** A window state changed: every browser is told, and told again whether it may type. */
   publishState(message: object) {
     this.broadcast(message)
-    if (this.locked !== this.lockedSent) this.status()
+    if (this.locked !== this.lockedSent) {
+      if (!this.locked) this.geometry.persistent(this.normalSize)
+      this.status()
+    }
   }
   /** Keeps the window open with no browser on it until disposed; `closed` hears when it closes. */
   hold(closed: (removed: boolean) => void): Disposable {
@@ -744,7 +755,7 @@ export class LiveTerminal {
     this.normalSize = size
     // A shared card/font edit changes the restore size while maximized; it never
     // takes input ownership or replaces an active temporary viewport.
-    this.geometry.persistent(size)
+    if (!this.locked) this.geometry.persistent(size)
   }
   /** A window state leaves people only reading the window. */
   private get locked() {

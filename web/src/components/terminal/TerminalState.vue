@@ -45,7 +45,7 @@ useMicaCover(loadingCover, () => props.firstFrame)
         size="xs"
         :loading="status.presentationCancelling"
         :disabled="status.status !== 'connected' || status.presentation?.lease === undefined"
-        :label="t('terminal.action.cancelMaximized')"
+        :label="t('automation.takeBack')"
         @click="emit('cancelMaximized')"
       />
     </div>

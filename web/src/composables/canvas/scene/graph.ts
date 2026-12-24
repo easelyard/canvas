@@ -1,4 +1,4 @@
-import { computed, toRaw, watch } from 'vue'
+import { computed, shallowReactive, toRaw, watch } from 'vue'
 import { dequal } from 'dequal/lite'
 import type { Node, NodePositionChange } from '@vue-flow/core'
 import { useEventListener, useMousePressed, useTimeoutFn } from '@vueuse/core'
@@ -36,6 +36,8 @@ export const isCard = (node: Pick<Node, 'type'>) =>
 /** The cards of the current canvas as VueFlow nodes, kept in step with shared state. */
 export function useCanvasGraph(scene: CanvasScene) {
   const { workspace, edits, view, shell, flow } = scene
+  /** Cards whose screens are displayed by a different window. */
+  const elsewhere = shallowReactive(new Set<string>())
   const { t, n, locale } = useI18n()
   const { nodes, setNodes, findNode, ariaLiveMessage } = flow
   /** The window Overview keeps listed although the filter would hide it. */
@@ -106,24 +108,28 @@ export function useCanvasGraph(scene: CanvasScene) {
         ?.nodes.some((candidate) => candidate.id === id)
     )
   }
-  function cardData<T extends NoteCanvasNode | AssetCanvasNode>(node: T, focus: boolean) {
+  function cardData<T extends NoteCanvasNode | AssetCanvasNode>(
+    node: T,
+    focus: boolean,
+    canvasId = scene.route.canvasId.value,
+  ) {
     const instanceKey = activeInstance.value.id
     return {
       ...node,
       revision: apiRevision.value,
       instanceKey,
-      canvasId: scene.route.canvasId.value,
+      canvasId,
       zoomKey: cardZoomKey(instanceKey, node.id),
       mobile: shell.mobile,
       focus,
     }
   }
-  function noteData(node: NoteCanvasNode, focus = false): NoteData {
-    const data = cardData(node, focus)
+  function noteData(node: NoteCanvasNode, focus = false, source?: string): NoteData {
+    const data = cardData(node, focus, source)
     return { ...data, scrollKey: noteScrollKey(data.instanceKey, data.canvasId, node.id) }
   }
-  function assetData(node: AssetCanvasNode, focus = false): AssetData {
-    return cardData(node, focus)
+  function assetData(node: AssetCanvasNode, focus = false, source?: string): AssetData {
+    return cardData(node, focus, source)
   }
 
   function cardNode(node: CanvasNode, data: object, system = false): Node {
@@ -450,6 +456,7 @@ export function useCanvasGraph(scene: CanvasScene) {
 
   return {
     nodes,
+    elsewhere,
     interaction,
     visibleOverview,
     visibleOverviewCount,

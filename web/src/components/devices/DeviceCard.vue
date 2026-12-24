@@ -6,7 +6,6 @@ import { useI18n } from 'vue-i18n'
 import type { DeviceSummary } from '../../../../shared/presence'
 import { api, apiContext, segment } from '../../api/api'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { device as localDevice } from '../../composables/devices/device'
 import { confirmAction } from '../../composables/dialogs'
 import { viewLabel } from '../../utils/devices/device-activity'
 import CopyId from '../CopyId.vue'
@@ -27,15 +26,15 @@ const recent = computed(() =>
   })),
 )
 
-function clearHistory() {
+function signOut() {
   const { id, name } = props.device
   const context = apiContext()
   void confirmAction({
-    title: t('devices.clearTitle'),
-    description: t('devices.clearBody', { name }),
-    button: t('devices.clear'),
+    title: t('devices.signOutTitle'),
+    description: t('devices.signOutBody', { name }),
+    button: t('devices.signOut'),
     danger: true,
-    submit: () => api(`/api/devices/${segment(id)}/history`, { method: 'DELETE' }, context),
+    submit: () => api(`/api/devices/${segment(id)}/logout`, { method: 'POST' }, context),
   })
 }
 </script>
@@ -54,19 +53,21 @@ function clearHistory() {
       <h2 class="truncate text-sm font-semibold text-highlighted" :title="device.name">
         {{ device.name }}
       </h2>
-      <span v-if="localDevice.id === device.id" class="shrink-0 text-xs text-muted">
+      <span v-if="scene.session.deviceId === device.id" class="shrink-0 text-xs text-muted">
         {{ t('devices.thisDevice') }}
       </span>
+      <span v-else-if="!device.signedIn" class="shrink-0 text-xs text-muted">
+        {{ t('devices.signedOut') }}
+      </span>
       <UButton
-        v-if="detail && recent.length"
-        class="ms-auto shrink-0"
-        icon="i-lucide-trash-2"
+        v-else
+        class="feature-card-control ms-auto shrink-0"
+        icon="i-lucide-circle-stop"
         color="error"
-        variant="ghost"
+        variant="solid"
         size="xs"
-        :title="t('devices.clear')"
-        :aria-label="t('devices.clear')"
-        @click="clearHistory"
+        :label="t('devices.signOut')"
+        @click="signOut"
       />
     </header>
     <CopyId v-if="detail" :id="device.id" class="justify-self-start" />

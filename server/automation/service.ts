@@ -149,7 +149,7 @@ export interface AutomationOptions {
   snapshot(connection: RuntimeConnection): Promise<RuntimeSnapshot>
   control(connection: RuntimeConnection): TerminalControl
   /** Where a window's automation reaches its viewers, as its other window state does. */
-  terminals: Pick<TerminalManager, 'windowState' | 'publish' | 'announce'>
+  terminals: Pick<TerminalManager, 'windowState' | 'publish' | 'announce' | 'expanded'>
   /** A window's recording marks who took it over and how it was let go. */
   recordings: Workspace['recordings'] & Pick<RecordingService, 'mark'>
   live: Workspace['live']
@@ -826,7 +826,7 @@ export class AutomationService implements Disposable {
     const origin = this.records.sessions().some((item) => item.terminalId === window.terminalId)
     const because = origin
       ? 'origin'
-      : this.records.exclusive(window)
+      : this.records.exclusive(window) || this.options.terminals.expanded(window.terminalId)
         ? 'exclusive'
         : held && held.sessionId !== session.id
           ? 'taken'
@@ -936,7 +936,9 @@ export class AutomationService implements Disposable {
             status: window.status,
             panes: window.panes.length,
             ...(held ? { taken: held.sessionId === session.id ? true : held.name } : {}),
-            ...(this.records.exclusive(key) ? { exclusive: true } : {}),
+            ...(this.records.exclusive(key) || this.options.terminals.expanded(key.terminalId)
+              ? { exclusive: true }
+              : {}),
           })
         }
     }

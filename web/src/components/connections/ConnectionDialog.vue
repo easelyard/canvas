@@ -47,7 +47,9 @@ const transports = computed(() =>
       { label: t('app.remoteSsh'), value: 'ssh', icon: 'i-lucide-globe' },
       { label: t('app.canvasConnect'), value: 'connect', icon: 'i-lucide-radio' },
     ] as const
-  ).map((item) => ({ ...item, disabled: busy.value })),
+  )
+    .filter((item) => workspace.state?.allowedTransports?.includes(item.value) ?? true)
+    .map((item) => ({ ...item, disabled: busy.value })),
 )
 
 /** The runtime whose name is edited first. */

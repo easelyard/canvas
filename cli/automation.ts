@@ -1,6 +1,7 @@
 // `canvas automation`: start a session, then read and drive other terminals through Canvas, by
 // the names Core gives the same operations. Canvas decides every request: a person may be asked.
 import { readFileSync, statSync } from 'node:fs'
+import { lstat } from 'node:fs/promises'
 import path from 'node:path'
 import { CanvasError } from './errors.ts'
 import {
@@ -12,6 +13,8 @@ import {
   json,
   requestLine,
   send,
+  sendFile,
+  terminalIdentity,
   settingRefusal,
   word,
   type Runtime,
@@ -50,7 +53,12 @@ const reasons: Record<string, string> = {
   'automation-forbidden': 'the current preset or permission rules prohibit this action',
   'automation-denied': 'a person denied this in Canvas',
   'automation-timeout': 'nobody answered in Canvas in time',
-  'automation-exclusive': 'a person keeps this terminal in Canvas; it cannot be taken over',
+  'automation-exclusive':
+    'ask the user to end Human only or restore the maximized or picture-in-picture card before retrying',
+  'automation-same-connection':
+    'both terminals are on the same connection. Read the file directly.',
+  'automation-no-controller': 'run this command in a terminal currently under automation control',
+  'automation-transfer-failed': 'file transfer interrupted or refused by the receiving machine',
   'automation-not-taken': 'take this terminal over first (canvas automation terminals take)',
   'automation-offline': 'that runtime is offline',
   'automation-target-not-found':
@@ -92,7 +100,7 @@ const endings: Record<string, string> = {
 }
 
 export interface AutomationRequest {
-  action: AutomationAction | 'workspace'
+  action: AutomationAction | 'workspace' | 'upload'
   operation?: Operation
   args?: Record<string, unknown>
   session?: string
@@ -389,5 +397,47 @@ function outcome(wait: Record<string, unknown>) {
       return 'timed out'
     default:
       return word(wait.reason ?? 'done')
+  }
+}
+
+/** Sending from a held pane needs no session id. Its controller is the only destination. */
+export async function upload(
+  paths: string[],
+  options: { originRuntime?: Runtime; json?: boolean },
+  to?: { target: string; session: string },
+) {
+  const identity = to
+    ? await machineIdentity(options.originRuntime)
+    : await terminalIdentity(options.originRuntime)
+  if (paths.length > 64) throw new CanvasError('send up to 64 files at a time')
+  const files = await Promise.all(
+    paths.map(async (source) => {
+      const info = await lstat(source).catch(() => undefined)
+      if (!info?.isFile()) throw new CanvasError(`expected a regular file: ${json(source)}`)
+      return { name: path.basename(source), size: info.size }
+    }),
+  )
+  const request = { action: 'upload' as const, ...to, files }
+  const socket = await commandConnection()
+  try {
+    const lines = new Lines(socket)
+    const answer = async () => {
+      const reply = await lines.next(10 * 60_000)
+      if (reply.ok !== true) throw rejection(identity, reply, request)
+      return reply
+    }
+    await send(socket, commandHeader(identity, 'automation', request))
+    await answer()
+    const received: string[] = []
+    for (const [i, source] of paths.entries()) {
+      await sendFile(socket, source, files[i]!.size)
+      const reply = await answer()
+      if (typeof reply.path !== 'string') throw new CanvasError('missing inbox path')
+      received.push(reply.path)
+      if (!options.json) process.stdout.write(word(reply.path) + '\n')
+    }
+    if (options.json) process.stdout.write(json({ paths: received }) + '\n')
+  } finally {
+    socket.destroy()
   }
 }

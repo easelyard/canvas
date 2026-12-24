@@ -1,5 +1,6 @@
 // What every CLI command shares: the terminal it runs in, and its lines to and from Canvas.
-import { readlink, realpath } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { open, readlink, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { herdrEndpoint, isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
@@ -162,7 +163,7 @@ export const commandHeader = (
 const HIGH_WATER = 1 << 20
 
 /** Resolves once a stream can take more, or once it is gone and never will. */
-export const writable = (stream: NodeJS.EventEmitter) =>
+const writable = (stream: NodeJS.EventEmitter) =>
   new Promise<void>((resolve) => {
     const done = () => {
       stream.off('drain', done)
@@ -265,4 +266,19 @@ export class Lines {
       await this.wait(wait)
     }
   }
+}
+
+/** Send exactly the bytes announced in the command header, respecting socket backpressure. */
+export async function sendFile(socket: Duplex, source: string, size: number) {
+  await using handle = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW)
+  let sent = 0
+  for await (const chunk of handle.createReadStream({
+    autoClose: false,
+  }) as AsyncIterable<Buffer>) {
+    sent += chunk.length
+    if (sent > size) throw new CanvasError(`${word(source)} changed while it was sent`)
+    if (!socket.write(chunk) && !socket.destroyed) await writable(socket)
+    if (socket.destroyed) throw new CanvasError('Canvas connection closed')
+  }
+  if (sent !== size) throw new CanvasError(`${word(source)} changed while it was sent`)
 }

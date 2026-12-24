@@ -1,4 +1,6 @@
 export default {
+  incompatible: '前端 {web} 与服务器 {server} 不兼容。请更新版本较低的一端或切换实例。',
+  versionWarning: '前端 {web} 与服务器 {server} 的次版本不同，部分功能可能无法正常使用。',
   instance: '实例',
   add: '添加实例',
   edit: '编辑当前实例',

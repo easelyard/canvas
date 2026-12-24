@@ -213,6 +213,7 @@ export type WindowSize = { width: number; height: number }
 export type SharedState = StateVersion & {
   navigationOrder: NavigationOrder
   settings: GlobalSettings
+  allowedTransports?: Connection['transport'][]
   connections: Connection[]
   runtimes: Runtime[]
   canvases: CanvasView[]

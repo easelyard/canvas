@@ -1,4 +1,8 @@
 export default {
+  incompatible:
+    'Frontend {web} and server {server} are incompatible. Update the older one or switch instances.',
+  versionWarning:
+    'Frontend {web} and server {server} have different minor versions. Some features may not work.',
   instance: 'Instance',
   add: 'Add instance',
   edit: 'Edit current instance',

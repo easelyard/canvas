@@ -94,7 +94,7 @@ export function pasteText(session: Session, text: string) {
 export function focusTerminal(session: Session, keyboard = false) {
   if (!contentFocusable(session) || session.state.status === 'closed') return
   // A new focus claims control in inputFocused. Clicking an already focused input can reclaim it.
-  if (inputElement(session) === document.activeElement) claimFocus(session)
+  if (inputElement(session) === session.surface.ownerDocument.activeElement) claimFocus(session)
   if (session.mobile) session.keyboard?.focus(keyboard)
   else session.desktopInput?.element.focus({ preventScroll: true })
   session.keyboardLock?.refresh(true)
@@ -144,10 +144,14 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
     const input = inputElement(session)
     clearTimeout(session.shiftPaste)
     const request = (session.shiftPaste = setTimeout(() => {
-      if (document.activeElement !== input) return
-      void navigator.clipboard?.readText?.().then(
+      if (session.surface.ownerDocument.activeElement !== input) return
+      void session.surface.ownerDocument.defaultView?.navigator.clipboard?.readText?.().then(
         (text) => {
-          if (text && session.shiftPaste === request && document.activeElement === input)
+          if (
+            text &&
+            session.shiftPaste === request &&
+            session.surface.ownerDocument.activeElement === input
+          )
             pasteText(session, text)
         },
         () => {},
@@ -184,7 +188,7 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
   const mobileInput = session.mobile ? session.mobileInput?.element : undefined
   if (
     mobileInput &&
-    document.activeElement === mobileInput &&
+    session.surface.ownerDocument.activeElement === mobileInput &&
     event.type === 'keydown' &&
     (event.key.length !== 1 ||
       (!mobileInput.isContentEditable && !event.ctrlKey && !event.altKey && !event.metaKey)) &&

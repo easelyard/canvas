@@ -5,7 +5,6 @@ import { Store } from './state.ts'
 import { testApp } from './test-app.ts'
 
 const profile = {
-  id: 'cvd_111111111111',
   name: 'Desk',
   color: '#123456',
   avatar: 'data:image/png;base64,AAAA',
@@ -15,8 +14,8 @@ const view = { canvas: { id: 'overview', name: 'Overview' }, width: 840, height:
 test('a stream owns one visible view and sends only changed avatars, even to a slow reader', async (t) => {
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.access.addSession('first')
-  store.access.addSession('second')
+  const id = store.access.addSession('first')
+  const other = store.access.addSession('second')
   const app = testApp(store)
   const request = (path: string, method = 'GET', body?: unknown, session = 'first') =>
     app.request('http://localhost/api/' + path, {
@@ -38,22 +37,25 @@ test('a stream owns one visible view and sends only changed avatars, even to a s
   await request('presence', 'POST', { pageKey, view })
   assert.equal((await next()).devices[0].avatar, profile.avatar)
   assert.equal((await next()).devices[0].avatar, avatar)
-  const history = 'devices/' + profile.id + '/history'
-  assert.deepEqual(await (await request(history)).json(), store.presence.history(profile.id))
+  const history = 'devices/' + id + '/history'
+  assert.deepEqual(await (await request(history)).json(), store.presence.history(id))
   assert.equal((await request(history, 'DELETE')).status, 200)
   const [device] = (await next()).devices
   assert.equal(device.avatar, '')
   assert.equal(device.views.length, 1)
   assert.deepEqual(device.recent, [])
   store.access.removeOtherSessions('second')
-  assert.deepEqual(store.presence.list(), [])
+  assert.deepEqual(
+    store.presence.list().map((d) => d.id),
+    [other],
+  )
   assert.match(new TextDecoder().decode((await stream.read()).value), /event: unauthorized/)
 })
 
 test('passive updates cannot take focus and delayed writes cannot reopen a hidden page', (t) => {
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.access.addSession('session')
+  const id = store.access.addSession('session')
   const presence = store.presence
   using first = presence.open('session', () => {})
   using second = presence.open('session', () => {})
@@ -71,21 +73,21 @@ test('passive updates cannot take focus and delayed writes cannot reopen a hidde
   first[Symbol.dispose]()
   assert.equal(presence.update('session', { pageKey: first.pageKey, profile, view }), false)
   assert.deepEqual(presence.list()[0].views, [])
-  assert.equal(presence.history(profile.id).items.length, 1)
+  assert.equal(presence.history(id).items.length, 1)
 })
 
 test('history merges only the latest matching target, groups by quiet time and obeys global limits', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.access.addSession('session')
+  const id = store.access.addSession('session')
   const presence = store.presence
   using stream = presence.open('session', () => {})
-  const visit = (id: string, device = profile) =>
+  const visit = (card: string) =>
     presence.update('session', {
       pageKey: stream.pageKey,
-      profile: device,
-      view: { ...view, card: { kind: 'terminal', id } },
+      profile,
+      view: { ...view, card: { kind: 'terminal', id: card } },
       interaction: true,
     })
   const start = Date.now()
@@ -96,8 +98,8 @@ test('history merges only the latest matching target, groups by quiet time and o
   visit('A')
   t.mock.timers.tick(DEVICE_QUIET_MS + 1)
   visit('A')
-  const first = presence.history(profile.id, undefined, 2)
-  const rest = presence.history(profile.id, first.next)
+  const first = presence.history(id, undefined, 2)
+  const rest = presence.history(id, first.next)
   assert.deepEqual(
     [...first.items, ...rest.items].map((row) => row.card?.id),
     ['A', 'A', 'B', 'A'],
@@ -106,14 +108,16 @@ test('history merges only the latest matching target, groups by quiet time and o
     presence.list()[0].recent.map((row) => row.startedAt),
     [Date.now(), start],
   )
-  visit('B', { ...profile, id: 'cvd_222222222222' })
+  store.access.addSession('other')
+  using other = presence.open('other', () => {})
+  presence.update('other', { pageKey: other.pageKey, profile, view, interaction: true })
   store.updateSettings({ devices: { historyRows: 2 } })
-  assert.equal(presence.history(profile.id).items.length, 1)
+  assert.equal(presence.history(id).items.length, 1)
   store.updateSettings({ devices: { historyHours: 1 } })
   t.mock.timers.tick(3_600_000)
   assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM device_activity').get()!.n, 0)
   store.updateSettings({ devices: { historyHours: 0 } })
   visit('C')
-  assert.deepEqual(presence.history(profile.id).items, [])
-  assert.equal(presence.list()[0].views[0].card?.id, 'C')
+  assert.deepEqual(presence.history(id).items, [])
+  assert.equal(presence.list().find((d) => d.id === id)?.views[0].card?.id, 'C')
 })

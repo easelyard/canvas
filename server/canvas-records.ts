@@ -396,7 +396,14 @@ export class CanvasRecords {
 
   /** Sizes a window; the owning canvas write publishes the combined geometry and layout. */
   setWindowSize(id: string, patch: Partial<WindowSize>) {
-    this.store.upsert('window-size', id, { id, ...this.windowSize(id), ...patch })
+    const before = this.windowSize(id)
+    const size = { ...before, ...patch }
+    if (
+      (before.width !== size.width || before.height !== size.height) &&
+      this.store.automation.takeover({ terminalId: id })
+    )
+      throw new LayoutConflict()
+    this.store.upsert('window-size', id, { id, ...size })
   }
 
   /** When each window was last read by a person. */

@@ -147,14 +147,14 @@ export function createSession(
           (!session.state.presentation.owned || !session.magnified)
         ),
       controlsInput: () => canWrite(session),
-      focused: () => document.activeElement === inputElement(session),
+      focused: () => surface.ownerDocument.activeElement === inputElement(session),
       selection: () => selection.text,
       selects,
       programCopy: () => session.settings.programCopy,
       copyError: (clipboardError) => setState(session, { clipboardError }),
     }),
     reconnect: new TerminalReconnect({
-      active: () => !!session.host?.isConnected && !document.hidden,
+      active: () => !!session.host?.isConnected && !surface.ownerDocument.hidden,
       connect: (probe) => void connect(session, probe),
       waiting: (attempt) =>
         setState(session, {
@@ -184,7 +184,7 @@ export function createSession(
         )
           return 'unavailable'
         if (
-          document.hidden ||
+          surface.ownerDocument.hidden ||
           session.uploadUnverified ||
           session.resuming ||
           !session.state.screenReady ||
@@ -238,7 +238,7 @@ export function disposeSession(session: Session) {
   session.mobileInput?.dispose()
   session.desktopInput?.dispose()
   session.reconnect.pause()
-  if (session.presentationFrame !== undefined) cancelAnimationFrame(session.presentationFrame)
+  session.cancelPresentation?.()
   session.clipboard.dispose()
   session.painter.dispose()
 }

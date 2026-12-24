@@ -6,7 +6,6 @@ import { systemCanvases } from './system-canvases.ts'
 export { DEVICE_QUIET_MS } from './device-activity.ts'
 
 const profile = z.object({
-  id: z.string().regex(idPattern('device')),
   name: z.string().trim().min(1).max(48),
   avatar: z
     .string()
@@ -57,6 +56,8 @@ export interface DeviceActivity extends DeviceView {
   startedAt: number
 }
 export interface DeviceSummary extends DeviceProfile {
+  id: string
+  signedIn: boolean
   /** One visible view per canvas, most recently used first. */
   views: DeviceView[]
   /** The three most recent time windows, each with its last target. */

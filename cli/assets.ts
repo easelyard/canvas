@@ -1,6 +1,5 @@
 // `canvas assets`: keep files from this terminal in Canvas, and take them back.
 import { randomBytes } from 'node:crypto'
-import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -18,7 +17,7 @@ import {
   machineIdentity,
   settingRefusal,
   word,
-  writable,
+  sendFile,
   type Runtime,
   type TerminalIdentity,
 } from './terminal.ts'
@@ -177,19 +176,7 @@ export async function push(
     },
     async (current) => {
       await answer(current)
-      for (const file of files) {
-        await using handle = await open(file.sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW)
-        let sent = 0
-        for await (const chunk of handle.createReadStream({
-          autoClose: false,
-        }) as AsyncIterable<Buffer>) {
-          sent += chunk.length
-          if (sent > file.size) throw new CanvasError(`${file.path} changed while it was sent`)
-          if (!current.socket.write(chunk)) await writable(current.socket)
-          if (current.socket.destroyed) throw new CanvasError('Canvas connection closed')
-        }
-        if (sent !== file.size) throw new CanvasError(`${file.path} changed while it was sent`)
-      }
+      for (const file of files) await sendFile(current.socket, file.sourcePath, file.size)
       const done = await answer(current, 10 * 60_000)
       const changed = Array.isArray(done.changed) ? done.changed.length : 0,
         unchanged = Array.isArray(done.unchanged) ? (done.unchanged as string[]) : []

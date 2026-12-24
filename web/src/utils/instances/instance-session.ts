@@ -4,6 +4,24 @@ interface Instance {
   id: string
   base: string
 }
+// An instance's device key survives sign-out. Repointing or removing it forgets the key.
+const deviceStorageKey = (id: string) => `canvas:device-key:${id}`
+export function deviceKey(
+  instance: Instance,
+  generate: () => string,
+  storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage,
+) {
+  const key = deviceStorageKey(instance.id)
+  const stored = instanceToken(storage.getItem(key), instance.base)
+  if (stored) return stored
+  const token = generate()
+  storage.setItem(key, JSON.stringify({ base: instance.base, token }))
+  return token
+}
+export function forgetInstanceLogin(id: string) {
+  removeSessionToken(id)
+  localStorage.removeItem(deviceStorageKey(id))
+}
 export const tokenKey = (id: string) => `canvas:session:${id}`
 export function sessionToken(
   instance: Instance,

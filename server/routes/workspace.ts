@@ -19,6 +19,14 @@ export const workspaceApi = new Hono<AppEnv>()
       return c.json({ error: 'Device stream unavailable' }, 409)
     return c.json({ ok: true })
   })
+  .post('/api/devices/:id/logout', (c) => {
+    const id = deviceId.parse(c.req.param('id'))
+    const { access } = c.var.app.store
+    if (access.sessionDevice(c.var.session) === id)
+      return c.json({ error: 'Use sign out on this device' }, 400)
+    access.signOutDevice(id)
+    return c.json({ ok: true })
+  })
   .get('/api/devices/:id/history', (c) => {
     const id = deviceId.parse(c.req.param('id'))
     const { before, limit } = historyQuery.parse(c.req.query())

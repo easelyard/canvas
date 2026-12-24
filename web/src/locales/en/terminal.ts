@@ -174,7 +174,6 @@ export default {
     },
   },
   action: {
-    cancelMaximized: 'Cancel maximization',
     doNotDisturb: 'Do not disturb',
     removeFromCanvas: 'Remove from canvas',
     hideKeyboard: 'Hide keyboard',
@@ -222,7 +221,7 @@ export default {
     copyAll: 'Copy all',
   },
   unavailable: 'Terminal unavailable',
-  maximized: 'Maximized elsewhere',
+  maximized: 'Displayed in another window',
   windowStatus: 'Terminal status',
   statusSummary: 'Terminal status: {status}',
   readOnly: 'Read-only',

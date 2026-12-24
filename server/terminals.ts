@@ -91,6 +91,9 @@ export class TerminalManager {
         terminal.connectionKey === key,
     )
   }
+  expanded(terminalId: string) {
+    return this.live.values().some((t) => t.terminalId === terminalId && !t.closed && t.expanded)
+  }
   refreshNormalSizes() {
     if (this.stopped) return
     for (const terminal of this.live) terminal.setNormalSize(this.normalSize(terminal.terminalId))

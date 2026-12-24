@@ -116,6 +116,7 @@ export interface ComposerView {
 }
 export interface SharedState extends StateVersion {
   navigationOrder: NavigationOrder
+  allowedTransports?: Connection['transport'][]
   connections: Connection[]
   runtimes: Runtime[]
   canvases: Canvas[]

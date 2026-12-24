@@ -11,8 +11,10 @@ import { jsonBodyLimit, requireJson } from './access.ts'
 export const authPublicApi = new Hono<AppEnv>()
   .get('/api/session', (c) => {
     const { store, accounts } = c.var.app
+    const deviceId = store.access.sessionDevice(bearerToken(c.req.header('authorization')))
     return c.json({
-      authenticated: store.access.hasSession(bearerToken(c.req.header('authorization'))),
+      authenticated: !!deviceId,
+      deviceId,
       username: accounts.account.username,
       server: buildInfo,
     })
@@ -20,7 +22,11 @@ export const authPublicApi = new Hono<AppEnv>()
   .post('/api/login', requireJson, jsonBodyLimit, async (c) => {
     const { store, accounts, passwordAttempts } = c.var.app
     const input = z
-      .object({ username: z.string().max(200), password: z.string().max(1024) })
+      .object({
+        username: z.string().max(200),
+        password: z.string().max(1024),
+        deviceKey: z.uuid().optional(),
+      })
       .parse(await c.req.json())
     if (passwordAttempts.blocked)
       return c.json({ error: 'Too many attempts. Try again in a minute.' }, 429)
@@ -33,11 +39,12 @@ export const authPublicApi = new Hono<AppEnv>()
     const old = bearerToken(c.req.header('authorization'))
     if (old) store.access.removeSession(old)
     const token = randomBytes(32).toString('base64url')
-    store.access.addSession(token)
+    const deviceId = store.access.addSession(token, input.deviceKey)
     return c.json({
       authenticated: true,
       username,
       token,
+      deviceId,
       server: buildInfo,
     })
   })

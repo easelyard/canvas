@@ -38,16 +38,17 @@ const props = defineProps<{
   /** Its resize edges refuse a drag for now. */
   unresizable?: boolean
 }>()
-const emit = defineEmits<{ resizeStart: []; resizeEnd: [] }>()
+const emit = defineEmits<{ resizeStart: []; resizeEnd: []; previewOpen: [] }>()
 const { t } = useI18n()
-const { cards, focus, layout } = useCanvasScene()
+const { cards, focus, layout, pip } = useCanvasScene()
 
 const root = ref<HTMLElement>()
 const previewButton = ref<InstanceType<typeof CardPreview>>()
 const { editing } = layout
 useLayoutCard(root)
 const active = useCardActive(root)
-const surface = computed(() => (props.data.focus ? 'maximized' : 'canvas'))
+const detached = computed(() => pip.holds(props.kind, props.id))
+const surface = computed(() => (detached.value ? 'pip' : props.data.focus ? 'maximized' : 'canvas'))
 const touchMaximized = computed(() => !!props.data.focus && !!props.data.mobile)
 
 let withdraw: (() => void) | undefined
@@ -129,8 +130,10 @@ function resizeEnd() {
           v-bind="actions"
           :expanded="!!data.focus"
           :mobile="touchMaximized"
+          :pip="pip.supported && !detached"
           @canvases="cards.canvases(id)"
-          @toggle="data.focus ? cards.restore() : cards.maximize(id)"
+          @detach="pip.open(id)"
+          @toggle="detached ? pip.close() : data.focus ? cards.restore() : cards.maximize(id)"
           @remove="cards.remove(id)"
         >
           <template v-for="key in actions.shortcuts" :key="key" #[key]>
@@ -153,7 +156,7 @@ function resizeEnd() {
       v-if="preview && !editing"
       ref="previewButton"
       :label="t('common.openCard', { name: label })"
-      @open="cards.maximize(id)"
+      @open="kind === 'terminal' ? emit('previewOpen') : cards.maximize(id)"
     />
   </article>
   <CardLayoutControls

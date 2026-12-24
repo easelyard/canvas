@@ -27,7 +27,7 @@ export function useConnectionDraft(existing?: Connection) {
   const connection = reactive({
     id: '',
     name: '',
-    transport: 'local' as Connection['transport'],
+    transport: workspace.state?.allowedTransports?.[0] ?? ('local' as Connection['transport']),
     target: '',
     sshIdentityFile: '',
     sshKnownHostsFile: '',
@@ -52,10 +52,12 @@ export function useConnectionDraft(existing?: Connection) {
     runtimes.value.push({ key, name: defaultRuntimeName.hc, runtime: 'hc' })
     return key
   }
-  const valid = computed(() =>
-    [connectionProblems(connection), ...runtimes.value.map(runtimeProblems)].every((problems) =>
-      Object.values(problems).every((problem) => !problem),
-    ),
+  const valid = computed(
+    () =>
+      (workspace.state?.allowedTransports?.includes(connection.transport) ?? true) &&
+      [connectionProblems(connection), ...runtimes.value.map(runtimeProblems)].every((problems) =>
+        Object.values(problems).every((problem) => !problem),
+      ),
   )
 
   /** Everything that decides which services are reached; names are not part of it. */

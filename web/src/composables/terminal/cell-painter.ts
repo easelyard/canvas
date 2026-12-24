@@ -81,11 +81,14 @@ const UNDER = 4
 
 // Every painter with changes paints in one animation frame.
 const waiting = new Set<CellPainter>()
-let frameRequest = 0
+const requested = new WeakSet<Window>()
 function schedule(painter: CellPainter) {
   waiting.add(painter)
-  frameRequest ||= requestAnimationFrame(() => {
-    frameRequest = 0
+  const host = painter.element.ownerDocument.defaultView
+  if (!host || requested.has(host)) return
+  requested.add(host)
+  host.requestAnimationFrame(() => {
+    requested.delete(host)
     for (const each of [...waiting]) each.flush()
   })
 }

@@ -48,6 +48,23 @@ To see your first terminal, start a herdr session and add a local machine in
 See the [installation guide](https://canvas.easelyard.com/en/getting-started/installation/)
 and [connection guide](https://canvas.easelyard.com/en/connections/).
 
+## Upgrades and server policy
+
+Stop Canvas and back up the entire data directory before upgrading. Keep the
+database and files together. Version 1.0 starts a new database format. Existing
+0.x data needs a separate conversion. Use a fresh data directory to try 1.0
+without changing a 0.x installation. Downgrading a database is unsupported.
+
+Starting with 1.0, upgrade directly within a major version. To cross a major
+boundary, first update to the final release of the older major. When hosting
+the frontend separately, match the server's major and minor versions. Patch
+releases are compatible. Different minor versions trigger a warning, and the
+frontend refuses a server with a different major version.
+
+Set `CANVAS_ALLOWED_TRANSPORTS=connect` to allow only paired machines. The
+default is `local,ssh,connect`. Disabled connections keep their configuration
+and cannot connect until allowed again.
+
 ## Working from source
 
 The `main` branch can be ahead of npm. It supports herdr-core and herdr TUI

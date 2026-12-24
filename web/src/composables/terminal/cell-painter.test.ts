@@ -12,6 +12,9 @@ import { CellPainter, type CellPainterOptions, type CellScreen } from './cell-pa
 
 /** Just enough of an element for the painter: a tree, inline styles and events. */
 class FakeElement extends EventTarget {
+  get ownerDocument() {
+    return document
+  }
   parent: FakeElement | undefined
   children: (FakeElement | string)[] = []
   className = ''
@@ -94,8 +97,17 @@ function page(t: TestContext, ratio = 1) {
   const frames: (() => void)[] = []
   const measured: string[] = []
   const globals: Record<string, unknown> = {
-    document: { createElement: () => new FakeElement(), body },
-    window: Object.assign(new EventTarget(), { devicePixelRatio: ratio }),
+    document: {
+      get defaultView() {
+        return window
+      },
+      createElement: () => new FakeElement(),
+      body,
+    },
+    window: Object.assign(new EventTarget(), {
+      devicePixelRatio: ratio,
+      requestAnimationFrame: (cb: () => void) => frames.push(cb),
+    }),
     getComputedStyle: () => ({ borderTopWidth: `${1 / ratio}px` }),
     matchMedia: () => new EventTarget(),
     requestAnimationFrame: (callback: () => void) => frames.push(callback),
