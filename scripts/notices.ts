@@ -1,6 +1,6 @@
-// The third-party notices shipped with Canvas: every npm package in the two built bundles, and the
-// components vendored into the source. `npm run build` writes the file for the npm package and for
-// the web frontend, which serves the same copy.
+// The third-party notices shipped with Canvas: every npm package in the built bundles, and the
+// components vendored into the source. The build writes the file for the npm package and for the
+// web frontend, which serves the same copy.
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -116,12 +116,10 @@ export function renderNotices(notices: Notice[]): string {
   return lines.join('\n')
 }
 
-async function main() {
-  const webOnly = process.argv.includes('--web')
+/** Writes the frontend notices and, with `packageFile`, the copy at the npm package root. */
+export async function writeNotices({ packageFile = true }: { packageFile?: boolean } = {}) {
   const listDir = join(root, 'dist/.notices')
-  const lists = (await readdir(listDir)).filter(
-    (name) => name.endsWith('.json') && !(webOnly && name === 'server.json'),
-  )
+  const lists = (await readdir(listDir)).filter((name) => name.endsWith('.json'))
   const modules = (
     await Promise.all(
       lists.map(async (name) => JSON.parse(await readFile(join(listDir, name), 'utf8'))),
@@ -151,12 +149,7 @@ async function main() {
   await writeFile(join(root, 'dist/web/third-party-notices.txt'), text)
   // The frontend may be hosted without the npm package; its notices refer to the project licence.
   await writeFile(join(webDir, 'LICENSE'), await readFile(join(root, 'LICENSE')))
-  // A frontend-only build leaves the server's module list for the full build that follows it.
-  if (!webOnly) {
-    await writeFile(join(root, 'THIRD_PARTY_NOTICES.txt'), text)
-    await rm(listDir, { recursive: true, force: true })
-  }
+  if (packageFile) await writeFile(join(root, 'THIRD_PARTY_NOTICES.txt'), text)
+  await rm(listDir, { recursive: true, force: true })
   console.log(`notices: ${packages.length} packages, ${Math.round(text.length / 1024)} KiB`)
 }
-
-if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) await main()
