@@ -73,14 +73,18 @@ export function workboxPackages(script: string): string[] {
 }
 
 /** Components that are part of a bundle but not npm packages. */
-async function vendored(): Promise<Notice[]> {
+export async function vendored(terminalEngine = true): Promise<Notice[]> {
   const read = (path: string) => readFile(join(root, path), 'utf8')
   return [
-    {
-      title: 'libghostty-vt and Wuffs (embedded terminal engine)',
-      licence: 'MIT',
-      texts: [await read('wasm/ghostty/LICENSE')],
-    },
+    ...(terminalEngine
+      ? [
+          {
+            title: 'libghostty-vt and Wuffs (embedded terminal engine)',
+            licence: 'MIT',
+            texts: [await read('wasm/ghostty/LICENSE')],
+          },
+        ]
+      : []),
     {
       title: 'Maple Mono 7.9',
       licence: 'OFL-1.1',
@@ -117,7 +121,10 @@ export function renderNotices(notices: Notice[]): string {
 }
 
 /** Writes the frontend notices and, with `packageFile`, the copy at the npm package root. */
-export async function writeNotices({ packageFile = true }: { packageFile?: boolean } = {}) {
+export async function writeNotices({
+  packageFile = true,
+  terminalEngine = true,
+}: { packageFile?: boolean; terminalEngine?: boolean } = {}) {
   const listDir = join(root, 'dist/.notices')
   const lists = (await readdir(listDir)).filter((name) => name.endsWith('.json'))
   const modules = (
@@ -145,7 +152,7 @@ export async function writeNotices({ packageFile = true }: { packageFile?: boole
     ]),
   ]
   const packages = await packageNotices(dirs)
-  const text = renderNotices([...packages, ...(await vendored())])
+  const text = renderNotices([...packages, ...(await vendored(terminalEngine))])
   await writeFile(join(root, 'dist/web/third-party-notices.txt'), text)
   // The frontend may be hosted without the npm package; its notices refer to the project licence.
   await writeFile(join(webDir, 'LICENSE'), await readFile(join(root, 'LICENSE')))

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { packageDirs, packageNotices, renderNotices, workboxPackages } from './notices.ts'
+import { packageDirs, packageNotices, renderNotices, vendored, workboxPackages } from './notices.ts'
 
 test('bundled modules map to their node_modules package directories', () => {
   const base = '/repo'
@@ -62,4 +62,10 @@ test('rendered notices are sorted and carry each licence text', () => {
   assert.ok(text.indexOf('alpha 2.0.0') < text.indexOf('zeta 1.0.0'))
   assert.match(text, /Licence: ISC\n\nalpha\n/)
   assert.match(text, /Licence: MIT\n\nzeta\n/)
+})
+
+test('a browser-only bundle does not list the server terminal engine', async () => {
+  const browser = await vendored(false)
+  assert.ok(browser.some(({ title }) => title.startsWith('Maple Mono')))
+  assert.ok(!browser.some(({ title }) => title.includes('libghostty')))
 })

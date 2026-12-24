@@ -47,7 +47,7 @@ if (option === '--wasm') {
   buildWasm()
 } else if (option === '--web') {
   await vite()
-  await writeNotices({ packageFile: false })
+  await writeNotices({ packageFile: false, terminalEngine: false })
 } else {
   buildWasm()
   await buildServer()
