@@ -16,7 +16,6 @@ import DeveloperSettings from './DeveloperSettings.vue'
 import FeaturesDialog from './FeaturesDialog.vue'
 import KeepAwakeSetting from './KeepAwakeSetting.vue'
 import NotificationSettings from './NotificationSettings.vue'
-import PwaControls from './PwaControls.vue'
 import SettingRow from './SettingRow.vue'
 import SettingSelect from './SettingSelect.vue'
 
@@ -98,7 +97,6 @@ const panModifiers = computed(() => [
     <USeparator class="my-5" />
     <section class="settings-section grid grid-cols-1 gap-3">
       <KeepAwakeSetting />
-      <PwaControls />
     </section>
     <USeparator class="my-5" />
     <section class="settings-section grid grid-cols-1 gap-3">

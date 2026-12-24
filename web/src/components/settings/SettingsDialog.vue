@@ -4,15 +4,13 @@ import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
-import { buildLabel } from '../../../../shared/build-info'
 import type { GlobalSettings as Settings } from '../../../../shared/settings'
-import { copyText } from '../../composables/clipboard'
-import { frontendBuild } from '../../utils/build-info'
 import UModal from '../CanvasModal.vue'
+import AboutSettings from './AboutSettings.vue'
 import GlobalSettings from './GlobalSettings.vue'
 import LocalSettings from './LocalSettings.vue'
 
-// Settings of this browser and of the instance, each on its own tab.
+// Settings of this browser, of the instance, and the app's own identity, each on its own tab.
 defineProps<{
   settings: Settings
   /** The phone's camera cuts into the app. */
@@ -24,6 +22,7 @@ const scope = ref('local')
 const scopes = computed(() => [
   { label: t('settings.local'), value: 'local', slot: 'local' },
   { label: t('settings.global'), value: 'global', slot: 'global' },
+  { label: t('settings.about'), value: 'about', slot: 'about' },
 ])
 // Only the panel shown is mounted: a control never measures itself while hidden, so it appears
 // where it belongs rather than animating from nothing. The strip's height is animated to the
@@ -33,9 +32,6 @@ const { height } = useElementSize(() => tabs.value?.$el, undefined, { box: 'bord
 function showFromTop() {
   tabs.value?.$el.closest('[data-slot=body]')?.scrollTo({ top: 0 })
 }
-const build = buildLabel(frontendBuild)
-const revision = build.slice(frontendBuild.version.length).trim()
-const copyVersion = () => copyText(JSON.stringify(frontendBuild, null, 2))
 </script>
 
 <template>
@@ -46,7 +42,7 @@ const copyVersion = () => copyText(JSON.stringify(frontendBuild, null, 2))
       content: 'settings-modal [--dialog-width:28rem]',
       header: 'border-b-0 pb-2 sm:pb-2',
       body: 'p-0 sm:p-0',
-      footer: 'justify-between',
+      footer: 'justify-end',
     }"
     @update:open="(open) => open || emit('close')"
   >
@@ -70,24 +66,11 @@ const copyVersion = () => copyText(JSON.stringify(frontendBuild, null, 2))
         >
           <template #local><LocalSettings :cutout="cutout" /></template>
           <template #global><GlobalSettings :settings="settings" /></template>
+          <template #about><AboutSettings /></template>
         </UTabs>
       </div>
     </template>
     <template #footer>
-      <UButton
-        color="neutral"
-        variant="link"
-        class="settings-version"
-        :title="`${t('settings.copyFrontendVersion')}: ${build}`"
-        :aria-label="`${t('settings.copyFrontendVersion')}: ${build}`"
-        @click="copyVersion"
-      >
-        <span class="settings-version-number">{{ frontendBuild.version }}</span>
-        <span v-if="revision" class="settings-version-revision">{{ revision }}</span>
-      </UButton>
-      <a href="./third-party-notices.txt" target="_blank" rel="noopener" class="settings-notices">
-        {{ t('settings.thirdPartyNotices') }}
-      </a>
       <UButton color="neutral" variant="outline" class="settings-done" @click="emit('close')">
         {{ t('common.done') }}
       </UButton>
@@ -99,34 +82,5 @@ const copyVersion = () => copyText(JSON.stringify(frontendBuild, null, 2))
 .settings-tabs {
   overflow: clip;
   transition: height var(--duration) ease-out;
-}
-.settings-version {
-  flex: 1;
-  min-width: 0;
-  justify-content: flex-start;
-  gap: 0.25rem;
-  padding: 0;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  white-space: nowrap;
-}
-.settings-notices {
-  flex: none;
-  font-size: var(--text-xs);
-  color: var(--ui-text-muted);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.settings-notices:hover {
-  text-decoration: underline;
-}
-.settings-version-number {
-  flex: none;
-}
-.settings-version-revision {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 </style>
