@@ -16,6 +16,10 @@ const fontUrls = import.meta.glob<string>('../../assets/fonts/**/*.woff2', {
 })
 let loader: ReturnType<typeof createFontLoader> | undefined
 
+export function shareContentFonts(target: FontFaceSet) {
+  loader?.share(target)
+}
+
 export function buildFontPresentation(settings: ContentFontSettings): FontPresentation {
   return {
     // A newly ready fallback changes the actual family chain, and with it the terminal's cell.

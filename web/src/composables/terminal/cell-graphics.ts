@@ -33,6 +33,16 @@ export class CellGraphics {
     this.decoded = decoded
   }
 
+  /** A closed document can leave its canvases with permanently lost 2D contexts. */
+  resetLayers() {
+    for (const name of Object.keys(this.layers) as ImageLayer[]) {
+      const next = layer(name)
+      this.layers[name].replaceWith(next)
+      this.layers[name] = next
+    }
+    this.painted = undefined
+  }
+
   /** Whether an image lies under the text, which then needs its backgrounds on layers too. */
   get layered() {
     return this.placements.some((placement) => placement.layer !== 'above_text')

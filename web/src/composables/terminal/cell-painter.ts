@@ -228,6 +228,11 @@ export class CellPainter {
     schedule(this)
   }
 
+  documentChanged() {
+    this.graphics.resetLayers()
+    this.refreshMetrics()
+  }
+
   setGraphics(graphics?: TerminalGraphics) {
     this.graphics.set(graphics)
     const { layered } = this.graphics

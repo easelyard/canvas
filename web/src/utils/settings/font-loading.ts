@@ -12,6 +12,7 @@ interface FontLoaderOptions {
 export function createFontLoader(options: FontLoaderOptions) {
   const requests = new Map<string, Promise<FontFace>>()
   const ready = new Set<string>()
+  const faces = new Set<FontFace>()
   const createFace =
     options.createFace ||
     ((family, source, descriptors) => new FontFace(family, source, descriptors))
@@ -37,6 +38,7 @@ export function createFontLoader(options: FontLoaderOptions) {
       .load()
       .then((loaded) => {
         options.fonts.add(loaded)
+        faces.add(loaded)
         return loaded
       })
       .catch((error) => {
@@ -79,6 +81,9 @@ export function createFontLoader(options: FontLoaderOptions) {
   return {
     load,
     prepare,
+    share(target: FontFaceSet) {
+      for (const face of faces) target.add(face)
+    },
     available: (font: ResolvedFont) => !font.bundled || ready.has(font.family),
   }
 }

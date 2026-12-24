@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { provide, shallowRef } from 'vue'
+import { provide, shallowRef, watch } from 'vue'
 import { useMutationObserver, useEventListener } from '@vueuse/core'
 import { portalTargetInjectionKey } from '@nuxt/ui/composables/usePortal'
 import { provideCardWindow } from '../../composables/document-focus'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { appliedContentFont, contentFontStyle } from '../../composables/settings/content-font'
 import { finishTerminalReadGesture } from '../../composables/terminal/terminal-read-focus'
+import { shareContentFonts } from '../../utils/settings/fonts'
 import ExpandedCard from './ExpandedCard.vue'
 
 const { target } = defineProps<{ target: Window }>()
@@ -14,6 +15,9 @@ const host = target.document
 provideCardWindow(target)
 const portal = shallowRef<HTMLElement | false>(false)
 provide(portalTargetInjectionKey, portal)
+
+// Register the already loaded faces before CSS can request them in this document.
+watch(contentFontStyle, () => shareContentFonts(host.fonts), { immediate: true, flush: 'sync' })
 
 // Vite can add style sheets as editors and previews load.
 const styles = new Map<Element, Node>()
@@ -59,6 +63,7 @@ useEventListener(target, 'mouseup', finishTerminalReadGesture)
   --window-controls-height: 0px;
 }
 .pip-host > :deep(.canvas-card) {
+  border: 0;
   border-radius: 0;
   box-shadow: none;
 }

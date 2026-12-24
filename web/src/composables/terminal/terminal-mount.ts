@@ -101,9 +101,12 @@ export function mountTerminal(
   session.nativeKey = undefined
   if (!interactive(session)) blurTerminal(session)
   setModifiers(session)
-  if (host.ownerDocument !== session.surface.ownerDocument)
-    session.clipboard.attach(host.ownerDocument)
+  const changedDocument = host.ownerDocument !== session.surface.ownerDocument
   host.appendChild(session.surface)
+  if (changedDocument) {
+    session.clipboard.attach(host.ownerDocument)
+    session.painter.documentChanged()
+  }
   host.style.backgroundColor = session.painter.background
   setTerminalZoom(session, view.settings.maximizedZoom)
   // A frame fitted to the previous host stays covered until this host has been measured.
