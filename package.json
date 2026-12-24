@@ -18,13 +18,13 @@
     "build:server": "node scripts/build-server.ts",
     "prebuild:server": "npm run build:wasm",
     "build:web": "vite build",
-    "build": "npm run build:server && npm run build:web",
+    "build": "npm run build:server && npm run build:web && node scripts/notices.ts",
     "start": "node dist/canvas.mjs serve",
     "prepack": "npm run build",
     "preserver:dev": "npm run build:wasm",
     "pretest": "npm run build:wasm",
     "typecheck": "vue-tsc --noEmit",
-    "test": "node --test \"{server,shared,web/src,cli}/**/*.test.ts\"",
+    "test": "node --test \"{server,shared,web/src,cli,scripts}/**/*.test.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
@@ -99,6 +99,7 @@
   "files": [
     "dist/canvas.mjs",
     "dist/web",
+    "THIRD_PARTY_NOTICES.txt",
     "!dist/**/.vite/license.md"
   ],
   "description": "A browser workspace for herdr terminals over local, SSH and Canvas Connect connections",

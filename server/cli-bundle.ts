@@ -36,7 +36,6 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
         },
       ]
     : []
-  const notices = readFileSync(new URL('../wasm/ghostty/LICENSE', import.meta.url), 'utf8')
   return {
     absWorkingDir: root,
     entryPoints: ['cli/main.ts'],
@@ -45,13 +44,9 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
     format: 'esm',
     target: 'node26.15.1',
     // CommonJS dependencies (ws) still call require; optional native addons stay out.
+    // The licences of what is bundled travel in THIRD_PARTY_NOTICES.txt, not in the program.
     banner: {
-      js:
-        notices
-          .split('\n')
-          .map((line) => '// ' + line)
-          .join('\n') +
-        "\nimport { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
+      js: "import { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
     },
     external: ['bufferutil', 'utf-8-validate', 'esbuild'],
     define: {

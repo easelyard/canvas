@@ -1,4 +1,6 @@
-import { defineConfig } from 'vite'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { defineConfig, type Plugin } from 'vite'
 import { icons as lucide } from '@iconify-json/lucide'
 import { VitePWA } from 'vite-plugin-pwa'
 import { notificationWorker, pwaOptions } from './scripts/pwa.ts'
@@ -12,11 +14,33 @@ import { katexStylesheet, woff2Only } from './scripts/katex.ts'
 
 const buildInfo = readBuildInfo()
 
+let noticeFiles = 0
+/** Lists the modules of a built frontend bundle for the third-party notices the build writes. */
+function noticeModules(): Plugin {
+  return {
+    name: 'canvas-notice-modules',
+    apply: 'build',
+    async generateBundle(_options, bundle) {
+      const modules = new Set<string>()
+      for (const output of Object.values(bundle))
+        if (output.type === 'chunk') output.moduleIds.forEach((id) => modules.add(id))
+      const directory = join(import.meta.dirname, 'dist/.notices')
+      await mkdir(directory, { recursive: true })
+      // The page and each worker bundle have their own plugin instance and graph.
+      await writeFile(
+        join(directory, `modules-${process.pid}-${noticeFiles++}.json`),
+        JSON.stringify([...modules]),
+      )
+    },
+  }
+}
+
 export default defineConfig({
   base: './',
   root: 'web',
   worker: {
     format: 'es',
+    plugins: () => [noticeModules()],
     rolldownOptions: {
       output: {
         entryFileNames: 'assets/code-preview/[name]-[hash].js',
@@ -36,6 +60,7 @@ export default defineConfig({
     ),
   },
   plugins: [
+    noticeModules(),
     {
       name: 'canvas-katex-woff2',
       enforce: 'pre',
