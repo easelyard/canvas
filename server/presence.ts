@@ -44,11 +44,7 @@ export class Presence {
   constructor(store: Store) {
     this.store = store
     this.prune()
-    store.on('sessions', () => {
-      this.saved = undefined
-      this.prune()
-      this.changed()
-    })
+    store.on('sessions', () => this.prune())
   }
 
   private get db() {
@@ -146,23 +142,21 @@ export class Presence {
   prune({ historyHours, historyRows } = this.store.settings().devices) {
     const ttl = historyHours * 3_600_000
     const now = Date.now()
-    const expired = this.db
+    this.db
       .prepare('DELETE FROM device_activity WHERE active_at<=?')
       .run(ttl ? now - ttl : Number.MAX_SAFE_INTEGER)
-    const excess = this.db
+    this.db
       .prepare(
         'DELETE FROM device_activity WHERE id IN (SELECT id FROM device_activity ORDER BY active_at DESC,id DESC LIMIT -1 OFFSET ?)',
       )
       .run(historyRows)
-    const retired = this.db
+    this.db
       .prepare(
         'DELETE FROM devices WHERE NOT EXISTS (SELECT 1 FROM device_activity WHERE device_id=devices.id) AND NOT EXISTS (SELECT 1 FROM sessions WHERE device_id=devices.id AND expires>?)',
       )
       .run(now)
-    if (expired.changes || excess.changes || retired.changes || now >= this.expiresAt) {
-      this.saved = undefined
-      this.changed()
-    }
+    this.saved = undefined
+    this.changed()
     clearTimeout(this.expiry)
     const oldest = this.db.prepare('SELECT MIN(active_at) AS at FROM device_activity').get()!.at
     const nextSignOut = this.db
@@ -185,9 +179,7 @@ export class Presence {
       .run(canvas)
     for (const stream of this.streams.values())
       if (stream.view?.canvas.id === canvas) stream.view = undefined
-    this.saved = undefined
     this.prune()
-    this.changed()
   }
 
   /** Resolve sign-in status at deletion time, even if a listed device signed in again. */
@@ -203,8 +195,6 @@ export class Presence {
         .run(target.id ?? null, target.id ?? null, Date.now())
     this.prune()
     transaction.commit()
-    this.saved = undefined
-    this.changed()
   }
 
   history(id: string, before = Number.MAX_SAFE_INTEGER, limit = 100): DeviceHistory {
