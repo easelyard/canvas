@@ -71,11 +71,12 @@ test('reads ask a person, each answer applies as named, and silence denies', asy
     ['Alpha/herdr/agent', 'Alpha/herdr/build', 'Alpha/herdr/docs'],
     'ls still names every terminal, whatever the session may read',
   )
+  // No answer in time: denied, saying it was the deadline, not a person.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   reading = f.read('docs')
   ;[prompt] = await prompted(f)
   assert.equal(prompt!.terminalId, f.terminalId('docs'))
-
-  // No answer in time: denied, saying it was the deadline, not a person.
+  t.mock.timers.tick(5000)
   read = await reading
   assert.equal(read.code, 1)
   assert.match(read.stderr, /nobody answered/u)

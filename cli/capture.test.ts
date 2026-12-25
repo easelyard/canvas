@@ -57,8 +57,8 @@ async function fixture(
   const id = 'x'.repeat(43),
     publicUrl = `http://127.0.0.1:31500/api/capture/${id}/`
   const children: ChildProcess[] = [],
-    messages: Record<string, unknown>[] = []
-  let peer: Duplex | undefined
+    messages: Record<string, unknown>[] = [],
+    captures: Array<{ child?: ChildProcess; peer?: Duplex; port?: number }> = []
   machine.onCommand((stream) => {
     stream.on('error', () => {})
     let bytes = ''
@@ -84,7 +84,13 @@ async function fixture(
         if (value.kind === 'capture') {
           const { version, runtime, nativeSocket: socket, paneId } = value
           assert.deepEqual([version, runtime, socket, paneId], [1, 'hc', nativeSocket, 't7'])
-          peer = stream
+          // A fixture's runs connect in the order they were started; failed ones never connect.
+          const capture = captures.find(
+            (item) =>
+              !item.peer && item.child!.exitCode === null && item.child!.signalCode === null,
+          )!
+          capture.peer = stream
+          capture.port = Number(value.port)
           if (!options.hold) answer('prepare', { ok: true, state: 'prepared', id, publicUrl })
         } else answer('ready', { ok: true, state: 'ready' })
       }
@@ -95,6 +101,8 @@ async function fixture(
     await Promise.all(running.map((child) => (child.kill('SIGTERM'), once(child, 'exit'))))
   })
   const run = (args: string[], env: NodeJS.ProcessEnv = {}, command = 'capture') => {
+    const capture: { child?: ChildProcess; peer?: Duplex; port?: number } = {}
+    captures.push(capture)
     const child = spawn(process.execPath, cliArgs([command, ...args]), {
       cwd: root,
       env: {
@@ -108,6 +116,7 @@ async function fixture(
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    capture.child = child
     children.push(child)
     let stdout = '',
       stderr = ''
@@ -120,11 +129,11 @@ async function fixture(
         () => stderr.includes('Web view ready'),
         () => `capture is not ready: ${stderr}`,
       )
-      return Number(messages.findLast((message) => message.kind === 'capture')!.port)
+      return capture.port!
     }
     /** Stops the capture from Canvas, as its card does. */
     const stop = async () => {
-      peer!.write(JSON.stringify({ action: 'stop' }) + '\n')
+      capture.peer!.write(JSON.stringify({ action: 'stop' }) + '\n')
       assert.equal(await exit, 0)
     }
     return { child, exit, ready, stop, stdout: () => stdout, stderr: () => stderr }
@@ -134,7 +143,7 @@ async function fixture(
     root,
     publicUrl,
     messages,
-    revoke: () => peer!.end(),
+    revoke: () => captures.findLast((item) => item.peer)!.peer!.end(),
     run,
     /** A command that leaves a trace if it is ever started. */
     traced: ['python3', '-c', `open(${JSON.stringify(marker)},'w').write('started')`],
@@ -333,7 +342,7 @@ signal.signal(signal.SIGTERM,signal.SIG_IGN)
 http.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),http.server.SimpleHTTPRequestHandler).serve_forever()
 `,
     )
-    // The wrapper exits at once; its child does not.
+    // The wrapper exits at once; its child does not. Stop both at once so one grace period covers both.
     const wrapped = f.run([
       '--timeout',
       '5',
@@ -341,15 +350,14 @@ http.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),http.server.SimpleH
       `trap 'exit 0' TERM; python3 '${program}' & wait`,
     ])
     const port = await wrapped.ready()
-    await wrapped.stop()
-    await closed(port)
-
     const direct = f.run(['--timeout', '5', 'python3', program, 'PRIVATE_ARGUMENT'])
     const second = await direct.ready()
     direct.child.kill('SIGINT')
+    const stopping = wrapped.stop()
     assert.equal(await direct.exit, 130)
     assert.doesNotMatch(direct.stderr(), /PRIVATE_ARGUMENT/u)
-    await closed(second)
+    await stopping
+    await Promise.all([closed(port), closed(second)])
   },
 )
 

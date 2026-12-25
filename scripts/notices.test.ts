@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtempDisposableSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { packageDirs, packageNotices, renderNotices, vendored, workboxPackages } from './notices.ts'
@@ -28,8 +29,8 @@ test('bundled modules map to their node_modules package directories', () => {
 })
 
 test('a package without licence text fails instead of shipping silently', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'notices-'))
-  const pkg = join(dir, 'node_modules', 'missing')
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'notices-'))
+  const pkg = join(directory.path, 'node_modules', 'missing')
   await mkdir(pkg, { recursive: true })
   await writeFile(
     join(pkg, 'package.json'),
