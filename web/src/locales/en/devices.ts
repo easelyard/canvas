@@ -12,7 +12,6 @@ export default {
   signOutTitle: 'Sign out device?',
   signOutBody: 'All pages on “{name}” will sign out. Its saved activity history will remain.',
   signedOut: 'Signed out',
-  noDevices: 'No devices to show',
   visible: 'Current views',
   noViews: 'No open views',
   activity: 'Activity',

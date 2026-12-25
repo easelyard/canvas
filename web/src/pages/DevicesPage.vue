@@ -6,7 +6,6 @@ import FeatureGroup from '../components/feature/FeatureGroup.vue'
 import { removeSignedOut } from '../composables/devices/device-history'
 import { useFeatureHeader } from '../composables/feature/feature-header'
 import { useCanvasScene } from '../composables/canvas/scene/scene'
-import FeatureEmpty from '../components/feature/FeatureEmpty.vue'
 import FeaturePage from '../components/feature/FeaturePage.vue'
 import FeatureSkeleton from '../components/feature/FeatureSkeleton.vue'
 import DeviceCard from '../components/devices/DeviceCard.vue'
@@ -51,30 +50,27 @@ watchEffect(() => {
       <DeviceCard :device="selected" detail />
       <DeviceHistory :device="selected" />
     </template>
-    <template v-else-if="workspace.devices.length">
-      <template v-for="group in groups" :key="group.title">
-        <FeatureGroup v-if="group.items.length" :title="t(group.title)" :rule="group.history">
-          <template v-if="group.history" #actions>
-            <UButton
-              color="error"
-              variant="ghost"
-              size="xs"
-              icon="i-lucide-trash-2"
-              :label="t('devices.clear')"
-              @click="removeSignedOut()"
-            />
-          </template>
-          <div class="feature-cards">
-            <DeviceCard
-              v-for="device in group.items"
-              :key="device.id"
-              :device="device"
-              @open="route.feature('devices', device.id)"
-            />
-          </div>
-        </FeatureGroup>
-      </template>
+    <template v-else v-for="group in groups" :key="group.title">
+      <FeatureGroup v-if="group.items.length" :title="t(group.title)" :rule="group.history">
+        <template v-if="group.history" #actions>
+          <UButton
+            color="error"
+            variant="ghost"
+            size="xs"
+            icon="i-lucide-trash-2"
+            :label="t('devices.clear')"
+            @click="removeSignedOut()"
+          />
+        </template>
+        <div class="feature-cards">
+          <DeviceCard
+            v-for="device in group.items"
+            :key="device.id"
+            :device="device"
+            @open="route.feature('devices', device.id)"
+          />
+        </div>
+      </FeatureGroup>
     </template>
-    <FeatureEmpty v-else icon="i-lucide-monitor-smartphone" :title="t('devices.noDevices')" />
   </FeaturePage>
 </template>

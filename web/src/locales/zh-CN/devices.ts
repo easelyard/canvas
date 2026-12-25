@@ -11,7 +11,6 @@ export default {
   signOutTitle: '注销设备？',
   signOutBody: '“{name}”上的所有页面都将退出登录，已保留的活动记录不受影响。',
   signedOut: '已注销',
-  noDevices: '暂无设备',
   visible: '当前视野',
   noViews: '暂无打开的视野',
   activity: '活动记录',
