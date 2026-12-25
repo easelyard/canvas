@@ -147,6 +147,7 @@ interface ClipboardOptions {
  */
 export class TerminalClipboard {
   private gesture?: { x: number; y: number; moved: boolean; multiple: boolean; local: boolean }
+  private gestureAbort?: AbortController
   private lastCopiedSelection = ''
   private copyUntil = 0
   private noticeTimer?: ReturnType<typeof setTimeout>
@@ -161,13 +162,6 @@ export class TerminalClipboard {
     surface.addEventListener('mousedown', this.mouseDown, true)
     surface.addEventListener('keyup', this.keyUp, true)
     surface.addEventListener('focusout', this.focusOut)
-  }
-  attach(signal: AbortSignal) {
-    const document = this.surface.ownerDocument
-    signal.addEventListener('abort', this.reset, { once: true })
-    document.addEventListener('mousemove', this.mouseMove, { capture: true, signal })
-    document.addEventListener('mouseup', this.mouseUp, { signal })
-    document.defaultView?.addEventListener('blur', this.reset, { signal })
   }
 
   private ready() {
@@ -261,6 +255,13 @@ export class TerminalClipboard {
       multiple: event.detail >= 2,
       local: this.options.selects(event),
     }
+    this.gestureAbort?.abort()
+    const gesture = (this.gestureAbort = new AbortController())
+    const { signal } = gesture
+    const document = this.surface.ownerDocument
+    document.addEventListener('mousemove', this.mouseMove, { capture: true, signal })
+    document.addEventListener('mouseup', this.mouseUp, { signal })
+    document.defaultView?.addEventListener('blur', this.reset, { signal })
   }
   private mouseMove = (event: MouseEvent) => {
     if (!event.isTrusted || !this.gesture) return
@@ -269,7 +270,7 @@ export class TerminalClipboard {
   }
   private mouseUp = (event: MouseEvent) => {
     const gesture = this.gesture
-    this.gesture = undefined
+    this.reset()
     if (!event.isTrusted || event.button !== 0 || !gesture || !(gesture.moved || gesture.multiple))
       return
     if (gesture.local) this.copySelection()
@@ -286,8 +287,11 @@ export class TerminalClipboard {
     )
       this.copySelection()
   }
-  private reset = () => {
+  /** Ends a copy gesture in progress. */
+  reset = () => {
     this.gesture = undefined
+    this.gestureAbort?.abort()
+    this.gestureAbort = undefined
     this.copyUntil = 0
   }
   private focusOut = (event: FocusEvent) => {

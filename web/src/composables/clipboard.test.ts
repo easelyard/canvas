@@ -19,16 +19,14 @@ function clipboardEnvironment(
     HTMLElement: element,
     HTMLInputElement: class extends element {},
     HTMLTextAreaElement: class extends element {},
-    document: {
+    document: Object.assign(new EventTarget(), {
       activeElement: null,
       fullscreenElement: null,
       body: { append() {} },
       getSelection: () => null,
       createElement: () => ({ style: {}, setAttribute() {}, focus() {}, select() {}, remove() {} }),
-      addEventListener() {},
-      removeEventListener() {},
       execCommand: () => legacy,
-    },
+    }),
     navigator: { clipboard: writeText ? { writeText } : undefined },
   }
   for (const [key, value] of Object.entries(values)) {
@@ -96,22 +94,12 @@ function terminalClipboard(
 ) {
   const writes: string[] = []
   let clipboard: TerminalClipboard
-  const host = new AbortController()
-  t.after(() => {
-    host.abort()
-    clipboard?.dispose()
-  })
+  t.after(() => clipboard?.dispose())
   clipboardEnvironment(t, async (text) => {
     if (refuse) throw new Error('Document is not focused')
     writes.push(text)
   })
-  const surface = { ownerDocument: document, addEventListener() {}, removeEventListener() {} }
-  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: surface })
-  t.after(() => {
-    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow)
-    else Reflect.deleteProperty(globalThis, 'window')
-  })
+  const surface = Object.assign(new EventTarget(), { ownerDocument: document })
   Object.assign(document, { hasFocus: () => true, visibilityState: 'visible' })
   let selected = ''
   clipboard = new TerminalClipboard(surface as unknown as HTMLElement, {
@@ -122,9 +110,9 @@ function terminalClipboard(
     selects: (event) => event.shiftKey,
     programCopy: () => programCopy,
   })
-  clipboard.attach(host.signal)
   return {
     clipboard,
+    surface,
     writes,
     select: (text: string) => {
       selected = text
@@ -145,6 +133,48 @@ const copyKey = (fields: Partial<KeyboardEvent> = {}) =>
     isTrusted: true,
     ...fields,
   }) as KeyboardEvent
+
+const pointerEvent = (type: string, fields: Record<string, unknown> = {}) => {
+  const event = new Event(type)
+  for (const [key, value] of Object.entries({
+    isTrusted: true,
+    button: 0,
+    screenX: 0,
+    screenY: 0,
+    detail: 1,
+    shiftKey: false,
+    ...fields,
+  }))
+    Object.defineProperty(event, key, { value })
+  return event
+}
+
+test('a copy gesture follows its document only while the button is held', async (t) => {
+  const f = terminalClipboard(t)
+  f.select('dragged selection')
+  f.surface.dispatchEvent(pointerEvent('mousedown', { shiftKey: true }))
+  document.dispatchEvent(pointerEvent('mousemove', { screenX: 10 }))
+  document.dispatchEvent(pointerEvent('mouseup', { screenX: 10 }))
+  await Promise.resolve()
+  assert.deepEqual(f.writes, ['dragged selection'])
+  // Once released, the document is no longer watched.
+  f.select('later selection')
+  document.dispatchEvent(pointerEvent('mousemove', { screenX: 20 }))
+  document.dispatchEvent(pointerEvent('mouseup', { screenX: 20 }))
+  await Promise.resolve()
+  assert.deepEqual(f.writes, ['dragged selection'])
+})
+
+test('a reset ends a copy gesture before its button is released', async (t) => {
+  const f = terminalClipboard(t)
+  f.select('abandoned selection')
+  f.surface.dispatchEvent(pointerEvent('mousedown', { shiftKey: true }))
+  document.dispatchEvent(pointerEvent('mousemove', { screenX: 10 }))
+  f.clipboard.reset()
+  document.dispatchEvent(pointerEvent('mouseup', { screenX: 10 }))
+  await Promise.resolve()
+  assert.deepEqual(f.writes, [])
+})
 
 test('copy chords consume only a local selection; empty-selection Cmd+C reaches the client', async (t) => {
   const f = terminalClipboard(t)

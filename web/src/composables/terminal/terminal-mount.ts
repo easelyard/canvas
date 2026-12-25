@@ -1,6 +1,6 @@
 import { log } from '../../utils/log.ts'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context.ts'
-import { api, apiContext, isCurrentApi } from '../../api/api.ts'
+import { api, apiContext } from '../../api/api.ts'
 import { transferError } from '../../api/transfer-error.ts'
 import { t } from '../../plugins/i18n.ts'
 import { encodeMouse } from '../../utils/terminal/terminal-encoder.ts'
@@ -102,17 +102,14 @@ export function mountTerminal(
   host.appendChild(session.surface)
   if (changedDocument) session.painter.documentChanged()
   else session.painter.refreshMetrics()
-  const binding = new AbortController()
-  session.clipboard.attach(binding.signal)
   host.style.backgroundColor = session.painter.background
   setTerminalZoom(session, view.settings.maximizedZoom)
   // A frame fitted to the previous host stays covered until this host has been measured.
   present(session)
   bindKeyboard(session)
   /** This card shows the session and may act on the window for the user. */
-  const usable = () =>
-    isCurrentApi(context) && session.host === host && host.isConnected && acceptsFile(session)
-  const mine = () => session.host === host && isCurrentApi(context)
+  const usable = () => session.host === host && host.isConnected && acceptsFile(session)
+  const mine = () => session.host === host
   // Native fullscreen and its keyboard lock belong to the workspace window.
   if (page === document)
     session.keyboardLock = bindTerminalKeyboardLock(
@@ -183,8 +180,8 @@ export function mountTerminal(
     session.mouse.cancel()
     session.touchpad.cancel()
     session.touch.cancel()
+    session.clipboard.reset()
     session.painter.detach()
-    binding.abort()
     mouseDefaults.dispose()
     session.keyboardLock?.dispose()
     session.keyboardLock = undefined
@@ -307,21 +304,16 @@ export function mountTerminal(
     sendKey(key: string, modifiers: Partial<TerminalModifiers> = session.state.modifiers) {
       sendTerminalKey(session, key, modifiers)
     },
-    uploadFiles(files: File[]) {
-      session.uploads.enqueue(files)
-    },
     prepareFiles() {
       if (!mine()) return
-      const context = apiContext(),
-        revision = session.selectionRevision
+      const revision = session.selectionRevision
       const finishKeyboard = session.keyboard?.filePicker()
       let selected = false
       return {
         complete(files: File[]) {
           if (selected) return
           selected = true
-          const valid =
-            session.host === host && isCurrentApi(context) && revision === session.selectionRevision
+          const valid = session.host === host && revision === session.selectionRevision
           finishKeyboard?.(valid)
           if (!valid || !files.length) return
           session.uploadUnverified = true
@@ -337,7 +329,7 @@ export function mountTerminal(
     cancelMaximized() {
       const presentation = session.state.presentation
       if (
-        !isCurrentApi(context) ||
+        !mine() ||
         !presentation?.maximized ||
         presentation.lease === undefined ||
         !presentation.token ||
@@ -414,7 +406,7 @@ export function mountTerminal(
       session.reconnect.restart()
     },
     dispose() {
-      if (session.host !== host || binding.signal.aborted) return
+      if (session.host !== host) return
       session.releaseHost?.()
       session.selectionRevision++
       session.uploads.invalidate(t('terminal.upload.targetChanged'))

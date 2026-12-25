@@ -230,6 +230,7 @@ export function disposeSession(session: Session) {
   session.fileRead?.abort()
   session.uploads.clear()
   session.releaseHost?.()
+  session.host = undefined
   session.touch.dispose()
   session.touchpad.dispose()
   session.mouse.dispose()
