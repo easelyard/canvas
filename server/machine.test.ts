@@ -126,7 +126,7 @@ test('each failed launch waits longer for the next, and one after a link that he
     t.mock.timers.tick(runs[launched.length - 1]! * 1000)
   })
   machines.ensure({ id: testConnectionId(), name: 'Alpha', transport: 'local' })
-  while (launched.length < runs.length) {
+  for (let waited = 0; waited < 200_000 && launched.length < runs.length; waited += 1000) {
     await tick()
     t.mock.timers.tick(1000)
     await tick()

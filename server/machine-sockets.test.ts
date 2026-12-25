@@ -68,8 +68,8 @@ test('a machine too slow to sign in is let go to try again, not refused', async 
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { closed } = await dial()
   t.mock.timers.tick(5_000)
-  const [code] = await closed
-  assert.equal(code, 1013)
+  const [code, reason] = await closed
+  assert.deepEqual([code, reason.toString()], [1013, 'Sign-in timed out'])
 })
 
 test("a command is served as its token's connection, once the machine was answered", async (t) => {
