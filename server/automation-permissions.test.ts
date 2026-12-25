@@ -12,7 +12,10 @@ test('reads ask a person, each answer applies as named, and silence denies', asy
   assert.equal(started.code, 0, started.stderr)
   const session = started.stdout.trim()
   assert.match(session, idPattern('session'))
-  assert.match(started.stderr, new RegExp(`CANVAS_AUTOMATION_SESSION=${session} `))
+  assert.equal(
+    started.stderr,
+    `canvas: session ${session}; use --session ${session} or CANVAS_AUTOMATION_SESSION=${session}\n`,
+  )
   // Every browser knows the sessions that run, and whether each is at work; its terminal does not
   // show it.
   assert.deepEqual(f.store.snapshot().automation.sessions, [

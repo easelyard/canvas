@@ -69,11 +69,7 @@ function cards(value: string): unknown[] {
   throw new InvalidArgumentError('Expected a JSON array of card positions and sizes.')
 }
 
-const manage = () =>
-  new Option(
-    '--manage',
-    'request management rights in this session. Use take separately to start editing',
-  )
+const manage = () => new Option('--manage', 'request management rights in this session')
 const json = () => new Option('--json', 'print JSON (default when piped)')
 const timeout = () =>
   new Option('--timeout <seconds>', 'time to wait in seconds').argParser(nonnegative)
@@ -82,9 +78,9 @@ export function registerAutomation(group: Command) {
   group.addHelpText(
     'after',
     `
-Run start, then use --session ID or set ${sessionVariable} in the environment
-or the nearest .env file. Use the IDs returned by ls, not display names.
-Run canvas skills get automation for examples and handoff workflows.`,
+Run canvas automation start to begin a session. Later commands take --session ID or
+${sessionVariable} from the environment or the nearest .env file.
+Run canvas skills get automation for workflows.`,
   )
   group
     .command('start')
@@ -95,12 +91,12 @@ Run canvas skills get automation for examples and handoff workflows.`,
       const reply = await automationRequest({ action: 'start', name }, originRuntime)
       printResult('start', reply, false)
       console.error(
-        `canvas: later commands need this session: --session ${String(reply.session)}, or ${sessionVariable}=${String(reply.session)} in the environment or in a .env here or above`,
+        `canvas: session ${String(reply.session)}; use --session ${String(reply.session)} or ${sessionVariable}=${String(reply.session)}`,
       )
     })
   group
     .command('upload <files...>')
-    .description("Run inside a controlled terminal to send files back to its controller's inbox")
+    .description('Send files to the controller inbox from a controlled terminal')
     .addOption(runtimeOption())
     .option('--json', 'print the received paths as JSON')
     .action((files, opts) => upload(files, opts))
@@ -118,7 +114,7 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .description('List connections, runtimes, spaces and terminals')
     .action((opts) => workspace('topology', opts))
   routed(group.command('presence'))
-    .description('Show visible device views (activeAt 0 means no interaction)')
+    .description('Show visible device views')
     .action((opts) => workspace('presence', opts))
 
   const devices = group.command('devices').description('Inspect retained device activity')
@@ -186,7 +182,7 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .addOption(json())
     .action((target, opts) => terminal({ action: 'wait', target, ...opts }))
   routed(terminals.command('create'))
-    .description('Create a terminal in an existing space or as the first terminal in a new space')
+    .description('Create a terminal in a space or start a new space')
     .addOption(
       new Option('--alongside <terminal>', 'use this terminal’s space').conflicts([
         'runtime',
@@ -204,7 +200,7 @@ Run canvas skills get automation for examples and handoff workflows.`,
     })
   routed(terminals.command('rename <terminal>'))
     .description('Rename a terminal')
-    .requiredOption('--name <name>')
+    .requiredOption('--name <name>', 'new name')
     .action((id, opts) => workspace('terminals.rename', opts, id))
   routed(terminals.command('close <terminal>'))
     .description('Close a terminal')
@@ -220,17 +216,15 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .action((id, opts) => workspace('canvases.show', opts, id))
   routed(canvases.command('create'))
     .description('Create a canvas')
-    .requiredOption('--name <name>')
+    .requiredOption('--name <name>', 'canvas name')
     .addOption(manage())
     .action((opts) => workspace('canvases.create', opts))
   routed(canvases.command('rename <canvas>'))
     .description('Rename a canvas')
-    .requiredOption('--name <name>')
+    .requiredOption('--name <name>', 'new name')
     .action((id, opts) => workspace('canvases.rename', opts, id))
   routed(canvases.command('layout <canvas>'))
-    .description(
-      'Move or resize cards after taking the canvas. Width 240–4000, height 160–3000. Terminal resizing requires terminals.resize',
-    )
+    .description('Move or resize cards you control (width 240–4000, height 160–3000)')
     .requiredOption('--cards <json>', 'array of changes, e.g. [{"id":"…","x":0,"y":0}]', cards)
     .action((id, opts) => workspace('canvases.layout', opts, id))
   routed(canvases.command('add <canvas> <object>'))
@@ -250,10 +244,10 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .description('Read a note and its current version')
     .action((id, opts) => workspace('notes.read', opts, id))
   routed(notes.command('create'))
-    .description('Create a note, optionally on a canvas you control')
-    .option('--canvas <id>')
-    .option('--name <name>')
-    .option('--text <text>')
+    .description('Create a note')
+    .option('--canvas <id>', 'canvas to place the note on')
+    .option('--name <name>', 'note name')
+    .option('--text <text>', 'note text')
     .addOption(manage())
     .action((opts) => workspace('notes.create', opts))
   routed(notes.command('append <note>'))
@@ -262,13 +256,13 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .action((id, opts) => workspace('notes.append', opts, id))
   routed(notes.command('check <note>'))
     .description('Check or uncheck one task')
-    .requiredOption('--line <n>', 'line number starting at 1', index)
+    .requiredOption('--line <n>', 'line number (1-based)', index)
     .requiredOption('--checked <boolean>', 'true or false', checked)
     .requiredOption('--version <version>', 'version from notes read')
     .action((id, opts) => workspace('notes.check', opts, id))
   routed(notes.command('edit <note>'))
     .description('Replace one match or rewrite a note you control')
-    .option('--find <text>', 'exact text occurring once. Omit to rewrite after notes take')
+    .option('--find <text>', 'exact text occurring once; omit to rewrite the note')
     .requiredOption('--text <text>', 'replacement')
     .requiredOption('--version <version>', 'version from notes read')
     .action((id, opts) => workspace('notes.edit', opts, id))
@@ -283,35 +277,31 @@ Run canvas skills get automation for examples and handoff workflows.`,
       .description('Finish editing and keep changes')
       .action((id, opts) => workspace(`${kind}.release`, opts, id))
     routed(group.command('undo <id>'))
-      .description('Stop editing and restore previous state where possible')
+      .description('Stop editing and restore the previous state')
       .action((id, opts) => workspace(`${kind}.undo`, opts, id))
   }
 
-  const composer = group
-    .command('composer')
-    .description(
-      'Requires Composer permission and terminal read access to view drafts or a takeover to edit',
-    )
+  const composer = group.command('composer').description('Read and edit terminal drafts')
   routed(composer.command('show <terminal>'))
     .description('Read the draft, its ID and version')
     .action((id, opts) => workspace('composer.show', opts, id))
   routed(composer.command('append <terminal>'))
     .description('Append a separate section without sending input')
-    .requiredOption('--text <text>')
+    .requiredOption('--text <text>', 'text to append')
     .action((id, opts) => workspace('composer.append', opts, id))
   routed(composer.command('set <terminal>'))
     .description('Replace a draft without sending it')
-    .requiredOption('--text <text>')
-    .requiredOption('--draft <id>')
+    .requiredOption('--text <text>', 'new draft text')
+    .requiredOption('--draft <id>', 'draft ID from composer show')
     .requiredOption('--version <n>', 'version from composer show', count)
     .action((id, opts) => workspace('composer.set', opts, id))
   routed(composer.command('attach <terminal>'))
     .description('Attach a file to a draft with Asset read access')
-    .requiredOption('--asset <id>')
-    .requiredOption('--path <path>')
-    .requiredOption('--draft <id>')
+    .requiredOption('--asset <id>', 'Asset ID')
+    .requiredOption('--path <path>', 'file path inside the Asset')
+    .requiredOption('--draft <id>', 'draft ID from composer show')
     .requiredOption('--version <n>', 'version from composer show', count)
-    .option('--section <n>', 'section number starting at 1', index)
+    .option('--section <n>', 'section number (1-based)', index)
     .action((id, opts) => workspace('composer.attach', opts, id))
 
   const live = group.command('live').description('Manage live streams')
@@ -320,8 +310,8 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .action((opts) => workspace('live.servers', opts))
   routed(live.command('start <terminal>'))
     .description('Start streaming to a server')
-    .requiredOption('--server <id>')
-    .option('--stream <id>')
+    .requiredOption('--server <id>', 'server ID from live servers')
+    .option('--stream <id>', 'stream ID; default creates one')
     .action((id, opts) => workspace('live.start', opts, id))
   routed(live.command('stop <terminal>'))
     .description('Stop streaming')

@@ -15,8 +15,9 @@ import type { Runtime } from './terminal.ts'
 import { registerAutomation } from './workspace.ts'
 
 const routing = `
-Routing uses HERDR_SOCKET_PATH and HERDR_PANE_ID, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID.
-A daemon must receive the originating pane's values for each invocation.`
+Commands that act on a terminal read its identity from the environment: HERDR_SOCKET_PATH and
+HERDR_PANE_ID in herdr, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID in Core. Other commands run
+anywhere. Use --origin-runtime when both are set. A wrapper must pass the pane's variables.`
 
 function assetId(value: string) {
   const id = parseId('asset', value)
@@ -164,7 +165,7 @@ program
 registerAssets(program)
 const automation = program
   .command('automation')
-  .description('Inspect and manage a workspace in a session')
+  .description('Manage terminals, canvases, notes and Assets in a session')
 registerAutomation(automation)
 registerAssets(automation, true)
 registerSkills(program)

@@ -15,10 +15,7 @@ export function routed<A extends unknown[]>(command: Command<A>) {
 
 export function requiredSession(value?: string) {
   const named = automationSession(value)
-  if (!named)
-    throw new UsageError(
-      `use --session ID or set ${sessionVariable} (canvas automation start prints the ID)`,
-    )
+  if (!named) throw new UsageError(`use --session ID or set ${sessionVariable}`)
   const session = parseId('session', named.value)
   if (!session)
     throw new UsageError(`${named.from} is not a session ID from canvas automation start`)
