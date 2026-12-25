@@ -97,7 +97,7 @@ export class Store extends EventEmitter {
         this.db.exec(
           [
             'PRAGMA user_version=1',
-            'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
+            'CREATE TABLE documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
             ...ACCESS_SCHEMA,
             ...CONTENT_SCHEMA,
             ...ASSET_SCHEMA,

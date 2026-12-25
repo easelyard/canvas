@@ -33,18 +33,18 @@ import type { Store } from '../state.ts'
 // listing that began before that cannot speak of them. Their times are for people and for idling.
 export const AUTOMATION_SCHEMA = [
   // A session started from a pane (its runtime's address), else from outside any pane ('').
-  "CREATE TABLE IF NOT EXISTS automation_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, connection_id TEXT NOT NULL, runtime_id TEXT, terminal_id TEXT, pane TEXT NOT NULL, preset TEXT NOT NULL DEFAULT 'assist' CHECK(preset IN ('view','assist','auto','unsafe')), created_at INTEGER NOT NULL, active_at INTEGER NOT NULL, seq INTEGER NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS automation_rules (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, operation TEXT NOT NULL, scope TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','ask','deny')), PRIMARY KEY(session_id,operation,scope))",
+  "CREATE TABLE automation_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, connection_id TEXT NOT NULL, runtime_id TEXT, terminal_id TEXT, pane TEXT NOT NULL, preset TEXT NOT NULL DEFAULT 'assist' CHECK(preset IN ('view','assist','auto','unsafe')), created_at INTEGER NOT NULL, active_at INTEGER NOT NULL, seq INTEGER NOT NULL)",
+  "CREATE TABLE automation_rules (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, operation TEXT NOT NULL, scope TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','ask','deny')), PRIMARY KEY(session_id,operation,scope))",
   // Grants and takeovers keep the names their window had, which the log says when they end.
-  "CREATE TABLE IF NOT EXISTS automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, terminal_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, PRIMARY KEY(session_id,terminal_id,access))",
+  "CREATE TABLE automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, terminal_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, PRIMARY KEY(session_id,terminal_id,access))",
   // One session at most holds a window; the session's end releases it.
   // A one-time takeover stays active until released or explicitly denied, including by View.
-  'CREATE TABLE IF NOT EXISTS automation_takeovers (terminal_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, once INTEGER NOT NULL, PRIMARY KEY(terminal_id))',
-  'CREATE TABLE IF NOT EXISTS automation_exclusive (terminal_id TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(terminal_id))',
+  'CREATE TABLE automation_takeovers (terminal_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, once INTEGER NOT NULL, PRIMARY KEY(terminal_id))',
+  'CREATE TABLE automation_exclusive (terminal_id TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(terminal_id))',
   ...LOG_SCHEMA,
   // Sessions that ended, and why, kept while their timeline keeps any row: the page shows them,
   // and a CLI still using one is told why it ended.
-  'CREATE TABLE IF NOT EXISTS automation_ended_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, connection_id TEXT NOT NULL, runtime_id TEXT, terminal_id TEXT, preset TEXT NOT NULL, created_at INTEGER NOT NULL, active_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, reason TEXT NOT NULL)',
+  'CREATE TABLE automation_ended_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, connection_id TEXT NOT NULL, runtime_id TEXT, terminal_id TEXT, preset TEXT NOT NULL, created_at INTEGER NOT NULL, active_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, reason TEXT NOT NULL)',
 ]
 
 /** What the records of a running session and of an ended one share. */

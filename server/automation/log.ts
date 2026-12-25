@@ -13,9 +13,9 @@ import type { Store } from '../state.ts'
 export const LOG_SCHEMA = [
   // A session's timeline: a row's body holds its counts or its event, with the names its terminal
   // had when it was written.
-  "CREATE TABLE IF NOT EXISTS automation_log (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('activity','event')), started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, body TEXT NOT NULL)",
-  'CREATE INDEX IF NOT EXISTS automation_log_session ON automation_log(session_id, kind, ended_at)',
-  'CREATE INDEX IF NOT EXISTS automation_log_ended ON automation_log(ended_at)',
+  "CREATE TABLE automation_log (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('activity','event')), started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, body TEXT NOT NULL)",
+  'CREATE INDEX automation_log_session ON automation_log(session_id, kind, ended_at)',
+  'CREATE INDEX automation_log_ended ON automation_log(ended_at)',
 ]
 
 /** The span a session's recent reads and writes are counted over. */

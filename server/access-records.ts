@@ -6,9 +6,9 @@ import type { Store } from './state.ts'
 
 export const ACCESS_SCHEMA = [
   // A session's id is its token's hash: a copy of the database signs nobody in.
-  'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, device_id TEXT NOT NULL UNIQUE, expires INTEGER)',
-  'CREATE TABLE IF NOT EXISTS connection_tokens (connection_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE)',
-  'CREATE TABLE IF NOT EXISTS pairing_codes (connection_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL)',
+  'CREATE TABLE sessions (id TEXT PRIMARY KEY, device_id TEXT NOT NULL UNIQUE, expires INTEGER)',
+  'CREATE TABLE connection_tokens (connection_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE)',
+  'CREATE TABLE pairing_codes (connection_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL)',
 ]
 
 const SESSION_MS = 7 * 86_400_000

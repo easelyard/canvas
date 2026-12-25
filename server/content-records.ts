@@ -17,13 +17,13 @@ import type { Store } from './state.ts'
 
 export const CONTENT_SCHEMA = [
   // Every stored byte is a content-addressed blob; owners reference its hash.
-  'CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL)',
-  "CREATE TABLE IF NOT EXISTS canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), blob_hash TEXT NOT NULL REFERENCES blobs(hash), document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE)",
-  'CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, filename TEXT NOT NULL, blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL)',
-  'CREATE INDEX IF NOT EXISTS attachments_blob ON attachments(blob_hash)',
+  'CREATE TABLE blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL)',
+  "CREATE TABLE canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), blob_hash TEXT NOT NULL REFERENCES blobs(hash), document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE)",
+  'CREATE TABLE attachments (id TEXT PRIMARY KEY, filename TEXT NOT NULL, blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL)',
+  'CREATE INDEX attachments_blob ON attachments(blob_hash)',
   // `note_id` names the attachment's owner, a note or a composer.
-  'CREATE TABLE IF NOT EXISTS note_attachments (note_id TEXT NOT NULL, attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, PRIMARY KEY(note_id,attachment_id))',
-  'CREATE INDEX IF NOT EXISTS note_attachments_attachment ON note_attachments(attachment_id)',
+  'CREATE TABLE note_attachments (note_id TEXT NOT NULL, attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, PRIMARY KEY(note_id,attachment_id))',
+  'CREATE INDEX note_attachments_attachment ON note_attachments(attachment_id)',
 ]
 
 /** A blob no owner references; staged downloads are the asset store's own references. */

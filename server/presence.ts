@@ -12,10 +12,10 @@ import type { DeviceSettings } from '../shared/settings.ts'
 import type { Store } from './state.ts'
 
 export const DEVICE_SCHEMA = [
-  'CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, profile TEXT NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS device_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL REFERENCES devices(id), started_at INTEGER NOT NULL, active_at INTEGER NOT NULL, body TEXT NOT NULL)',
-  'CREATE INDEX IF NOT EXISTS device_activity_latest ON device_activity(device_id, id)',
-  'CREATE INDEX IF NOT EXISTS device_activity_age ON device_activity(active_at)',
+  'CREATE TABLE devices (id TEXT PRIMARY KEY, profile TEXT NOT NULL)',
+  'CREATE TABLE device_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL REFERENCES devices(id), started_at INTEGER NOT NULL, active_at INTEGER NOT NULL, body TEXT NOT NULL)',
+  'CREATE INDEX device_activity_latest ON device_activity(device_id, id)',
+  'CREATE INDEX device_activity_age ON device_activity(active_at)',
 ]
 
 interface Stream {

@@ -35,27 +35,27 @@ const PROVENANCE = [
 ]
 const provenanceColumnsSql = `provenance_kind TEXT NOT NULL CHECK(provenance_kind IN (${provenanceKinds.map((kind) => `'${kind}'`).join(',')})), provenance_connection TEXT, provenance_window TEXT, provenance_path TEXT, provenance_restored_from INTEGER CHECK(provenance_restored_from > 0)`
 const immutable = (table: string) =>
-  `CREATE TRIGGER IF NOT EXISTS ${table}_provenance_immutable BEFORE UPDATE OF ${PROVENANCE.join(', ')} ON ${table} WHEN ${PROVENANCE.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(' OR ')} BEGIN SELECT RAISE(ABORT, 'Asset provenance cannot change'); END`
+  `CREATE TRIGGER ${table}_provenance_immutable BEFORE UPDATE OF ${PROVENANCE.join(', ')} ON ${table} WHEN ${PROVENANCE.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(' OR ')} BEGIN SELECT RAISE(ABORT, 'Asset provenance cannot change'); END`
 
 export const ASSET_SCHEMA = [
   // `seen_at`: when a person last opened this Asset, in any way: its file, its download, its site,
   // a card that shows it. An Asset changed since then is unread.
-  `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, pushed_at INTEGER, ${provenanceColumnsSql}, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', runtime_id TEXT, terminal_id TEXT, deleted_at INTEGER, CHECK(terminal_id IS NULL OR runtime_id IS NOT NULL))`,
-  'CREATE INDEX IF NOT EXISTS assets_terminal ON assets(runtime_id, terminal_id)',
+  `CREATE TABLE assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, pushed_at INTEGER, ${provenanceColumnsSql}, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', runtime_id TEXT, terminal_id TEXT, deleted_at INTEGER, CHECK(terminal_id IS NULL OR runtime_id IS NOT NULL))`,
+  'CREATE INDEX assets_terminal ON assets(runtime_id, terminal_id)',
   // A timeline can show only the Assets one kind of write created.
-  'CREATE INDEX IF NOT EXISTS assets_provenance ON assets(provenance_kind) WHERE deleted_at IS NULL',
-  'CREATE TABLE IF NOT EXISTS asset_entries (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(asset_id,path))',
+  'CREATE INDEX assets_provenance ON assets(provenance_kind) WHERE deleted_at IS NULL',
+  'CREATE TABLE asset_entries (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(asset_id,path))',
   // A version read from a connection keeps where, for previews: that connection, its address and
   // the path. Its provenance is the record of the write, kept whatever becomes of the connection.
-  `CREATE TABLE IF NOT EXISTS asset_versions (asset_id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL, ${provenanceColumnsSql}, origin_connection_id TEXT, origin_connection_key TEXT, origin_path TEXT, CHECK((origin_path IS NULL) = (origin_connection_id IS NULL) AND (origin_path IS NULL) = (origin_connection_key IS NULL)), PRIMARY KEY(asset_id,path,version), FOREIGN KEY(asset_id,path) REFERENCES asset_entries(asset_id,path) ON DELETE CASCADE)`,
+  `CREATE TABLE asset_versions (asset_id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL, ${provenanceColumnsSql}, origin_connection_id TEXT, origin_connection_key TEXT, origin_path TEXT, CHECK((origin_path IS NULL) = (origin_connection_id IS NULL) AND (origin_path IS NULL) = (origin_connection_key IS NULL)), PRIMARY KEY(asset_id,path,version), FOREIGN KEY(asset_id,path) REFERENCES asset_entries(asset_id,path) ON DELETE CASCADE)`,
   immutable('assets'),
   immutable('asset_versions'),
-  'CREATE INDEX IF NOT EXISTS asset_versions_blob ON asset_versions(blob_hash)',
+  'CREATE INDEX asset_versions_blob ON asset_versions(blob_hash)',
   // The last number each path was given, kept when the path is removed: numbers are never reused.
-  'CREATE TABLE IF NOT EXISTS asset_version_numbers (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, last INTEGER NOT NULL CHECK(last > 0), PRIMARY KEY(asset_id,path))',
+  'CREATE TABLE asset_version_numbers (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, last INTEGER NOT NULL CHECK(last > 0), PRIMARY KEY(asset_id,path))',
   // Timelines page through live Assets newest first, by creation or by last change.
-  'CREATE INDEX IF NOT EXISTS assets_created ON assets(created_at) WHERE deleted_at IS NULL',
-  'CREATE INDEX IF NOT EXISTS assets_updated ON assets(updated_at) WHERE deleted_at IS NULL',
+  'CREATE INDEX assets_created ON assets(created_at) WHERE deleted_at IS NULL',
+  'CREATE INDEX assets_updated ON assets(updated_at) WHERE deleted_at IS NULL',
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
 
