@@ -103,9 +103,12 @@ function mergeChanges(base: string, local: string, current: string) {
     )
       continue
     else if (hunk.from < last.to) return
-    else if (isInsertion(last) && isInsertion(hunk) && hunk.from === last.from)
-      last.lines.push(...hunk.lines.filter((line) => !last.lines.includes(line)))
-    else if (isInsertion(last) && hunk.from === last.from) {
+    else if (isInsertion(last) && isInsertion(hunk) && hunk.from === last.from) {
+      const shared = commonPrefix(last.lines, hunk.lines)
+      // The same lines added at one point are kept once; different lines after them overlap.
+      if (shared && shared < last.lines.length && shared < hunk.lines.length) return
+      last.lines.push(...hunk.lines.slice(shared))
+    } else if (isInsertion(last) && hunk.from === last.from) {
       const shared = commonPrefix(last.lines, hunk.lines)
       if (shared) {
         last.lines.push(...hunk.lines.slice(shared))
