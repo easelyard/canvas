@@ -11,19 +11,25 @@ import type { CanvasScene } from '../canvas/scene/scene.ts'
 export function usePresenceReport(scene: CanvasScene) {
   const { workspace, route, focus, shell, paging } = scene
   const selected = ref('')
+  /** The card shown in the picture-in-picture window, while that window has focus. */
+  const pipNode = computed(() => (scene.pip.focused.value ? scene.pip.card.value : undefined))
   const visible = computed(
-    () => workspace.pageVisible && !shell.featurePage && scene.session.authenticated,
+    () =>
+      (workspace.pageVisible || !!pipNode.value) &&
+      !shell.featurePage &&
+      scene.session.authenticated,
   )
   function current(): DeviceReport['view'] {
     const area = paging.frame()
     if (!area || !route.current()) return null
     const { canvas, camera, page } = scene.camera.location()
-    const id = focus.node.value?.id || (paging.active.value ? page : selected.value)
+    const pip = pipNode.value
+    const id = pip?.id || focus.node.value?.id || (paging.active.value ? page : selected.value)
     const node = scene.flow.findNode(id)
-    const kind = node?.type ?? focus.node.value?.type
+    const kind = node?.type ?? pip?.type ?? focus.node.value?.type
     return {
       canvas: { id: canvas, name: scene.name.value },
-      camera: scene.custom.value && !focus.maximized.value ? camera : undefined,
+      camera: scene.custom.value && !focus.maximized.value && !pip ? camera : undefined,
       ...area,
       card:
         id && (kind === 'terminal' || kind === 'note' || kind === 'asset')
@@ -110,7 +116,7 @@ export function usePresenceReport(scene: CanvasScene) {
     navigating = true
     void moved()
   }
-  watch([() => route.current(), route.request, focus.maximized], () => void moved())
+  watch([() => route.current(), route.request, focus.maximized, pipNode], () => void moved())
   useResizeObserver(scene.surface, () => void moved())
   watch(
     [() => workspace.pageKey, device],
@@ -145,21 +151,39 @@ export function usePresenceReport(scene: CanvasScene) {
     { flush: 'post' },
   )
   function interact(event: Event) {
+    // A picture-in-picture document has its own Element class, so look for the method instead.
+    const target = event.target as Element | null
     if (
-      !(event.target instanceof Element) ||
+      !target?.closest ||
       !event.isTrusted ||
       shell.modalOpen ||
-      event.target.closest('[role="menu"],.card-header-actions,.drag-handle')
+      target.closest('[role="menu"],.card-header-actions,.drag-handle')
     )
       return
     const id =
-      focus.node.value?.id || event.target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
+      pipNode.value?.id ||
+      focus.node.value?.id ||
+      target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
     if (id && (isId('terminal', id) || isId('asset', id) || isId('note', id))) activity(id)
   }
   useEventListener(document, ['pointerup', 'keydown'], interact, {
     capture: true,
     passive: true,
   })
+  // Work in the picture-in-picture window is work on this page.
+  watch(
+    () => scene.pip.current.value?.target.document,
+    (pipDocument, _, onCleanup) => {
+      if (!pipDocument) return
+      for (const type of ['pointerup', 'keydown'] as const)
+        pipDocument.addEventListener(type, interact, { capture: true, passive: true })
+      onCleanup(() => {
+        for (const type of ['pointerup', 'keydown'] as const)
+          pipDocument.removeEventListener(type, interact, { capture: true })
+      })
+    },
+    { flush: 'post' },
+  )
   onScopeDispose(() => {
     sequence++
     clearTimeout(retry)
