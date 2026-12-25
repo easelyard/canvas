@@ -81,7 +81,8 @@ const menu = computed<DropdownMenuItem[][]>(() =>
   [
     [
       // The canvases this card is on are a label of it, not an action of the moment: they sit in
-      // the menu, labelled, as rename and close do.
+      // the menu, labelled, as rename and close do. Picture-in-picture belongs to the card itself,
+      // whichever kind it is, so it comes first.
       ...(props.canvases
         ? [
             {
@@ -91,7 +92,7 @@ const menu = computed<DropdownMenuItem[][]>(() =>
             },
           ]
         : []),
-      ...(props.canvases ? detach.value : []),
+      ...detach.value,
       ...(props.remove && props.expanded
         ? [
             {
@@ -104,7 +105,6 @@ const menu = computed<DropdownMenuItem[][]>(() =>
     ],
     props.items
       .filter((item) => !item.slot || !props.shortcuts?.includes(item.slot) || folded(item.slot))
-      .flatMap((item) => (item.slot === 'canvases' ? [item, ...detach.value] : [item]))
       .map((item) => {
         const tone = attention(item.slot)
         return tone ? { ...item, class: [item.class, attentionClass[tone]] } : item

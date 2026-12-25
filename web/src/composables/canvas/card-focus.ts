@@ -17,7 +17,7 @@ export interface CardRef {
   kind: CardKind
   id: string
 }
-/** The same card can be shown on the canvas or maximized over it. */
+/** The same card can be shown on the canvas, maximized over it or in picture-in-picture. */
 export type CardSurface = 'canvas' | 'maximized' | 'pip'
 
 /** A mounted card, as its shell (CanvasCard) offers it. */
@@ -37,6 +37,11 @@ export interface CardFocusRequest {
   control?: string
   /** The pane a terminal must have focused before it takes the keyboard. */
   paneId?: string
+}
+
+/** An element of any window: events of a detached card come from another realm. */
+export function elementOf(target: EventTarget | null): Element | undefined {
+  return target && 'closest' in target ? (target as Element) : undefined
 }
 
 /** The root of the card an element belongs to; a card's canvas frame counts, resize edges included. */
@@ -98,8 +103,9 @@ export function useCardViews() {
 
   /** The card a press makes active, unless what was pressed takes focus itself. */
   function pressed({ target }: Event) {
-    if (!(target instanceof Element) || focusesItself(target)) return
-    const root = cardRoot(target)
+    const element = elementOf(target)
+    if (!element || focusesItself(element)) return
+    const root = cardRoot(element)
     return root && [...views].find((item) => item.root === root)
   }
   /** Give a card focus now, or once its content is ready, unless the user goes elsewhere first. */
@@ -126,8 +132,8 @@ export function useCardViews() {
     },
     /** Enter on a card's own frame makes it active, as a press does. */
     enter(event: KeyboardEvent) {
-      if (event.key !== 'Enter' || !(event.target instanceof Element)) return
-      if (!event.target.matches('.vue-flow__node')) return
+      const target = elementOf(event.target)
+      if (event.key !== 'Enter' || !target?.matches('.vue-flow__node')) return
       const view = pressed(event)
       if (!view) return
       event.preventDefault()

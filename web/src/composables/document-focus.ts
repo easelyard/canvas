@@ -16,9 +16,7 @@ export function popupOwner(element: Element | null | undefined): Element | undef
   for (let current = element ?? null; current;) {
     const popup = current.closest('[id]')
     if (!popup) break
-    const control = (popup.ownerDocument ?? document).querySelector(
-      `[aria-controls~="${CSS.escape(popup.id)}"]`,
-    )
+    const control = popup.ownerDocument.querySelector(`[aria-controls~="${CSS.escape(popup.id)}"]`)
     if (control) current = owner = control
     else current = popup.parentElement
   }

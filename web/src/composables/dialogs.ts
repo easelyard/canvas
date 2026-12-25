@@ -12,6 +12,8 @@ export async function ask<T>(
   signal?: AbortSignal,
 ): Promise<T | undefined> {
   if (signal?.aborted) return undefined
+  // Dialogs belong to this window, and a card in picture-in-picture may have asked from another.
+  window.focus()
   const dialog = useOverlay().create(component, { destroyOnClose: true })
   const close = () => dialog.close()
   signal?.addEventListener('abort', close)

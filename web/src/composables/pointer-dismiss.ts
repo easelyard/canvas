@@ -3,6 +3,7 @@
 // its trigger afterwards, so a press on a terminal leaves the terminal focused.
 import { computed, type Ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
+import { useCardWindow } from './document-focus.ts'
 
 /** Reka closes a header menu for any press but the canvas's own, which never reach it. */
 export const onlyOnCanvas = {
@@ -15,6 +16,7 @@ export function usePointerDismiss(
   trigger: MaybeComputedElementRef,
   options: { outside?: (event: Event) => boolean } = {},
 ) {
+  const { document } = useCardWindow()
   let dismissed = false
   useEventListener(
     computed(() => (open.value ? document : undefined)),

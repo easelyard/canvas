@@ -13,6 +13,8 @@ import { computed, ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
 import type { DropdownMenuItem, DropdownMenuProps } from '@nuxt/ui/components/DropdownMenu.vue'
 import { cardMenuOpen, useCardMenu } from './card-menu.ts'
+import { elementOf } from './card-focus.ts'
+import { useCardWindow } from '../document-focus.ts'
 import { rememberOrigins } from '../focus-origins.ts'
 import { usePointerDismiss } from '../pointer-dismiss.ts'
 
@@ -75,6 +77,7 @@ export interface CardSurfaceOptions {
 }
 
 export function useCardSurface(options: CardSurfaceOptions) {
+  const { document } = useCardWindow()
   const open = useCardMenu()
   const menuElement = ref<HTMLElement>()
   let preserveInput = false
@@ -94,14 +97,14 @@ export function useCardSurface(options: CardSurfaceOptions) {
       if (preserveInput) event.preventDefault()
       return
     }
-    const active = document.activeElement
-    const inContent = active instanceof HTMLElement && !!active.closest('.card-content')
-    opener = inContent ? active : undefined
+    const active = document.activeElement as HTMLElement | null
+    const inContent = active?.closest('.card-content') ? active : undefined
+    opener = inContent
     preserveInput =
       event.pointerType === 'touch' &&
       !!options.mobile?.() &&
-      inContent &&
-      (active.isContentEditable || active.matches('input,textarea'))
+      !!inContent &&
+      (inContent.isContentEditable || inContent.matches('input,textarea'))
     if (preserveInput) event.preventDefault()
   }
   useEventListener(target, 'pointerdown', pointerOpen)
@@ -116,9 +119,10 @@ export function useCardSurface(options: CardSurfaceOptions) {
       dismissed = true
     },
     onOpenAutoFocus(event: Event) {
-      if (event.target instanceof HTMLElement) {
-        menuElement.value = event.target
-        if (opener) rememberOrigins(event.target, [opener])
+      const menu = elementOf(event.target)
+      if (menu instanceof HTMLElement) {
+        menuElement.value = menu
+        if (opener) rememberOrigins(menu, [opener])
       }
       if (keepsFocus()) event.preventDefault()
     },

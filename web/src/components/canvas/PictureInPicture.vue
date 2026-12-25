@@ -40,7 +40,8 @@ function syncTheme() {
 syncTheme()
 useMutationObserver(document.documentElement, syncTheme, { attributes: true })
 host.title = 'Canvas'
-useEventListener(host, 'pointerdown', focus.press, { capture: true })
+useEventListener(host, 'pointerdown', focus.activate, { capture: true })
+useEventListener(host, 'mousedown', focus.holdFocus, { capture: true })
 useTerminalWindow(target)
 </script>
 <template>
