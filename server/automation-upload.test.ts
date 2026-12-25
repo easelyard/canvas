@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test'
 import { setMachines, type Machines } from './machine.ts'
 import { connectionIdOf } from './model.ts'
 import { storedBlobs } from './test-blobs.ts'
+import { ConnectionOffline } from './connect.ts'
 import { connectFixture } from './test-connect.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
@@ -32,10 +33,11 @@ async function fixture(t: TestContext, firstChunk?: () => void, prefix = '/inbox
   await writeFile(join(f.work, filename), payload)
   await writeFile(join(f.work, 'empty'), '')
   const received: { id: string; name: string; bytes: Buffer }[] = []
-  const refuse = { on: false }
+  const refuse = { on: false, offline: false }
   const machine: Pick<Machines, 'stream'> = {
     async stream(connection, request) {
       assert.equal(request.kind, 'inbox')
+      if (refuse.offline) throw new ConnectionOffline()
       const [server, inbox] = duplexPair()
       const id = connectionIdOf(connection)
       const { name, size } = request
@@ -391,5 +393,29 @@ test('switching automation off on the destination mid-transfer stops the upload'
   ])
   assert.equal(result.code, 1, result.stderr)
   assert.match(result.stderr, /automation is off for one of these connections/u)
+  assert.deepEqual(f.received, [])
+})
+
+test('an upload to a machine with no canvas connect names canvas connect', async (t) => {
+  const f = await fixture(t)
+  const agent = f.start(f.connection.id)
+  f.store.automation.take(agent, f.remote, true)
+  f.refuse.offline = true
+  const outbound = await f.canvas([
+    'automation',
+    'terminals',
+    'upload',
+    f.remote.terminalId,
+    f.filename,
+    '--session',
+    agent.id,
+  ])
+  assert.equal(outbound.code, 1, outbound.stderr)
+  assert.match(outbound.stderr, /receiving machine is not running canvas connect/u)
+  const controller = f.start(f.beta.id)
+  f.store.automation.take(controller, f.local, true)
+  const inbound = await f.canvas(['automation', 'upload', f.filename], 'build-pane')
+  assert.equal(inbound.code, 1, inbound.stderr)
+  assert.match(inbound.stderr, /receiving machine is not running canvas connect/u)
   assert.deepEqual(f.received, [])
 })

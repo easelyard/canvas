@@ -63,6 +63,8 @@ const reasons: Record<string, string> = {
   'automation-invalid-file': 'the inbox cannot accept this file name or size',
   'automation-no-controller': 'run this command in a terminal currently under automation control',
   'automation-transfer-failed': 'file transfer interrupted or refused by the receiving machine',
+  'automation-receiver-offline':
+    'the receiving machine is not running canvas connect; start it there and retry',
   'automation-not-taken': 'take this terminal over first (canvas automation terminals take)',
   'automation-offline': 'that runtime is offline',
   'automation-target-not-found':

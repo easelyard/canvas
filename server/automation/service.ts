@@ -20,6 +20,7 @@ import {
 import { idPattern, parseId, isId, type TerminalRef } from '../../shared/ids.ts'
 import { resolveCli } from '../../shared/settings.ts'
 import { abortable } from '../abortable.ts'
+import { ConnectionOffline } from '../connect.ts'
 import { cliSettingsOf } from '../cli-permissions.ts'
 import { validateInboxFile, writeInboxFile } from '../inbox.ts'
 import { byteReader, endWith, jsonLine } from '../lines.ts'
@@ -611,7 +612,12 @@ export class AutomationService implements Disposable {
         socket.end()
       })
     } catch (error) {
-      endWith(socket, { ok: false, ...refusal(error, 'automation-transfer-failed') })
+      endWith(socket, {
+        ok: false,
+        ...(error instanceof ConnectionOffline
+          ? { reason: 'automation-receiver-offline' }
+          : refusal(error, 'automation-transfer-failed')),
+      })
     } finally {
       clearTimeout(idle)
       socket.off('close', stop)
