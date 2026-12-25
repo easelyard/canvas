@@ -32,7 +32,7 @@ import NoteUploadStatus from './NoteUploadStatus.vue'
 const props = defineProps<
   NoteFileProps & {
     content: string
-    scrollKey: string
+    scrollKey?: string
     placeholder?: string
     canPersist?: () => boolean
     readOnly: boolean
@@ -82,11 +82,12 @@ function blurred() {
 const files = useNoteFiles(editor, props)
 const { attachments, upload } = files
 const clipboard = useNotePaste(editor, files, props)
-useNoteScroll(
-  computed(() => editor()?.view.dom),
-  () => props.scrollKey,
-  () => props.canPersist?.() !== false,
-)
+if (props.scrollKey !== undefined)
+  useNoteScroll(
+    computed(() => editor()?.view.dom),
+    () => props.scrollKey ?? '',
+    () => props.canPersist?.() !== false,
+  )
 // Tiptap reads `editable` only when it is created.
 watch(
   () => props.readOnly,

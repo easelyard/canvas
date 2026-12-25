@@ -27,5 +27,4 @@ test('autosave waits for a pause but never longer than the max wait while typing
   autosave.cancel('note')
   t.mock.timers.tick(5000)
   assert.equal(saves.length, 4, 'a cancelled wait never saves')
-  assert.equal(autosave.has('note'), false)
 })

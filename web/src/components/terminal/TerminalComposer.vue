@@ -144,8 +144,6 @@ defineExpose({
         :content="composer.content"
         :attachments="composer.attachments"
         :owner="owner"
-        :scroll-key="owner.key"
-        :can-persist="() => false"
         :read-only="readOnly"
         :send="send"
         :can-send="ready"

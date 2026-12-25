@@ -92,8 +92,6 @@ useFeatureHeader(() => ({
       <NoteEditor
         ref="editor"
         :owner="owner"
-        :scroll-key="'notes:' + note.id"
-        :can-persist="() => false"
         :attachments="note.attachments ?? []"
         :content="note.content"
         :read-only="held"
