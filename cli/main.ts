@@ -170,6 +170,9 @@ registerAssets(automation, true)
 registerSkills(program)
 
 async function main(args: string[]) {
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error
+  })
   const [major, minor, patch] = process.versions.node.split(/[.-]/).map(Number)
   if (major < 26 || (major === 26 && (minor < 15 || (minor === 15 && patch < 1)))) {
     console.error('Canvas requires Node.js 26.15.1 or newer.')

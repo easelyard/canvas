@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -79,4 +79,24 @@ test('serve refuses an unsupported database and bad settings without a stack or 
     'canvas: Invalid CANVAS_ALLOWED_TRANSPORTS. Use local, ssh or connect.\n',
   )
   assert.equal(existsSync(fresh), false, 'a refused start writes nothing')
+})
+
+test('a command whose output pipe closes early exits cleanly', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'canvas-cli-'))
+  const child = spawn(process.execPath, cliArgs(['skills', 'get', 'core']), {
+    cwd: directory.path,
+    env: {
+      PATH: '/usr/bin:/bin',
+      HOME: directory.path,
+      CANVAS_DATA_DIR: join(directory.path, 'data'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  child.stdout.destroy()
+  let stderr = ''
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (chunk: string) => (stderr += chunk))
+  const code = await new Promise<number | null>((resolve) => child.once('close', resolve))
+  assert.equal(code, 0)
+  assert.equal(stderr, '')
 })
