@@ -42,6 +42,16 @@ test('a device survives sign-out and a new login replaces only its own session',
   assert(!store.access.hasSession(desk.token))
   assert(store.access.hasSession(phone.token))
 
+  // A device signs itself out from its own page, not through the device list.
+  const own = await request(`devices/${desk.deviceId}/logout`, replacement.token, {})
+  assert.equal(own.status, 400)
+  assert(store.access.hasSession(replacement.token))
+
+  // The peer's open event stream ends as soon as its device is signed out.
+  const events = await request('events', replacement.token)
+  assert.equal(events.status, 200)
+  const reader = events.body!.getReader()
+  t.after(() => reader.cancel())
   const loggedOut = await request(`devices/${desk.deviceId}/logout`, phone.token, {})
   assert.equal(loggedOut.status, 200)
   assert(!store.access.hasSession(replacement.token))
@@ -50,5 +60,18 @@ test('a device survives sign-out and a new login replaces only its own session',
     store.presence.list().map((device) => device.id),
     [phone.deviceId],
   )
+  const decoder = new TextDecoder()
+  let ended = false
+  for (let attempt = 0; attempt < 10 && !ended; attempt++) {
+    const result = await Promise.race([
+      reader.read(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('event stream did not end')), 1000),
+      ),
+    ])
+    if (result.done) break
+    ended = decoder.decode(result.value).includes('event: unauthorized')
+  }
+  assert.equal(ended, true, 'the signed-out peer receives event: unauthorized')
   assert.equal((await login(key)).deviceId, desk.deviceId)
 })

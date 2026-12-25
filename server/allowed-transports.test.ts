@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CanvasError } from '../cli/errors.ts'
 import { parseAllowedTransports } from './auth.ts'
+import { ConnectService } from './connect.ts'
+import { Machines } from './machine.ts'
 import { Store } from './state.ts'
 import { testApp } from './test-app.ts'
 
@@ -97,4 +99,56 @@ test('a disabled connection keeps its settings and can be renamed with its runti
   assert.equal(switched.status, 200, 'switching to an allowed transport is permitted')
   const back = await request('PATCH', `/api/connections/${id}`, { transport: 'local' })
   assert.equal(back.status, 403, 'switching to a disabled transport is refused')
+})
+
+test('a disabled local connection is never launched', async (t) => {
+  const store = storeWithTransports('connect')
+  t.after(() => store.close())
+  store.saveConnection({ name: 'Local', transport: 'local' })
+  const connect = new ConnectService()
+  t.after(() => connect.close())
+  const online = t.mock.method(connect, 'online', () => true)
+  const machines = new Machines({
+    store,
+    connect,
+    host: '127.0.0.1',
+    port: 3010,
+    log() {},
+  })
+  t.after(() => machines.close())
+  machines.sync()
+  assert.equal(online.mock.callCount(), 0, 'nothing tries to reach the disabled connection')
+})
+
+test('reset pairing is refused when Connect is disabled or the connection is not Connect', async (t) => {
+  const connectOnly = storeWithTransports('connect')
+  t.after(() => connectOnly.close())
+  connectOnly.access.addSession('browser')
+  const local = connectOnly.saveConnection({ name: 'Local', transport: 'local' })
+  const app = testApp(connectOnly, {
+    terminals: {
+      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+        await afterClose?.()
+      },
+    },
+  })
+  const reset = (application: typeof app, id: string) =>
+    application.request(`http://localhost/api/connections/${id}/reset-pairing`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer browser', 'Content-Type': 'application/json' },
+    })
+  assert.equal((await reset(app, local.id)).status, 400)
+
+  const noConnect = storeWithTransports('local,ssh')
+  t.after(() => noConnect.close())
+  noConnect.access.addSession('browser')
+  const paired = noConnect.saveConnection({ name: 'Paired', transport: 'connect' })
+  const other = testApp(noConnect, {
+    terminals: {
+      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+        await afterClose?.()
+      },
+    },
+  })
+  assert.equal((await reset(other, paired.id)).status, 400)
 })

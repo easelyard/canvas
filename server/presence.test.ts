@@ -153,3 +153,24 @@ test('forgetting signed-out devices preserves history for devices that signed in
     [first],
   )
 })
+
+test('a device is signed out when its session expires', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  // Keep the activity, so the device row stays and only its sign-in status changes.
+  store.updateSettings({ devices: { historyHours: 8760 } })
+  const key = 'key'
+  const id = store.access.addSession('first', key)
+  using stream = store.presence.open('first', () => {})
+  store.presence.update('first', { pageKey: stream.pageKey, profile, view, interaction: true })
+  store.access.removeSession('first')
+  const signedIn = () => store.presence.list().find((device) => device.id === id)?.signedIn
+  assert.equal(signedIn(), false, 'its history outlives the session')
+  store.access.addSession('second', key)
+  assert.equal(signedIn(), true, 'signing in again reuses the device')
+  t.mock.timers.tick(7 * 86_400_000 - 1)
+  assert.equal(signedIn(), true, 'the session is still valid just before it expires')
+  t.mock.timers.tick(2)
+  assert.equal(signedIn(), false, 'the expiry timer signs the device out')
+})
