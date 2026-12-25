@@ -6,6 +6,7 @@ import CardElsewhere from '../canvas/CardElsewhere.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { useMicaCover } from '../../composables/canvas/mica'
+import { useCardWindow } from '../../composables/document-focus'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
 
 // Why a card's terminal is not there to use, with the action that brings it back.
@@ -18,6 +19,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ cancelMaximized: []; reconnect: [] }>()
 const { t } = useI18n()
+// Vue advances transitions on the main window's frames, which stop while its tab is hidden.
+const detached = useCardWindow() !== window
 const loadingCover = ref<HTMLElement>()
 useMicaCover(loadingCover, () => props.firstFrame)
 </script>
@@ -59,7 +62,7 @@ useMicaCover(loadingCover, () => props.firstFrame)
       />
     </div>
   </template>
-  <Transition name="terminal-loading">
+  <Transition name="terminal-loading" :css="!detached">
     <div
       v-if="state === 'loading'"
       ref="loadingCover"

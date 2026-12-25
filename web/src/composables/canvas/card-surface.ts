@@ -120,8 +120,8 @@ export function useCardSurface(options: CardSurfaceOptions) {
     },
     onOpenAutoFocus(event: Event) {
       const menu = elementOf(event.target)
-      if (menu instanceof HTMLElement) {
-        menuElement.value = menu
+      if (menu && 'focus' in menu) {
+        menuElement.value = menu as HTMLElement
         if (opener) rememberOrigins(menu, [opener])
       }
       if (keepsFocus()) event.preventDefault()
