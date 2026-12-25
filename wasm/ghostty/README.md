@@ -1,6 +1,7 @@
 # Ghostty VT WebAssembly
 
-Build the Kitty Graphics-enabled WASI module with Zig 0.17.1 and jq:
+Build the Kitty Graphics-enabled WASI module with Zig 0.17.1, `curl`, `openssl`, `jq`, `patch` and
+`tar`:
 
 ```sh
 ZIG=/path/to/zig npm run build:wasm
