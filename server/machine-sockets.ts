@@ -42,7 +42,8 @@ export class MachineSockets {
   serve(ws: WebSocket) {
     const { store, connect } = this.services
     const refuse = (reason: string) => ws.close(1008, reason)
-    const timer = setTimeout(() => refuse('Authentication required'), FRAME_MS)
+    // A slow link may do better next time; only a refusal makes the machine give up.
+    const timer = setTimeout(() => ws.close(1013, 'Sign-in timed out'), FRAME_MS)
     timer.unref()
     // A protocol error here ends this machine link, never the server.
     ws.on('error', () => {})

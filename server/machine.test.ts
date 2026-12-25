@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { syncBuiltinESMExports } from 'node:module'
 import { test } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import { readConfig } from '../cli/config.ts'
 import { ConnectService } from './connect.ts'
 import { Machines } from './machine.ts'
@@ -96,4 +97,39 @@ exec /bin/sh -c "$arg"
   online = false
   await launched(2)
   machines.close()
+})
+
+test('each failed launch waits longer for the next, and one after a link that held starts over', async (t) => {
+  const store = new Store(':memory:')
+  const machines = new Machines({
+    store,
+    connect: new ConnectService(),
+    host: '127.0.0.1',
+    port: 3010,
+    log: () => {},
+  })
+  /** How long each launch runs, in seconds. The third is a link that held for a minute. */
+  const runs = [0, 0, 60, 0, 0]
+  const launched: number[] = []
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  // The mocked promise timers reach named imports only once the exports are read again.
+  syncBuiltinESMExports()
+  t.after(() => {
+    machines.close()
+    t.mock.timers.reset()
+    syncBuiltinESMExports()
+    store.close()
+  })
+  t.mock.method(performance, 'now', () => Date.now())
+  t.mock.method(machines as unknown as { launch(): Promise<void> }, 'launch', async () => {
+    launched.push(Date.now() / 1000)
+    t.mock.timers.tick(runs[launched.length - 1]! * 1000)
+  })
+  machines.ensure({ id: testConnectionId(), name: 'Alpha', transport: 'local' })
+  while (launched.length < runs.length) {
+    await tick()
+    t.mock.timers.tick(1000)
+    await tick()
+  }
+  assert.deepEqual(launched, [0, 1, 3, 64, 66])
 })

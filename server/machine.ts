@@ -64,6 +64,10 @@ printf 'present\n%s\n' "$sock"`
 
 const run = promisify(execFile)
 
+/** How long to wait before launching again, doubled with each launch that did not hold. */
+const RELAUNCH_MS = 1_000
+const MAX_RELAUNCH_MS = 30_000
+
 interface Launcher {
   key: string
   controller: AbortController
@@ -140,16 +144,18 @@ export class Machines {
 
   /** A replacement foreground can outlive our child. Leave it and its token alone. */
   private async keep(connection: Connection, signal: AbortSignal) {
-    let delay = 1_000
+    let delay = RELAUNCH_MS
     while (!signal.aborted) {
+      const began = performance.now()
       try {
         if (!this.options.connect.online(connection.id)) await this.launch(connection, signal)
       } catch (error) {
         if (signal.aborted) return
         this.options.log('launcher', { connection: connection.id, error: (error as Error).message })
       }
+      if (performance.now() - began > MAX_RELAUNCH_MS) delay = RELAUNCH_MS
       await sleep(delay, undefined, { signal }).catch(() => {})
-      delay = Math.min(delay * 2, 30_000)
+      delay = Math.min(delay * 2, MAX_RELAUNCH_MS)
     }
   }
 

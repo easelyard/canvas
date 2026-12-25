@@ -63,6 +63,15 @@ test('a machine says nothing before its token, and then only what a machine says
   assert.equal(await refusal(auth, { ...hello, build: undefined }), 'Invalid hello')
 })
 
+test('a machine too slow to sign in is let go to try again, not refused', async (t) => {
+  const { dial } = await fixture(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { closed } = await dial()
+  t.mock.timers.tick(5_000)
+  const [code] = await closed
+  assert.equal(code, 1013)
+})
+
 test("a command is served as its token's connection, once the machine was answered", async (t) => {
   const { dial, auth } = await fixture(t)
   const { answers, closed } = await dial(auth, { type: 'hello', role: 'command', build })
