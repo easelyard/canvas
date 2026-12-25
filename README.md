@@ -27,26 +27,16 @@ alongside notes and files on a canvas. Herdr keeps your processes running when y
 
 ## Quick start
 
-Canvas runs on Linux, macOS and Windows with Node.js 26.15.1 or newer.
+Requires Node.js 26.15.1 or newer on Linux, macOS or Windows.
 
 ```sh
 npm install --global @easelyard/canvas
 canvas serve
 ```
 
-Open <http://127.0.0.1:3010>. On first start Canvas creates the `canvas` account and prints the path
-of a private file holding its `initialPassword`. Sign in and change the password from the account
-menu. Anyone with access to this account can operate your terminals. Keep the server on loopback
-until you have secured remote access.
-
-Start a herdr session and add a machine in **Connections**, then open a window from Overview or
-place it on a canvas. See the [documentation](https://canvas.easelyard.com/en/) for remote access,
-deployment and configuration.
-
-## Upgrades
-
-Back up the entire data directory before upgrading, keeping the database and files together.
-Canvas 1.0 cannot open 0.x data; use a fresh data directory to try it.
+Open <http://127.0.0.1:3010> and sign in as `canvas`. The first `canvas serve` prints the path to
+a private file containing the initial password. See the
+[documentation](https://canvas.easelyard.com/en/) for connections and configuration.
 
 ## Working from source
 
