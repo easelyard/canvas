@@ -2,7 +2,7 @@ export default {
   pictureInPicture: 'Picture-in-picture',
   inPip: 'Open in picture-in-picture',
   transportDisabled: 'Disabled by server',
-  concurrentText: 'Concurrent edits were kept. Review the text before sending.',
+  concurrentText: 'Concurrent edits were kept. Review the text.',
   layoutEdit: 'Adjust layout',
   layoutApply: 'Apply',
   layoutSelect: 'Select card',
