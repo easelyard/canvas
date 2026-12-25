@@ -140,11 +140,8 @@ export const useSessionStore = defineStore('session', () => {
       deviceId.value = session.deviceId
       username.value = session.username
       if (authenticated.value) await workspace.load()
-    } catch (reason) {
-      if (current === activation && isCurrentApi(context)) {
-        if (!authenticated.value) unavailable.value = true
-        else failure.value = reason
-      }
+    } catch {
+      if (current === activation && isCurrentApi(context)) unavailable.value = true
     } finally {
       if (current === activation) checking.value = false
     }
