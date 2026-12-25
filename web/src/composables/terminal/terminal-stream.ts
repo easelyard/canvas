@@ -33,7 +33,7 @@ import {
   inputElement,
   online,
   setState,
-  shown,
+  isShown,
   takenOver,
   type CompletionFrame,
   type Session,
@@ -58,7 +58,7 @@ export function refreshUploads(session: Session) {
   const connection = session.connection
   // A picker may deliver its change event while the page is still hidden.
   // Probe this connection only after return, without spending background retry time.
-  if (session.uploadUnverified && !session.pickerPing && shown(session) && online(session)) {
+  if (session.uploadUnverified && !session.pickerPing && isShown(session) && online(session)) {
     const id = uuid()
     const timer = setTimeout(() => {
       if (session.pickerPing?.id !== id || session.connection !== connection) return
@@ -407,7 +407,7 @@ export async function connect(session: Session, probe: boolean) {
       return
     }
   }
-  if (session.connectionRevision !== revision || !shown(session)) return
+  if (session.connectionRevision !== revision || !isShown(session)) return
   const connection: TerminalConnection = openTerminalConnection(
     context,
     session.target,
@@ -460,7 +460,7 @@ export function terminalVisibilityChanged(session: Session) {
     // Keep healthy connections alive. Pending authentication and handshakes are
     // restarted in the foreground instead of timing out behind the user.
     if (session.state.status !== 'connected') disconnect(session)
-  } else if (shown(session)) {
+  } else if (isShown(session)) {
     if (session.state.status === 'connected') {
       if (session.connection?.open) session.reconnect.connected()
       else connectionFailed(session)

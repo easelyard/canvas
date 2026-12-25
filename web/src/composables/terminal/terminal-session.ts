@@ -105,7 +105,7 @@ export interface Session {
   /** The host's content box from its ResizeObserver; reading it never forces layout. */
   available?: { width: number; height: number }
   viewVisible?: boolean
-  /** The host's whole box is in the viewport. */
+  /** The host intersects the viewport. */
   onScreen?: boolean
   reportedVisible?: boolean
   reportedFocused?: boolean
@@ -193,12 +193,12 @@ export function inputElement(session: Session) {
   return session.mobile ? session.mobileInput?.element : session.desktopInput?.element
 }
 /** A host shows the window, and the window that host is in is shown. */
-export function shown(session: Session) {
+export function isShown(session: Session) {
   return !!session.host?.isConnected && !session.surface.ownerDocument.hidden
 }
 /** Some window shows a terminal. */
 export function anyShown() {
-  for (const session of sessions.values()) if (shown(session)) return true
+  for (const session of sessions.values()) if (isShown(session)) return true
   return false
 }
 /** This view's input has the keyboard. */

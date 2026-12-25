@@ -30,7 +30,7 @@ import {
   maximizedElsewhere,
   online,
   setState,
-  shown,
+  isShown,
   type Session,
 } from './terminal-session.ts'
 import { TerminalSelection } from './terminal-selection.ts'
@@ -156,7 +156,7 @@ export function createSession(
       copyError: (clipboardError) => setState(session, { clipboardError }),
     }),
     reconnect: new TerminalReconnect({
-      active: () => shown(session),
+      active: () => isShown(session),
       connect: (probe) => void connect(session, probe),
       waiting: (attempt) =>
         setState(session, {
