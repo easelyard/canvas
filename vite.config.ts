@@ -14,6 +14,39 @@ import { katexStylesheet, woff2Only } from './scripts/katex.ts'
 
 const buildInfo = readBuildInfo()
 
+// One hover overlay for every form field, select and menu variant that keeps its colour.
+const field = {
+  variants: {
+    variant: {
+      soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
+      ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
+    },
+  },
+}
+const select = {
+  variants: {
+    variant: {
+      outline: 'hover:bg-inverted/10',
+      subtle: 'hover:bg-inverted/10',
+      soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
+      ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
+    },
+  },
+  compoundVariants: [
+    { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
+  ],
+}
+const menu = {
+  variants: {
+    active: {
+      false: {
+        item: 'data-highlighted:before:bg-inverted/10 data-[state=open]:before:bg-inverted/10',
+      },
+    },
+  },
+  compoundVariants: [{ active: true, class: { item: 'before:bg-inverted/10' } }],
+}
+
 let noticeFiles = 0
 /** Lists the modules of a built frontend bundle for the third-party notices the build writes. */
 function noticeModules(): Plugin {
@@ -113,86 +146,18 @@ export default defineConfig({
             { active: true, color: 'neutral', variant: 'soft', class: 'bg-inverted/10' },
           ],
         },
-        input: {
-          variants: {
-            variant: {
-              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
-              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
-            },
-          },
-        },
-        textarea: {
-          variants: {
-            variant: {
-              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
-              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
-            },
-          },
-        },
-        select: {
-          variants: {
-            variant: {
-              outline: 'hover:bg-inverted/10',
-              subtle: 'hover:bg-inverted/10',
-              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
-              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
-            },
-          },
-          compoundVariants: [
-            { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
-          ],
-        },
-        selectMenu: {
-          variants: {
-            variant: {
-              outline: 'hover:bg-inverted/10',
-              subtle: 'hover:bg-inverted/10',
-              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
-              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
-            },
-          },
-          compoundVariants: [
-            { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
-          ],
-        },
-        inputMenu: {
-          variants: {
-            variant: {
-              outline: 'hover:bg-inverted/10',
-              subtle: 'hover:bg-inverted/10',
-              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
-              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
-            },
-          },
-          compoundVariants: [
-            { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
-          ],
-        },
+        input: field,
+        textarea: field,
+        select,
+        selectMenu: select,
+        inputMenu: select,
         listbox: {
           compoundVariants: [
             { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
           ],
         },
-        dropdownMenu: {
-          variants: {
-            active: {
-              false: {
-                item: 'data-highlighted:before:bg-inverted/10 data-[state=open]:before:bg-inverted/10',
-              },
-            },
-          },
-          compoundVariants: [{ active: true, class: { item: 'before:bg-inverted/10' } }],
-        },
-        contextMenu: {
-          variants: {
-            active: {
-              false: {
-                item: 'data-highlighted:before:bg-inverted/10 data-[state=open]:before:bg-inverted/10',
-              },
-            },
-          },
-          compoundVariants: [{ active: true, class: { item: 'before:bg-inverted/10' } }],
-        },
+        dropdownMenu: menu,
+        contextMenu: menu,
         tree: {
           compoundVariants: [
             { selected: false, disabled: false, class: { link: 'hover:before:bg-inverted/10' } },
