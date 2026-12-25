@@ -283,8 +283,83 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   assert.deepEqual(grids[1], { cols: 144, rows: 40 })
   const before = store.snapshot()
   assert.throws(() =>
-    store.canvases.applyLayout(id, [{ id: terminalId, width: 1300, expected: { width: 999 } }]),
+    store.canvases.applyLayout(id, [
+      { id: terminalId, width: 1300, expected: { width: 999, height: 599 } },
+    ]),
   )
   assert.deepEqual(store.snapshot(), before)
   assert.deepEqual(flags, [true, true], 'rolled-back layout edits emit no geometry event')
+})
+
+test('a held terminal keeps its size in a layout batch while other cards are saved', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'canvas-held-layout-')),
+    store = new Store(join(dir, 'state.db'))
+  const app = testApp(store)
+  store.access.addSession('test')
+  t.after(() => {
+    store.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const request = (path: string, method = 'GET', body?: unknown) =>
+    app.request(`http://localhost${path}`, {
+      method,
+      headers: {
+        Host: 'localhost',
+        Authorization: 'Bearer test',
+        'Content-Type': 'application/json',
+        'Canvas-Write': `test.${++writes}`,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  const connectionId = testConnectionId(),
+    runtimeId = testRuntimeId()
+  store.saveConnection({ id: connectionId, name: 'Connection', transport: 'local' })
+  store.saveRuntime({ id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
+  const terminalId = store.directory.register(runtimeId, 'space', 'window', 'Build')
+  const created = await request('/api/canvases', 'POST', {
+    name: 'Held',
+    nodes: [
+      { id: terminalId, type: 'terminal', x: 10, y: 20, width: 900, height: 600 },
+      createTestNote(store, {
+        title: 'Notes',
+        content: 'stay',
+        x: 0,
+        y: 0,
+        width: 300,
+        height: 200,
+      }),
+    ],
+  })
+  assert.equal(created.status, 201)
+  const canvas = (await created.json()) as Canvas
+  const note = canvas.nodes.find((node) => node.type === 'note')!
+  const initial = store.canvases.windowSize(terminalId)
+  const session = store.automation.start('Agent', connectionId, undefined, undefined, '')
+  store.automation.take(session, { terminalId, connection: 'Connection', window: 'window' }, false)
+  // A resize of the held terminal and a move of another card arrive as one batch.
+  const saved = await request(`/api/canvases/${canvas.id}/layout`, 'PATCH', {
+    nodes: [
+      { id: terminalId, width: 700, height: 400, expected: { width: 999, height: 599 } },
+      { id: note.id, x: 80, y: 90 },
+    ],
+  })
+  assert.equal(saved.status, 200)
+  const answer = ((await saved.json()) as { stored: Canvas }).stored
+  assert.deepEqual(store.canvases.windowSize(terminalId), initial, 'the held size is unchanged')
+  assert.equal(answer.nodes.find((node) => node.id === terminalId)!.width, initial.width)
+  assert.equal(answer.nodes.find((node) => node.id === note.id)!.x, 80)
+  assert.equal(answer.nodes.find((node) => node.id === note.id)!.y, 90)
+  // Only the held size is ignored: the terminal may still move, and after release it resizes.
+  const moved = await request(`/api/canvases/${canvas.id}/layout`, 'PATCH', {
+    nodes: [{ id: terminalId, x: 50, width: 710, height: 410 }],
+  })
+  assert.equal(moved.status, 200)
+  assert.equal(store.canvases.get(canvas.id)!.nodes.find((node) => node.id === terminalId)!.x, 50)
+  assert.deepEqual(store.canvases.windowSize(terminalId), initial)
+  store.automation.release({ terminalId }, 'release')
+  const released = await request(`/api/canvases/${canvas.id}/layout`, 'PATCH', {
+    nodes: [{ id: terminalId, width: 710, height: 410 }],
+  })
+  assert.equal(released.status, 200)
+  assert.deepEqual(store.canvases.windowSize(terminalId), { width: 710, height: 410 })
 })

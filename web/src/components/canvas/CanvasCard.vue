@@ -183,6 +183,7 @@ function resizeEnd() {
     :kind="layoutKind ?? kind"
     :width="data.width"
     :height="data.height"
+    :unresizable="unresizable"
   />
 </template>
 

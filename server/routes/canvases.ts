@@ -175,8 +175,14 @@ export const canvasesApi = new Hono<AppEnv>()
         : `layout/${id}/${node.id}`
     }
     const fresh = nodes.flatMap((node): LayoutUpdate[] => {
+      const card = canvas.nodes.find((item) => item.id === node.id)
+      // A taken-over terminal keeps the size automation set; the answer returns it to the page.
+      const held =
+        card && isTerminalNode(card) && store.automation.takeover({ terminalId: card.id })
       const fields = writtenFields(node).filter(
-        (field) => order.fresh(mark, subject(node, field), [field]).length,
+        (field) =>
+          !(held && (field === 'width' || field === 'height')) &&
+          order.fresh(mark, subject(node, field), [field]).length,
       )
       if (!fields.length) return []
       return [

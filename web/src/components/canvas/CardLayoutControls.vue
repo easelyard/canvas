@@ -15,6 +15,7 @@ const props = defineProps<{
   label: string
   width: number
   height: number
+  unresizable?: boolean
 }>()
 const { editing, busy, selected: selectedId, resizeStart, resizeEnd } = useCanvasScene().layout
 const { viewport } = useVueFlow()
@@ -55,7 +56,7 @@ const icons = {
       <span class="layout-title" :title="label">{{ label }}</span>
       <UIcon :name="icons[kind]" class="layout-kind" />
     </div>
-    <template v-if="selected && !busy">
+    <template v-if="selected && !busy && !unresizable">
       <NodeResizeControl
         v-for="position in handles"
         :key="position"
