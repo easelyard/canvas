@@ -79,24 +79,6 @@ const NO_STYLE: CellStyle = { attrs: 0, fg: -1, bg: -1, underline: -1, link: 0 }
 /** Layout pixels, per whole pixel of ratio, that a row runs on under the next. */
 const UNDER = 4
 
-// A hidden window must not delay the visible window or flush its work.
-const queues = new WeakMap<Window, Set<CellPainter>>()
-function schedule(painter: CellPainter) {
-  const view = painter.element.ownerDocument.defaultView
-  if (!view) return
-  const queue = queues.get(view)
-  if (queue) {
-    queue.add(painter)
-    return
-  }
-  const pending = new Set([painter])
-  queues.set(view, pending)
-  view.requestAnimationFrame(() => {
-    queues.delete(view)
-    for (const each of pending) each.flush()
-  })
-}
-
 /**
  * Paints a screen of cells as DOM rows. It runs no terminal emulation and keeps no copy of the
  * screen: told which rows changed, it reads them from the mirror, and reports cells and links back.
@@ -106,7 +88,7 @@ function schedule(painter: CellPainter) {
  */
 export class CellPainter {
   readonly element: HTMLDivElement
-  private readonly graphics = new CellGraphics(() => schedule(this))
+  private readonly graphics = new CellGraphics(() => this.schedule())
   private readonly paneBackgrounds = document.createElement('div')
   private paneRows: HTMLDivElement[] = []
   private readonly backgrounds = document.createElement('div')
@@ -124,7 +106,7 @@ export class CellPainter {
   private stale = true
   private sized = false
   private focused = false
-  private disposed = false
+  private cancelPaint?: () => void
 
   private paints: (CellPaint | undefined)[] = []
   private palette: readonly number[]
@@ -214,13 +196,25 @@ export class CellPainter {
       this.dirty = new Array<boolean>(screen.rows).fill(true)
       this.sized = false
     } else for (const y of change.rows) this.dirty[y] = true
-    schedule(this)
+    this.schedule()
+  }
+
+  private schedule() {
+    const view = this.element.ownerDocument.defaultView
+    if (this.cancelPaint || !view) return
+    const frame = view.requestAnimationFrame(() => {
+      this.cancelPaint = undefined
+      this.flush()
+    })
+    this.cancelPaint = () => {
+      view.cancelAnimationFrame(frame)
+      this.cancelPaint = undefined
+    }
   }
 
   /** Release window listeners and pending work before the surface changes hands. */
   detach() {
-    const view = this.element.ownerDocument.defaultView
-    if (view) queues.get(view)?.delete(this)
+    this.cancelPaint?.()
     this.pointerLeft()
   }
 
@@ -237,7 +231,7 @@ export class CellPainter {
       this.element.dataset.imageUnderlay = String(layered)
       this.dirty.fill(true)
     }
-    schedule(this)
+    this.schedule()
   }
 
   setFont(font: CellFontOptions) {
@@ -248,7 +242,7 @@ export class CellPainter {
   /** Measures the cell again before the next paint: the pixel ratio or a CSS zoom changed. */
   refreshMetrics() {
     this.stale = true
-    if (this.screen.revision >= 0) schedule(this)
+    if (this.screen.revision >= 0) this.schedule()
     else if (this.font) this.measure()
   }
 
@@ -258,7 +252,7 @@ export class CellPainter {
     this.paints = []
     this.applyTheme()
     this.dirty.fill(true)
-    if (this.screen.revision >= 0) schedule(this)
+    if (this.screen.revision >= 0) this.schedule()
   }
 
   /** Whether this grid has the keyboard: without it the cursor is an outline and does not blink. */
@@ -345,10 +339,10 @@ export class CellPainter {
     }
   }
 
-  /** Paints now what would otherwise wait for the next animation frame. */
-  flush() {
+  /** Paints the frame asked for. */
+  private flush() {
     const { screen } = this
-    if (this.disposed || screen.revision < 0) return
+    if (screen.revision < 0) return
     const font = this.measure()
     if (!this.sized) {
       const style = this.element.style
@@ -381,7 +375,6 @@ export class CellPainter {
   }
 
   dispose() {
-    this.disposed = true
     this.graphics.dispose()
     this.detach()
     this.element.removeEventListener('mousemove', this.pointerMoved)

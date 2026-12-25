@@ -12,8 +12,13 @@ import { CellPainter, type CellPainterOptions, type CellScreen } from './cell-pa
 
 /** Just enough of an element for the painter: a tree, inline styles and events. */
 class FakeElement extends EventTarget {
+  private doc: unknown
+  constructor(doc: unknown) {
+    super()
+    this.doc = doc
+  }
   get ownerDocument() {
-    return document
+    return this.doc
   }
   parent: FakeElement | undefined
   children: (FakeElement | string)[] = []
@@ -55,6 +60,7 @@ class FakeElement extends EventTarget {
       if (typeof node === 'string') continue
       node.remove()
       node.parent = this
+      node.doc = this.doc
     }
     return nodes
   }
@@ -80,6 +86,11 @@ class FakeElement extends EventTarget {
     parent.adopt([node])
     parent.children.splice(parent.children.indexOf(this) + 1, 0, node)
   }
+  replaceWith(...nodes: FakeElement[]) {
+    const parent = this.parent!
+    parent.adopt(nodes)
+    parent.children.splice(parent.children.indexOf(this), 1, ...nodes)
+  }
   remove() {
     if (!this.parent) return
     this.parent.children.splice(this.parent.children.indexOf(this), 1)
@@ -92,25 +103,28 @@ class FakeElement extends EventTarget {
 
 /** A page whose fonts are 8.4 by 18 px, where CJK is twice as wide. */
 function page(t: TestContext, ratio = 1) {
-  const body = new FakeElement()
-  Object.defineProperty(body, 'isConnected', { value: true })
-  const frames: (() => void)[] = []
+  const frames: { run: () => void; cancelled: boolean }[] = []
   const measured: string[] = []
-  const globals: Record<string, unknown> = {
-    document: {
-      get defaultView() {
-        return window
-      },
-      createElement: () => new FakeElement(),
-      body,
+  const view = Object.assign(new EventTarget(), {
+    devicePixelRatio: ratio,
+    requestAnimationFrame: (run: () => void) => {
+      const frame = { run, cancelled: false }
+      frames.push(frame)
+      return frame
     },
-    window: Object.assign(new EventTarget(), {
-      devicePixelRatio: ratio,
-      requestAnimationFrame: (cb: () => void) => frames.push(cb),
-    }),
+    cancelAnimationFrame: (frame: { cancelled: boolean }) => (frame.cancelled = true),
+  })
+  const document: Record<string, unknown> = {
+    defaultView: view,
+    createElement: () => new FakeElement(document),
+  }
+  const body = new FakeElement(document)
+  document.body = body
+  Object.defineProperty(body, 'isConnected', { value: true })
+  const globals: Record<string, unknown> = {
+    document,
+    window: view,
     getComputedStyle: () => ({ borderTopWidth: `${1 / ratio}px` }),
-    matchMedia: () => new EventTarget(),
-    requestAnimationFrame: (callback: () => void) => frames.push(callback),
     OffscreenCanvas: class {
       getContext() {
         return {
@@ -147,8 +161,39 @@ function page(t: TestContext, ratio = 1) {
     body,
     measured,
     /** Runs the animation frame, if one was asked for. */
-    frame: () => frames.splice(0).forEach((callback) => callback()),
+    frame: () =>
+      frames.splice(0).forEach((frame) => {
+        if (!frame.cancelled) frame.run()
+      }),
     pending: () => frames.length,
+    /** Another window's page, which has animation frames of its own. */
+    other() {
+      const otherFrames: { run: () => void; cancelled: boolean }[] = []
+      const otherWindow = Object.assign(new EventTarget(), {
+        devicePixelRatio: ratio,
+        requestAnimationFrame: (run: () => void) => {
+          const frame = { run, cancelled: false }
+          otherFrames.push(frame)
+          return frame
+        },
+        cancelAnimationFrame: (frame: { cancelled: boolean }) => (frame.cancelled = true),
+      })
+      const otherDocument: Record<string, unknown> = {
+        defaultView: otherWindow,
+        createElement: () => new FakeElement(otherDocument),
+      }
+      const otherBody = new FakeElement(otherDocument)
+      otherDocument.body = otherBody
+      Object.defineProperty(otherBody, 'isConnected', { value: true })
+      return {
+        body: otherBody,
+        frame: () =>
+          otherFrames.splice(0).forEach((frame) => {
+            if (!frame.cancelled) frame.run()
+          }),
+        pending: () => otherFrames.length,
+      }
+    },
   }
 }
 
@@ -257,6 +302,42 @@ test('a frame is painted in the next animation frame and reported once', (t) => 
   assert.equal(root.attributes.get('aria-live'), 'off')
   painter.dispose()
   assert.equal(root.parent, undefined)
+})
+
+test('a painter moved to another window paints from that window only', (t) => {
+  const dom = page(t)
+  const other = dom.other()
+  const painted: number[] = []
+  const { painter, frame, patch } = mount(dom.body, {
+    onPaint: (revision) => painted.push(revision),
+  })
+  frame([line('one')])
+  dom.frame()
+  other.body.appendChild(fake(painter.element))
+  painter.documentChanged()
+  patch(2, { 0: line('two') })
+  assert.equal(dom.pending(), 0, 'the first window has nothing to paint')
+  assert.equal(other.pending(), 1)
+  other.frame()
+  assert.deepEqual(painted, [1, 2])
+  assert.equal(rowsOf(painter)[0]!.textContent, 'two')
+  painter.dispose()
+})
+
+test('detaching or disposing a painter drops the paint it asked for', (t) => {
+  const dom = page(t)
+  const painted: number[] = []
+  const { painter, frame } = mount(dom.body, {
+    onPaint: (revision) => painted.push(revision),
+  })
+  frame([line('one')])
+  painter.detach()
+  dom.frame()
+  assert.deepEqual(painted, [])
+  painter.update({ frame: true, rows: [0] })
+  painter.dispose()
+  dom.frame()
+  assert.deepEqual(painted, [], 'a disposed painter paints nothing')
 })
 
 test('changed rows alone are repainted', (t) => {
