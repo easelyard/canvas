@@ -1,15 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useCardWindow } from '../composables/document-focus'
 import { useReducedMotion } from '../composables/reduced-motion'
 
 // Pin leaving tools to the stationary edge while the remaining tools slide into place.
 // Header actions align right and the floating canvas toolbar aligns left.
 const { still, anchor = 'right' } = defineProps<{ still?: boolean; anchor?: 'left' | 'right' }>()
 const reduced = useReducedMotion()
+// Vue advances transitions on the main window's frames, which stop while its tab is hidden.
+const detached = useCardWindow() !== window
+const instant = computed(() => still || detached || reduced.value)
 
 // Vue removes siblings in sequence. Measure them together before the first one leaves flex layout.
 const boxes = new Map<Element, { x: number; top: number; width: number }>()
 function pin(element: Element) {
-  if (still || reduced.value || !element.parentElement) return
+  if (instant.value || !element.parentElement) return
   if (!boxes.size) {
     const row = element.parentElement
     for (const item of row.children) {
@@ -31,11 +36,7 @@ function pin(element: Element) {
 </script>
 
 <template>
-  <TransitionGroup
-    :name="reduced || still ? '' : 'tool'"
-    :css="!reduced && !still"
-    @before-leave="pin"
-  >
+  <TransitionGroup :name="instant ? '' : 'tool'" :css="!instant" @before-leave="pin">
     <slot />
   </TransitionGroup>
 </template>

@@ -9,7 +9,7 @@ import { keepWindow } from '../../composables/automation/actions'
 import { useCanvasJumps } from '../../composables/canvas/canvas-jumps'
 import { useMicaCover } from '../../composables/canvas/mica'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { useDocumentFocus } from '../../composables/document-focus'
+import { useCardWindow, useDocumentFocus } from '../../composables/document-focus'
 import { setCaptureVisible } from '../../composables/terminal/capture'
 import { useCapturedApp } from '../../composables/terminal/captured-app'
 import { useMountedTerminal } from '../../composables/terminal/mounted-terminal'
@@ -144,6 +144,8 @@ function focusContent() {
   else if (panels.shown.value) (composer.value ?? assetsPanel.value)?.focus()
   else terminal.value?.focus()
 }
+// Vue advances transitions on the main window's frames, which stop while its tab is hidden.
+const detached = useCardWindow() !== window
 const { activeElement, windowFocused } = useDocumentFocus()
 const inputFocused = computed(
   () =>
@@ -404,7 +406,7 @@ function keepKeyboard(event: PointerEvent) {
       >
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
       </CardContent>
-      <Transition name="terminal-composer">
+      <Transition name="terminal-composer" :css="!detached">
         <TerminalAssets
           v-if="panels.shown.value === 'assets'"
           ref="assetsPanel"
@@ -414,7 +416,7 @@ function keepKeyboard(event: PointerEvent) {
           @close="panels.close(true)"
         />
       </Transition>
-      <Transition name="terminal-composer">
+      <Transition name="terminal-composer" :css="!detached">
         <TerminalComposer
           v-if="panels.shown.value === 'composer'"
           ref="composer"
