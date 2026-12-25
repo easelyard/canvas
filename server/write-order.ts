@@ -30,8 +30,12 @@ interface Hunk {
 /** Beyond this, a rewrite is shown as separate sections rather than diffed. */
 const MAX_CHANGED_LINES = 2000
 
-/** Lines without their newline. */
-const lines = (text: string) => text.split('\n')
+/** Lines without their newline. A trailing newline leaves an empty paragraph to type into. */
+function lines(text: string) {
+  const split = text.split('\n')
+  if (split.length > 1 && split.at(-1) === '') split.pop()
+  return split
+}
 
 /** The lines `text` changed from `base`, or nothing when too many changed. */
 function changes(base: string[], text: string[]): Hunk[] | undefined {
@@ -56,21 +60,31 @@ function changes(base: string[], text: string[]): Hunk[] | undefined {
     }
     hunk ??= { from: at, to: at, lines: [] }
     // util.diff marks a line of the first text 1, a line of the second -1.
-    if (op === 1) hunk.to++
-    else hunk.lines.push(line)
+    if (op === 1) {
+      hunk.to++
+      at++
+    } else hunk.lines.push(line)
   }
   if (hunk) hunks.push(hunk)
   return hunks
 }
 
+const isInsertion = (hunk: Hunk) => hunk.from === hunk.to
+
+/** The lines both arrays start with. */
+function commonPrefix(one: string[], other: string[]) {
+  let length = 0
+  while (length < one.length && length < other.length && one[length] === other[length]) length++
+  return length
+}
+
 /**
  * Apply the lines each side changed when those lines do not overlap. Lines both sides added at
- * one point follow each other; anything overlapping yields nothing, for separate sections.
+ * one point follow each other; an insertion that repeats the start of the other side's change is
+ * kept once; anything overlapping yields nothing, for separate sections.
  */
 function mergeChanges(base: string, local: string, current: string) {
   const baseLines = lines(base)
-  // A trailing newline leaves an empty paragraph to type into, not a line to match.
-  if (base.endsWith('\n')) baseLines.pop()
   const mine = changes(baseLines, lines(local)),
     theirs = changes(baseLines, lines(current))
   if (!mine || !theirs) return
@@ -82,10 +96,22 @@ function mergeChanges(base: string, local: string, current: string) {
   for (const { hunk } of ordered) {
     const last = merged.at(-1)
     if (!last) merged.push({ ...hunk, lines: [...hunk.lines] })
+    else if (
+      last.from === hunk.from &&
+      last.to === hunk.to &&
+      last.lines.join('\n') === hunk.lines.join('\n')
+    )
+      continue
     else if (hunk.from < last.to) return
-    else if (last.from === last.to && hunk.from === hunk.to && hunk.from === last.from)
-      last.lines.push(...hunk.lines)
-    else merged.push({ ...hunk, lines: [...hunk.lines] })
+    else if (isInsertion(last) && isInsertion(hunk) && hunk.from === last.from)
+      last.lines.push(...hunk.lines.filter((line) => !last.lines.includes(line)))
+    else if (isInsertion(last) && hunk.from === last.from) {
+      const shared = commonPrefix(last.lines, hunk.lines)
+      if (shared) {
+        last.lines.push(...hunk.lines.slice(shared))
+        last.to = hunk.to
+      } else merged.push({ ...hunk, lines: [...hunk.lines] })
+    } else merged.push({ ...hunk, lines: [...hunk.lines] })
   }
   const result: string[] = []
   let at = 0
@@ -94,7 +120,9 @@ function mergeChanges(base: string, local: string, current: string) {
     at = to
   }
   result.push(...baseLines.slice(at))
-  return result.join('\n')
+  const text = result.join('\n')
+  // Both sides kept the empty paragraph a trailing newline leaves.
+  return local.endsWith('\n') && current.endsWith('\n') ? text + '\n' : text
 }
 
 /** The browser page that sent a write, and the write's position among that page's writes. */
