@@ -430,7 +430,11 @@ export async function upload(
     await answer()
     const received: string[] = []
     for (const [i, source] of paths.entries()) {
-      await sendFile(socket, source, files[i]!.size)
+      await sendFile(
+        socket,
+        { path: source, label: source, size: files[i]!.size },
+        { lines, read: answer },
+      )
       const reply = await answer()
       if (typeof reply.path !== 'string') throw new CanvasError('missing inbox path')
       received.push(reply.path)

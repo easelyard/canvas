@@ -238,3 +238,22 @@ test('an Asset pull that keeps moving is not cut off by the idle limit', async (
   assert.equal(JSON.parse(line!).ok, true)
   assert(Buffer.from(file.join('\n'), 'latin1').equals(bytes), 'the whole file arrived')
 })
+
+test(
+  'a push refused mid-file says why instead of reporting a closed connection',
+  { timeout: 15_000 },
+  async (t) => {
+    const f = await connectFixture(t)
+    await writeFile(join(f.work, 'big'), randomBytes(24_000_000))
+    f.files.receive = (async (bytes: AsyncIterable<Uint8Array>) => {
+      for await (const chunk of bytes) throw new Error(`ENOSPC after ${chunk.length} bytes`)
+      throw new Error('ENOSPC')
+    }) as unknown as typeof f.files.receive
+    const started = Date.now()
+    const result = await f.canvas(['assets', 'push', 'big'], 'build-pane')
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /Canvas could not complete this request/u)
+    assert.doesNotMatch(result.stderr, /Canvas connection closed/u)
+    assert.ok(Date.now() - started < 5_000, 'the refusal stops the upload instead of draining it')
+  },
+)

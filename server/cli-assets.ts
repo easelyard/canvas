@@ -2,7 +2,7 @@
 import type { Duplex } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { AutomationService } from './automation/service.ts'
-import { byteReader, jsonLine } from './lines.ts'
+import { byteReader, endWith, jsonLine } from './lines.ts'
 import { AssetConflict, assetPath, selected, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { connectionKey, type Connection } from './model.ts'
@@ -64,7 +64,7 @@ export async function serveAssetRequest(
     if (!socket.destroyed) socket.write(jsonLine(value))
   }
   const fail = (reason: string, extra: object = {}) =>
-    void socket.end(jsonLine({ ok: false, reason, ...extra }))
+    endWith(socket, { ok: false, reason, ...extra })
   /** The Asset a request names, if it exists and the connection may reach it; else refused. */
   const reach = (id: unknown) => {
     const found = typeof id === 'string' ? records.get(id) : undefined
@@ -317,6 +317,6 @@ export async function serveAssetRequest(
         return fail('asset-invalid')
     }
   } catch {
-    if (!socket.destroyed) fail('asset-failed')
+    fail('asset-failed')
   }
 }

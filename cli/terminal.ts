@@ -257,17 +257,36 @@ export class Lines {
   }
 }
 
+export interface OutgoingFile {
+  /** Where to read it on this machine. */
+  path: string
+  /** How the caller named it, for messages. */
+  label: string
+  size: number
+}
+
 /** Send exactly the bytes announced in the command header, respecting socket backpressure. */
-export async function sendFile(socket: Duplex, source: string, size: number) {
-  await using handle = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW)
+export async function sendFile(
+  socket: Duplex,
+  { path: source, label, size }: OutgoingFile,
+  reply?: { lines: Lines; read: () => Promise<unknown> },
+) {
+  const handle = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => {
+    throw new CanvasError(`cannot read ${json(label)}`)
+  })
+  await using opened = handle
   let sent = 0
-  for await (const chunk of handle.createReadStream({
+  for await (const chunk of opened.createReadStream({
     autoClose: false,
   }) as AsyncIterable<Buffer>) {
     sent += chunk.length
-    if (sent > size) throw new CanvasError(`${word(source)} changed while it was sent`)
+    if (sent > size) throw new CanvasError(`${word(label)} changed while it was sent`)
     if (!socket.write(chunk) && !socket.destroyed) await writable(socket)
-    if (socket.destroyed) throw new CanvasError('Canvas connection closed')
+    if (socket.destroyed) {
+      // A refusal that reached us before the socket closed is the real reason it stopped.
+      if (reply?.lines.ready) await reply.read()
+      throw new CanvasError('Canvas connection closed')
+    }
   }
-  if (sent !== size) throw new CanvasError(`${word(source)} changed while it was sent`)
+  if (sent !== size) throw new CanvasError(`${word(label)} changed while it was sent`)
 }

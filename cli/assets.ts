@@ -176,7 +176,12 @@ export async function push(
     },
     async (current) => {
       await answer(current)
-      for (const file of files) await sendFile(current.socket, file.sourcePath, file.size)
+      for (const file of files)
+        await sendFile(
+          current.socket,
+          { path: file.sourcePath, label: file.sourcePath, size: file.size },
+          { lines: current.lines, read: () => answer(current, 10 * 60_000) },
+        )
       const done = await answer(current, 10 * 60_000)
       const changed = Array.isArray(done.changed) ? done.changed.length : 0,
         unchanged = Array.isArray(done.unchanged) ? (done.unchanged as string[]) : []
