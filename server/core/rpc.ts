@@ -322,11 +322,7 @@ export class CoreRpc {
   async attach(
     params: Record<string, unknown>,
     options: CoreCallOptions = {},
-  ): Promise<{
-    terminal: Record<string, unknown>
-    channel: number
-    stream: CoreStream
-  }> {
+  ): Promise<{ terminal: Record<string, unknown>; stream: CoreStream }> {
     const attached = (await this.request('terminal.attach', params, options, true)) as {
       result: Record<string, unknown>
       stream: CoreStream
@@ -335,11 +331,7 @@ export class CoreRpc {
       attached.stream.close()
       throw new Error('Invalid core attach terminal')
     }
-    return {
-      terminal: attached.result.terminal,
-      channel: attached.stream.channel,
-      stream: attached.stream,
-    }
+    return { terminal: attached.result.terminal, stream: attached.stream }
   }
   async subscribe(
     params: Record<string, unknown>,

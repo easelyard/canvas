@@ -103,7 +103,7 @@ function fixture(split = false, subscriptionSeq = 0) {
       streams.push(next)
       await controls.attachGate
       if (controls.failAttach) throw new Error('Attach unavailable')
-      return { terminal: structuredClone(pane), channel: next.channel, stream: next }
+      return { terminal: structuredClone(pane), stream: next }
     },
     async subscribe(_params: unknown, callback: typeof onEvent) {
       onEvent = callback

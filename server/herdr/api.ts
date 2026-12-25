@@ -84,17 +84,9 @@ export async function localHerdrSockets(
 }
 
 export function parseHerdrSockets(reply: unknown): HerdrSockets {
-  let value = reply
-  if (typeof reply === 'string') {
-    try {
-      value = JSON.parse(reply)
-    } catch {
-      throw new Error('Invalid herdr socket discovery response')
-    }
-  }
-  if (!value || typeof value !== 'object')
+  if (!reply || typeof reply !== 'object')
     throw new Error('Invalid herdr socket discovery response')
-  const paths = value as Record<string, unknown>
+  const paths = reply as Record<string, unknown>
   for (const key of ['api', 'client'])
     if (typeof paths[key] !== 'string' || !isSocketPath(paths[key] as string))
       throw new Error('Invalid herdr socket discovery response')

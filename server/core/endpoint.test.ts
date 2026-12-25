@@ -82,5 +82,5 @@ test('core discovery resolves socket aliases and rejects invalid endpoints', asy
     assert.throws(() => validateCoreLocation({ herdrSocket: bad }))
   for (const bad of ['..', '.', 'a/b', 'a b'])
     assert.throws(() => validateCoreLocation({ herdrSession: bad }))
-  assert.throws(() => parseCoreSocket('{"socket":"relative"}'), /Invalid core socket/u)
+  assert.throws(() => parseCoreSocket({ socket: 'relative' }), /Invalid core socket/u)
 })

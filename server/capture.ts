@@ -38,8 +38,7 @@ export class CaptureError extends Error {
       | 'capture-limit'
       | 'capture-already-active'
       | 'capture-expired'
-      | 'capture-bootstrap-invalid'
-      | 'capture-forward-unavailable',
+      | 'capture-bootstrap-invalid',
     message: string,
   ) {
     super(message)

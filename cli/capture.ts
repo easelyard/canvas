@@ -38,7 +38,6 @@ interface CaptureOptions {
 }
 
 const reasons: Record<string, string> = {
-  'capture-unavailable': 'capture is not enabled on this Canvas server',
   'capture-address-unavailable':
     'the connected browser did not provide a capture API address; reload Canvas and reconnect this terminal',
   'capture-invalid-request':
@@ -54,8 +53,6 @@ const reasons: Record<string, string> = {
     'the capture session ended before the application was ready; reconnect this terminal and retry',
   'capture-bootstrap-invalid':
     'the bootstrap URL must address this captured loopback port or its Canvas public URL',
-  'capture-forward-unavailable':
-    "Canvas could not establish forwarding to this connection's loopback service; check the connection and application port",
 }
 
 /** Only known reason codes become diagnostics; server text and URLs are never printed. */

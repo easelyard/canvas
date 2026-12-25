@@ -167,7 +167,7 @@ test('herdr socket paths follow release session/XDG rules with explicit override
   for (const herdrSession of ['..', '.', '../../other', 'name with space', 'a'.repeat(65)])
     assert.throws(() => validateHerdrLocation({ herdrSession }))
   assert.doesNotThrow(() => validateHerdrLocation({ herdrSession: '_work.1' }))
-  assert.throws(() => parseHerdrSockets('{"api":"relative","client":"/tmp/client.sock"}'))
+  assert.throws(() => parseHerdrSockets({ api: 'relative', client: '/tmp/client.sock' }))
 })
 
 test('Windows herdr discovery and pane commands address the same local pipes', async () => {

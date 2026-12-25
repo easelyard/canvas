@@ -17,27 +17,19 @@ export function validateCoreLocation(location: CoreLocation): void {
 }
 
 export function parseCoreSocket(reply: unknown): string {
-  let value = reply
-  if (typeof reply === 'string') {
-    try {
-      value = JSON.parse(reply)
-    } catch {
-      throw new Error('Invalid core socket discovery response')
-    }
-  }
   if (
-    !value ||
-    typeof value !== 'object' ||
-    !('socket' in value) ||
-    typeof value.socket !== 'string'
+    !reply ||
+    typeof reply !== 'object' ||
+    !('socket' in reply) ||
+    typeof reply.socket !== 'string'
   )
     throw new Error('Invalid core socket discovery response')
   try {
-    validateCoreLocation({ herdrSocket: value.socket })
+    validateCoreLocation({ herdrSocket: reply.socket })
   } catch {
     throw new Error('Invalid core socket discovery response')
   }
-  return value.socket
+  return reply.socket
 }
 
 /**
