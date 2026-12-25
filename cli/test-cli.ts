@@ -98,7 +98,7 @@ export async function machineEndpoint(t: TestContext) {
     commands.add(socket)
     socket.once('close', () => commands.delete(socket))
     let authenticated = false
-    const timer = setTimeout(() => socket.close(1008, 'Authentication required'), 5_000)
+    const timer = setTimeout(() => socket.close(1013, 'Sign-in timed out'), 5_000)
     timer.unref()
     const receive = (data: Buffer, binary: boolean) => {
       let frame: Record<string, unknown>
