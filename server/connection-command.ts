@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
 import { listenHosts, reachableHost } from './listen.ts'
-import type { RuntimeConnection, Connection } from './model.ts'
+import { transports, type RuntimeConnection, type Connection } from './model.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
 import { validateCoreLocation } from './core/endpoint.ts'
 
@@ -56,11 +56,7 @@ export function parseSshTarget(target: string): {
 }
 
 export function validateConnection(connection: Connection | RuntimeConnection): void {
-  if (
-    !connection.id ||
-    !connection.name ||
-    !['local', 'ssh', 'connect'].includes(connection.transport)
-  )
+  if (!connection.id || !connection.name || !transports.includes(connection.transport))
     throw new Error('Invalid connection')
   if (connection.transport === 'ssh') parseSshTarget(connection.target ?? '')
   if ('runtime' in connection) {

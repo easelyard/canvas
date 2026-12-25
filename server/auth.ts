@@ -1,4 +1,6 @@
 import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { CanvasError } from '../cli/errors.ts'
+import { transports, type Transport } from './model.ts'
 export function hashPassword(password: string) {
   const salt = randomBytes(16).toString('hex')
   return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`
@@ -49,10 +51,20 @@ export function parseAllowedOrigins(value = ''): Set<string> {
           url.username ||
           url.password
         )
-          throw new Error('CANVAS_ALLOWED_ORIGINS must contain exact HTTP(S) origins')
+          throw new CanvasError('CANVAS_ALLOWED_ORIGINS must contain exact HTTP(S) origins')
         return url.origin
       }),
   )
+}
+
+/** `CANVAS_ALLOWED_TRANSPORTS`: a comma-separated subset of the transports, or all when unset. */
+export function parseAllowedTransports(value?: string): Transport[] {
+  if (value === undefined) return [...transports]
+  const names = new Set(value.split(',').map((name) => name.trim()))
+  const allowed = transports.filter((name) => names.has(name))
+  if (allowed.length !== names.size)
+    throw new CanvasError('Invalid CANVAS_ALLOWED_TRANSPORTS. Use local, ssh or connect.')
+  return allowed
 }
 
 export function allowedOrigin(

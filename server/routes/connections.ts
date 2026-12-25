@@ -133,7 +133,10 @@ export const connectionsApi = new Hono<AppEnv>()
     const patch = await c.req.json()
     const previous = store.requireConnection(id)
     const input = { ...connectionSchema.parse({ ...previous, ...patch, id }), id }
-    if (!store.allowedTransports.includes(input.transport))
+    if (
+      input.transport !== previous.transport &&
+      !store.allowedTransports.includes(input.transport)
+    )
       return c.json({ error: 'Transport disabled by server' }, 403)
     validateConnection(input)
     if (connectionKey(input) !== connectionKey(previous)) {

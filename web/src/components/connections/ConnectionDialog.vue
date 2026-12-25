@@ -48,8 +48,11 @@ const transports = computed(() =>
       { label: t('app.canvasConnect'), value: 'connect', icon: 'i-lucide-radio' },
     ] as const
   )
-    .filter((item) => workspace.state?.allowedTransports?.includes(item.value) ?? true)
-    .map((item) => ({ ...item, disabled: busy.value })),
+    .filter((item) => item.value === connection.transport || workspace.transportAllowed(item.value))
+    .map((item) => ({
+      ...item,
+      disabled: busy.value || !workspace.transportAllowed(item.value),
+    })),
 )
 
 /** The runtime whose name is edited first. */
@@ -103,6 +106,9 @@ async function submit() {
           :label="t('app.connections')"
           class="w-full"
         />
+        <p v-if="!workspace.transportAllowed(connection.transport)" class="text-xs text-muted">
+          {{ t('app.transportDisabled') }}
+        </p>
         <DraftField
           v-if="connection.transport === 'ssh'"
           :label="t('app.sshAddress')"

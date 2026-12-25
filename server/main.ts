@@ -11,7 +11,7 @@ import type { CanvasNotification } from '../shared/notification.ts'
 import { AccountStore } from './account.ts'
 import { createApp } from './app.ts'
 import { AssetStore } from './assets.ts'
-import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
+import { allowedOrigin, parseAllowedOrigins, parseAllowedTransports } from './auth.ts'
 import { AutomationService } from './automation/service.ts'
 import { BrowserSockets } from './browser-sockets.ts'
 import { CaptureService } from './capture.ts'
@@ -44,7 +44,11 @@ const hosts = listenHosts()
 const port = Number(process.env.CANVAS_PORT ?? 3010)
 const dataDir = process.env.CANVAS_DATA_DIR ?? join(homedir(), '.local/share/canvas')
 const accounts = new AccountStore(dataDir)
-const store = new Store(join(dataDir, 'canvas.db'))
+const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
+const store = new Store(
+  join(dataDir, 'canvas.db'),
+  parseAllowedTransports(process.env.CANVAS_ALLOWED_TRANSPORTS),
+)
 terminalMode.set(store.settings().terminalTheme)
 store.on('terminal-theme', (mode) => terminalMode.set(mode))
 const connect = new ConnectService()
@@ -132,7 +136,6 @@ const commands = new CommandSockets({
 })
 const machineSockets = new MachineSockets({ store, connect, commands })
 const windowFiles = new WindowFileService({ store, assets, terminals, downloads })
-const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
 const app = createApp({
   store,
   accounts,

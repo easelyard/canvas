@@ -25,10 +25,12 @@ import { CONTENT_SCHEMA, ContentRecords } from './content-records.ts'
 import {
   connectionKey,
   connectionRuntime,
+  transports,
   type Connection,
   type ResolvedRuntime,
   type Runtime,
   type SharedState,
+  type Transport,
 } from './model.ts'
 import { DEVICE_SCHEMA, Presence } from './presence.ts'
 import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
@@ -37,19 +39,9 @@ import { TerminalDirectory } from './terminal-directory.ts'
 /** Documents that belong to one service, and that no other record refers to. */
 type ServiceDocument = 'live-server' | 'completion-read'
 
-function transports(value = process.env.CANVAS_ALLOWED_TRANSPORTS) {
-  const all = ['local', 'ssh', 'connect'] as const
-  if (value === undefined) return [...all]
-  const names = new Set(value.split(',').map((name) => name.trim()))
-  const allowed = all.filter((name) => names.has(name))
-  if (allowed.length !== names.size)
-    throw new Error('Invalid CANVAS_ALLOWED_TRANSPORTS. Use local, ssh or connect.')
-  return allowed
-}
-
 export class Store extends EventEmitter {
   readonly db: DatabaseSync
-  readonly allowedTransports = transports()
+  readonly allowedTransports: Transport[]
   readonly instanceId = randomUUID()
   revision = 0
   readonly directory: TerminalDirectory
@@ -60,9 +52,10 @@ export class Store extends EventEmitter {
   readonly automation: AutomationRecords
   readonly presence: Presence
 
-  constructor(path: string) {
+  constructor(path: string, allowedTransports: Transport[] = [...transports]) {
     super()
     this.setMaxListeners(0)
+    this.allowedTransports = allowedTransports
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(path)
     try {

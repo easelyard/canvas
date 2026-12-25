@@ -1,26 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { CanvasError } from '../cli/errors.ts'
+import { parseAllowedTransports } from './auth.ts'
 import { Store } from './state.ts'
 import { testApp } from './test-app.ts'
 
-function storeWithTransports(value?: string) {
-  const previous = process.env.CANVAS_ALLOWED_TRANSPORTS
-  try {
-    if (value === undefined) delete process.env.CANVAS_ALLOWED_TRANSPORTS
-    else process.env.CANVAS_ALLOWED_TRANSPORTS = value
-    return new Store(':memory:')
-  } finally {
-    if (previous === undefined) delete process.env.CANVAS_ALLOWED_TRANSPORTS
-    else process.env.CANVAS_ALLOWED_TRANSPORTS = previous
-  }
-}
+const storeWithTransports = (value?: string) => new Store(':memory:', parseAllowedTransports(value))
 
 test('transport policy defaults to all transports and rejects unknown or empty names', (t) => {
   const store = storeWithTransports()
   t.after(() => store.close())
   assert.deepEqual(store.snapshot().allowedTransports, ['local', 'ssh', 'connect'])
-  for (const value of ['', 'ssh,', 'connect,unknown'])
-    assert.throws(() => storeWithTransports(value), /CANVAS_ALLOWED_TRANSPORTS/)
+  for (const value of ['', 'ssh,', 'connect,unknown']) {
+    assert.throws(
+      () => parseAllowedTransports(value),
+      (error: unknown) =>
+        error instanceof CanvasError &&
+        error.message === 'Invalid CANVAS_ALLOWED_TRANSPORTS. Use local, ssh or connect.',
+    )
+  }
 })
 
 test('Connect-only servers reject other transports before saving or changing an endpoint', async (t) => {
@@ -61,4 +59,42 @@ test('disabled connections keep their configuration but cannot pair or reconnect
   const token = store.access.issueConnectionToken(id)
   assert.equal(store.access.connectionForToken(token), undefined)
   assert.equal(store.requireConnection(id).transport, 'connect')
+})
+
+test('a disabled connection keeps its settings and can be renamed with its runtimes edited', async (t) => {
+  const store = storeWithTransports('connect')
+  t.after(() => store.close())
+  store.access.addSession('browser')
+  const app = testApp(store, {
+    terminals: {
+      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+        await afterClose?.()
+      },
+    },
+  })
+  const { id } = store.saveConnection({
+    name: 'Old SSH',
+    transport: 'ssh',
+    target: 'fixture',
+  })
+  const runtime = store.saveRuntime({ connectionId: id, name: 'Old core', runtime: 'hc' })
+  const request = (method: string, path: string, body: unknown) =>
+    app.request(`http://localhost${path}`, {
+      method,
+      headers: { Authorization: 'Bearer browser', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const renamed = await request('PATCH', `/api/connections/${id}`, { name: 'New SSH' })
+  assert.equal(renamed.status, 200)
+  assert.equal(store.requireConnection(id).name, 'New SSH')
+  const edited = await request('PATCH', `/api/runtimes/${runtime.id}`, {
+    name: 'New core',
+    runtime: 'hc',
+  })
+  assert.equal(edited.status, 200)
+  assert.equal(store.requireRuntime(runtime.id).runtime.name, 'New core')
+  const switched = await request('PATCH', `/api/connections/${id}`, { transport: 'connect' })
+  assert.equal(switched.status, 200, 'switching to an allowed transport is permitted')
+  const back = await request('PATCH', `/api/connections/${id}`, { transport: 'local' })
+  assert.equal(back.status, 403, 'switching to a disabled transport is refused')
 })

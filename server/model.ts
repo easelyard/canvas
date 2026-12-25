@@ -12,11 +12,15 @@ import type { NavigationOrder } from '../shared/navigation-order.ts'
 import type { StateVersion } from '../shared/state-version.ts'
 import { cliSchema } from './settings.ts'
 
+/** The ways a machine can be reached; the server may allow only some of them. */
+export const transports = ['local', 'ssh', 'connect'] as const
+export type Transport = (typeof transports)[number]
+
 export const connectionSchema = z
   .object({
     id: z.string().regex(idPattern('connection')).optional(),
     name: z.string().trim().min(1).max(100),
-    transport: z.enum(['local', 'ssh', 'connect']),
+    transport: z.enum(transports),
     target: z.string().max(500).optional(),
     sshIdentityFile: z.string().max(1000).optional(),
     sshKnownHostsFile: z.string().max(1000).optional(),
@@ -213,7 +217,7 @@ export type WindowSize = { width: number; height: number }
 export type SharedState = StateVersion & {
   navigationOrder: NavigationOrder
   settings: GlobalSettings
-  allowedTransports?: Connection['transport'][]
+  allowedTransports: Transport[]
   connections: Connection[]
   runtimes: Runtime[]
   canvases: CanvasView[]

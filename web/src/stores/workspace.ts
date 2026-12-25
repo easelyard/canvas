@@ -37,6 +37,7 @@ import { defaultWindowSize } from '../../../shared/window-size.ts'
 import {
   isTerminalNode,
   type Canvas,
+  type Connection,
   type NoteCanvasNode,
   type SharedState,
   type RuntimeSnapshot,
@@ -89,6 +90,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const noteById = (id: string) => notes.value.get(id)?.note
   const windowSizes = ref<Record<string, WindowSize>>({})
   const settings = computed(() => state.value?.settings)
+  const allowedTransports = computed(() => state.value?.allowedTransports ?? [])
+  const transportAllowed = (transport: Connection['transport']) =>
+    allowedTransports.value.includes(transport)
   /** Each system canvas has its own background. */
   const systemBackgrounds = computed(() => ({
     overview: state.value?.overviewBackground ?? null,
@@ -497,6 +501,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     noteById,
     windowSizes,
     settings,
+    allowedTransports,
+    transportAllowed,
     systemBackgrounds,
     listedTopology,
     topology,
