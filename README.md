@@ -21,24 +21,24 @@
   <a href="https://github.com/easelyard/canvas-docs">Docs source</a>
 </p>
 
-Canvas brings your [herdr](https://github.com/herdrdev/herdr) terminals together on a zoomable
-workspace in the browser. Use Overview to find a window across machines, or arrange live terminals
-alongside notes and files on a canvas. Herdr keeps your processes running when you close the browser.
+Canvas is a browser workspace for your herdr terminals across machines. Put terminals, notes and
+files on zoomable canvases, or find any window from Overview. Your processes keep running in herdr
+when the browser closes.
 
 ## Quick start
 
-Requires Node.js 26.15.1 or newer on Linux, macOS or Windows.
+Node.js 26.15.1 or newer is required.
 
 ```sh
 npm install --global @easelyard/canvas
 canvas serve
 ```
 
-Open <http://127.0.0.1:3010> and sign in as `canvas`. The first `canvas serve` prints the path to
-a private file containing the initial password. See the
-[documentation](https://canvas.easelyard.com/en/) for connections and configuration.
+Open <http://127.0.0.1:3010> and sign in as `canvas` with the password from the file printed on
+first run. See the [documentation](https://canvas.easelyard.com/en/) for connections and
+configuration.
 
-## Working from source
+## Development
 
 Use the Node.js version in [.nvmrc](.nvmrc) and install the
 [terminal engine build tools](wasm/ghostty/README.md).
