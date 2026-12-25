@@ -39,6 +39,27 @@ function clipboardEnvironment(
   }
 }
 
+test("a copy in another window asks that window's clipboard", async (t) => {
+  const globalWrites: string[] = [],
+    windowWrites: string[] = []
+  clipboardEnvironment(t, async (text) => void globalWrites.push(text))
+  const other = Object.assign(new EventTarget(), {
+    activeElement: null,
+    fullscreenElement: null,
+    body: { append() {} },
+    getSelection: () => null,
+    createElement: () => ({ style: {}, setAttribute() {}, focus() {}, select() {}, remove() {} }),
+    execCommand: () => false,
+    defaultView: {
+      navigator: {
+        clipboard: { writeText: async (text: string) => void windowWrites.push(text) },
+      },
+    },
+  })
+  assert.equal(await copyText('detached', {}, { document: other as unknown as Document }), true)
+  assert.deepEqual([windowWrites, globalWrites], [['detached'], []])
+})
+
 test('legacy HTTP copy reports its completed write', async (t) => {
   clipboardEnvironment(t, undefined, true)
   assert.equal(await copyText('selected terminal text'), true)

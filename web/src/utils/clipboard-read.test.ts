@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clipboardContent } from './clipboard-read.ts'
+import { clipboardContent, readClipboard } from './clipboard-read.ts'
 
 const item = (entries: Record<string, Blob>) => ({
   types: Object.keys(entries),
@@ -26,4 +26,32 @@ test('a clipboard without a readable format pastes nothing', async () => {
     files: [],
   })
   assert.deepEqual(await clipboardContent([]), { files: [] })
+})
+
+test('a paste button reads the clipboard of the window it is given', async (t) => {
+  const sets: Array<[string, string]> = []
+  const added: unknown[] = []
+  class Transfer {
+    readonly items = { add: (file: unknown) => added.push(file) }
+    setData(type: string, value: string) {
+      sets.push([type, value])
+    }
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'DataTransfer')
+  Object.defineProperty(globalThis, 'DataTransfer', { configurable: true, value: Transfer })
+  t.after(() =>
+    previous
+      ? Object.defineProperty(globalThis, 'DataTransfer', previous)
+      : Reflect.deleteProperty(globalThis, 'DataTransfer'),
+  )
+  const image = new Blob([new Uint8Array([1])], { type: 'image/png' })
+  const clipboard = {
+    read: async () => [item({ 'text/plain': new Blob(['detached']), 'image/png': image })],
+  }
+  const data = (await readClipboard(clipboard as unknown as Clipboard)) as unknown as {
+    sets: unknown
+  }
+  assert.deepEqual(sets, [['text/plain', 'detached']])
+  assert.equal(added.length, 1)
+  assert.equal(data instanceof Transfer, true)
 })
