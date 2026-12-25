@@ -8,7 +8,7 @@ import type { ComposerView, NoteNode } from './model.ts'
 import { Store } from './state.ts'
 import { divider } from '../shared/sections.ts'
 import type { StoredAnswer } from '../shared/state-version.ts'
-import { WriteOrder, parseWriteMark } from './write-order.ts'
+import { WriteOrder, parseWriteMark, reconcileText } from './write-order.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 import { testApp } from './test-app.ts'
@@ -116,6 +116,92 @@ test('a page that did not hear the answer to a write replaces it with the next',
   await f.patch(f.composer, { base: '', content: 'run' }, 'page.4')
   const cleared = await f.patch(f.composer, { base: '', content: '' }, 'page.5')
   assert.equal((await answer<ComposerView>(cleared)).stored.content, '')
+})
+
+for (const [name, kind, base, local, current, expected] of [
+  [
+    'a sent Composer section and an edit to another section',
+    'composer',
+    ['one', divider, 'two'].join('\n'),
+    ['one', divider, 'two x'].join('\n'),
+    'two',
+    'two x',
+  ],
+  [
+    'paragraphs edited on two devices',
+    'note',
+    'first\nlast',
+    'my first\nlast',
+    'first\nlast yours',
+    'my first\nlast yours',
+  ],
+  [
+    'two edits inside one line',
+    'note',
+    'first\nlast',
+    'my first\nlast',
+    'first!\nlast',
+    ['my first', 'last', divider, 'first!', 'last'].join('\n'),
+  ],
+  [
+    'lines appended at one point by both',
+    'note',
+    'first\nlast',
+    'first\nlast\nmine',
+    'first\nlast\ntheirs',
+    'first\nlast\nmine\ntheirs',
+  ],
+  [
+    'a line typed into the empty paragraph after a newline',
+    'note',
+    'A\n',
+    'A\nx',
+    'A\npeer',
+    'A\nx\npeer',
+  ],
+  ['text typed into an empty note on two devices', 'note', '', 'mine', 'theirs', 'mine\ntheirs'],
+  [
+    'two drafts in an empty Composer',
+    'composer',
+    '',
+    'private',
+    'incoming',
+    ['private', divider, 'incoming'].join('\n'),
+  ],
+  [
+    'a retried append already stored with a peer paragraph after it',
+    'note',
+    'eggs',
+    'eggs and',
+    'eggs and\npeer',
+    'eggs and\npeer',
+  ],
+  [
+    'text typed on after a stored answer that was lost',
+    'note',
+    'eggs',
+    'eggs and milk',
+    'eggs and',
+    'eggs and milk',
+  ],
+  [
+    'text typed on from a stored answer',
+    'note',
+    'eggs',
+    'eggs and',
+    'eggs and milk',
+    'eggs and milk',
+  ],
+] as const)
+  test(`concurrent text: ${name}`, () => {
+    assert.equal(reconcileText(kind, base, local, current), expected)
+  })
+
+test('text typed on after a lost answer survives a restore in a new page', async (t) => {
+  const f = fixture(t)
+  await f.patch(f.notePath, { base: 'A', content: 'A b' }, 'first.1')
+  await f.patch(f.notePath, { base: 'A', content: 'A b c' }, 'second.1')
+  assert.equal(f.note().content, 'A b c', 'the restored page continues what the first page stored')
 })
 
 test('a layout write that a newer one from its page overtook is acknowledged and ignored', async (t) => {

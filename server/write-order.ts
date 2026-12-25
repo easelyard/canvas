@@ -1,3 +1,4 @@
+import { diff } from 'node:util'
 import { divider } from '../shared/sections.ts'
 
 /** Preserve concurrent appends. Overlapping rewrites get separate sections for review. */
@@ -14,13 +15,86 @@ export function reconcileText(
   // A retry after an interrupted response must not append the same content twice.
   if (current.startsWith(local + separator)) return current
   if (!base) return local + separator + current
-  if (current.startsWith(base)) {
-    const tail = current.slice(base.length)
-    if (tail.startsWith(separator)) return local + tail
-    if (kind === 'note' && base.endsWith('\n'))
-      return local + (local.endsWith('\n') ? '' : '\n') + tail
+  // The stored text may already hold what this page wrote and more.
+  if (local.startsWith(current) && current.startsWith(base)) return local
+  if (current.startsWith(local) && local.startsWith(base)) return current
+  return mergeChanges(base, local, current) ?? local + boundary + current
+}
+
+/** A changed run of lines: `base[from..to)` becomes `lines`. */
+interface Hunk {
+  from: number
+  to: number
+  lines: string[]
+}
+/** Beyond this, a rewrite is shown as separate sections rather than diffed. */
+const MAX_CHANGED_LINES = 2000
+
+/** Lines without their newline. */
+const lines = (text: string) => text.split('\n')
+
+/** The lines `text` changed from `base`, or nothing when too many changed. */
+function changes(base: string[], text: string[]): Hunk[] | undefined {
+  let start = 0
+  while (start < base.length && start < text.length && base[start] === text[start]) start++
+  let baseEnd = base.length,
+    textEnd = text.length
+  while (baseEnd > start && textEnd > start && base[baseEnd - 1] === text[textEnd - 1]) {
+    baseEnd--
+    textEnd--
   }
-  return local + boundary + current
+  if (baseEnd - start > MAX_CHANGED_LINES || textEnd - start > MAX_CHANGED_LINES) return undefined
+  const hunks: Hunk[] = []
+  let at = start,
+    hunk: Hunk | undefined
+  for (const [op, line] of diff(base.slice(start, baseEnd), text.slice(start, textEnd))) {
+    if (op === 0) {
+      if (hunk) hunks.push(hunk)
+      hunk = undefined
+      at++
+      continue
+    }
+    hunk ??= { from: at, to: at, lines: [] }
+    // util.diff marks a line of the first text 1, a line of the second -1.
+    if (op === 1) hunk.to++
+    else hunk.lines.push(line)
+  }
+  if (hunk) hunks.push(hunk)
+  return hunks
+}
+
+/**
+ * Apply the lines each side changed when those lines do not overlap. Lines both sides added at
+ * one point follow each other; anything overlapping yields nothing, for separate sections.
+ */
+function mergeChanges(base: string, local: string, current: string) {
+  const baseLines = lines(base)
+  // A trailing newline leaves an empty paragraph to type into, not a line to match.
+  if (base.endsWith('\n')) baseLines.pop()
+  const mine = changes(baseLines, lines(local)),
+    theirs = changes(baseLines, lines(current))
+  if (!mine || !theirs) return
+  const ordered = [
+    ...mine.map((hunk) => ({ hunk, side: 0 })),
+    ...theirs.map((hunk) => ({ hunk, side: 1 })),
+  ].sort((a, b) => a.hunk.from - b.hunk.from || a.hunk.to - b.hunk.to || a.side - b.side)
+  const merged: Hunk[] = []
+  for (const { hunk } of ordered) {
+    const last = merged.at(-1)
+    if (!last) merged.push({ ...hunk, lines: [...hunk.lines] })
+    else if (hunk.from < last.to) return
+    else if (last.from === last.to && hunk.from === hunk.to && hunk.from === last.from)
+      last.lines.push(...hunk.lines)
+    else merged.push({ ...hunk, lines: [...hunk.lines] })
+  }
+  const result: string[] = []
+  let at = 0
+  for (const { from, to, lines: added } of merged) {
+    result.push(...baseLines.slice(at, from), ...added)
+    at = to
+  }
+  result.push(...baseLines.slice(at))
+  return result.join('\n')
 }
 
 /** The browser page that sent a write, and the write's position among that page's writes. */
