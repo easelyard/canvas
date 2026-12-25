@@ -296,6 +296,18 @@ test('the keyboard listens to the window its input moved to', async (t) => {
   assert.equal(input.focuses, focuses + 1, 'showing the input window restores its keyboard')
 })
 
+test('switching terminals while the ime is open keeps it visible', (t) => {
+  const { keyboard, bind, ime, document } = fixture(t)
+  keyboard.focus(true)
+  ime(300)
+  assert.equal(systemKeyboardVisible.value, true)
+  const second = bind()
+  second.keyboard.focus(true)
+  assert.equal(systemKeyboardVisible.value, true, 'the keyboard is still on screen')
+  assert.equal(second.input.isContentEditable, true)
+  assert.equal(document.activeElement, second.input)
+})
+
 test('a copy that passes focus through its own field keeps the keyboard open', async (t) => {
   const { input, keyboard, document } = fixture(t)
   keyboard.focus(true)

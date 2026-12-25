@@ -41,6 +41,7 @@ const swapLimit = 400
 export const systemKeyboardVisible = ref(false)
 let owner: ReturnType<typeof bindMobileKeyboard> | undefined
 let tallest = { width: 0, height: 0 }
+let tallestView: Window | undefined
 /** Any realm's editable element: a card's input can live in the picture-in-picture window. */
 const editing = (element: EventTarget | null): element is HTMLElement =>
   !!element &&
@@ -51,6 +52,11 @@ function viewportChanged(view: Window) {
   const visual = view.visualViewport
   const width = view.innerWidth,
     height = visual ? visual.height * visual.scale : view.innerHeight
+  // A baseline belongs to the window it was measured in.
+  if (view !== tallestView) {
+    tallestView = view
+    tallest = { width: 0, height: 0 }
+  }
   // The IME can still occupy space after its editor loses focus.
   if (
     width !== tallest.width ||
@@ -141,7 +147,6 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     if (owner === controller) return
     owner?.blur()
     owner = controller
-    tallest = { width: 0, height: 0 }
     viewportChanged(view ?? window)
   }
   function focusMoved(event: FocusEvent) {
@@ -179,10 +184,7 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     page.addEventListener('visibilitychange', visibilityChanged)
     view.addEventListener('resize', resize)
     view.visualViewport?.addEventListener('resize', resize)
-    if (!owner || owner === controller) {
-      tallest = { width: 0, height: 0 }
-      viewportChanged(view)
-    }
+    if (!owner || owner === controller) viewportChanged(view)
   }
   const controller = {
     get state() {
