@@ -6,6 +6,7 @@ import { createServer as createHttpServer } from 'node:http'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { duplexPair, type Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { inboxDirectory, removeInboxFiles, writeInboxFile } from '../cli/internal/inbox.ts'
 import { CONNECT_PATH } from '../shared/connect.ts'
@@ -163,4 +164,35 @@ test('an upload over a dial-back socket completes without a half-close', async (
   assert.equal(path, landed)
   assert.deepEqual(Buffer.concat(received), payload)
   assert.deepEqual(progress, [30_000, payload.length])
+})
+
+test('an upload that pauses for backpressure leaves no listeners behind', async (t) => {
+  const size = 200 * 65536
+  let stream!: Duplex
+  setMachines({
+    async stream() {
+      const [server, inbox] = duplexPair()
+      stream = server
+      let seen = 0
+      inbox.on('data', (chunk: Buffer) => {
+        seen += chunk.length
+        if (seen >= size) inbox.end(JSON.stringify({ path: '/inbox/12345678_flow.bin' }) + '\n')
+      })
+      return server
+    },
+  } as unknown as Machines)
+  t.after(() => setMachines(undefined))
+  async function* chunks() {
+    for (let i = 0; i < 200; i++) yield Buffer.alloc(65536, 7)
+  }
+  const path = await sendInboxFile(
+    { id: 'fixture', name: 'Fixture', transport: 'local' },
+    { name: 'flow.bin', size },
+    chunks(),
+    new AbortController().signal,
+    () => {},
+  )
+  assert.equal(path, '/inbox/12345678_flow.bin')
+  assert.equal(stream.listenerCount('close'), 1)
+  assert.equal(stream.listenerCount('error'), 1)
 })

@@ -4,6 +4,7 @@ import { open, readlink, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { herdrEndpoint, isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
+import { writable } from '../shared/stream.ts'
 import { CanvasError } from './errors.ts'
 
 /** Where in Canvas a person changes what a connection's CLI may do. */
@@ -161,18 +162,6 @@ export const commandHeader = (
 
 /** The most a reader holds before it pauses its socket. */
 const HIGH_WATER = 1 << 20
-
-/** Resolves once a stream can take more, or once it is gone and never will. */
-const writable = (stream: NodeJS.EventEmitter) =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      stream.off('drain', done)
-      stream.off('close', done)
-      resolve()
-    }
-    stream.on('drain', done)
-    stream.on('close', done)
-  })
 
 /** What a command reports for each way its answer can fail. */
 const answerFailures = {

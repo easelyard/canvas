@@ -1,5 +1,5 @@
 // Files Canvas places on the machine for a terminal to read, and their cleanup.
-import { once } from 'node:events'
+import { writable } from '../shared/stream.ts'
 import { LineSplitter } from './lines.ts'
 import { machines } from './machine.ts'
 import type { Connection } from './model.ts'
@@ -83,9 +83,6 @@ export async function writeInboxFile(
     settle(undefined, new Error('cancelled'))
   }
   signal.addEventListener('abort', cancelled, { once: true })
-  /** A destroyed stream never drains: the write waits for either, and goes on to the answer. */
-  const drained = () =>
-    Promise.race([once(stream, 'drain').catch(() => {}), once(stream, 'close').catch(() => {})])
   try {
     let sent = 0
     for await (const chunk of bytes) {
@@ -93,7 +90,7 @@ export async function writeInboxFile(
       if (stream.destroyed) break
       sent += chunk.byteLength
       if (sent > file.size) throw new Error('sizeMismatch')
-      if (!stream.write(chunk)) await drained()
+      if (!stream.write(chunk)) await writable(stream)
       if (!settled) progress(sent)
     }
     if (sent !== file.size && !settled) throw new Error('incomplete')
