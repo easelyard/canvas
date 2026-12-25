@@ -2,9 +2,7 @@
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { contentFontReady } from '../../composables/settings/content-font'
 import ExpandedCard from './ExpandedCard.vue'
-import { computed } from 'vue'
 const { focus } = useCanvasScene()
-const expanded = computed(() => focus.terminal.value ?? focus.card.value)
 </script>
 
 <template>
@@ -15,10 +13,10 @@ const expanded = computed(() => focus.terminal.value ?? focus.card.value)
     :class="{ 'card-focus-overlay': focus.card.value }"
   >
     <ExpandedCard
-      v-if="expanded"
-      :key="expanded.id"
-      :node="expanded"
-      :source="focus.source.value"
+      v-if="focus.expanded.value && focus.node.value"
+      :key="focus.node.value.id"
+      :node="focus.node.value"
+      :source="focus.expanded.value.source"
     />
   </div>
 </template>

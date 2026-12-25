@@ -95,7 +95,7 @@ export function useCanvasWindows(scene: CanvasScene) {
       if (!wanted() || pendingCreated.value !== target) return
       scene.graph.rebuild()
       if (destination?.focusedId && destination.created) {
-        scene.focus.maximizeTerminal(destination.created)
+        scene.focus.maximize(destination.created)
         pendingCreated.value = undefined
       } else {
         await nextTick()
@@ -220,7 +220,7 @@ export function useCanvasWindows(scene: CanvasScene) {
       const added = result.nodes.find((node) => !previous.has(node.id))
       if (!added || scene.route.canvasId.value !== canvas.id) return
       if (shell.mobile) {
-        scene.focus.maximizeCard(added.id)
+        scene.focus.maximize(added)
         return
       }
       await nextTick()

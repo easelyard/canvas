@@ -206,7 +206,6 @@ export function createCanvasScene(): CanvasScene {
       await scene.focus.dismiss()
       return true
     }
-    if (scene.focus.cardId.value) void edits.flushNotes(String(from.params.canvas))
     return (
       (await scene.morph.leave(next, route.pendingTarget(to.fullPath)?.anchor)) ||
       !route.pending(to.fullPath)
@@ -266,8 +265,6 @@ export function createCanvasScene(): CanvasScene {
     ([features, page]) => {
       if (page && !features.includes(page))
         void router.replace({ name: 'canvas', query: router.currentRoute.value.query })
-      if (!features.includes('assets') && scene.focus.card.value?.type === 'asset')
-        void scene.focus.dismissCard()
     },
     { immediate: true },
   )

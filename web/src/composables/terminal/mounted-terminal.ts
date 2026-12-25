@@ -95,7 +95,7 @@ export function useMountedTerminal(
             place.done()
           if (superseded) {
             if (scene.pip.holds(data().terminalId)) scene.pip.close()
-            else void scene.cards.restore()
+            else void scene.focus.restore()
           }
         },
       )

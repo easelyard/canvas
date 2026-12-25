@@ -9,7 +9,7 @@ import type { CanvasScene } from './scene.ts'
 import { scanWindowContent } from '../../terminal/dialogs.ts'
 import { chooseCanvases } from '../../workspace/dialogs.ts'
 
-/** What a card's controls do: maximize, restore, remove, its canvases and a window's scan. */
+/** What a card's controls do: maximize, remove, its canvases and a window's scan. */
 export function useCardActions(scene: CanvasScene) {
   const { workspace, edits, shell } = scene
   const { t } = useI18n()
@@ -63,25 +63,20 @@ export function useCardActions(scene: CanvasScene) {
 
   /** Show a card over the canvas; a terminal may be asked to show one of its panes. */
   function maximize(id: string, paneId?: string) {
-    const terminal = scene.graph.terminalOf(id)
-    if (terminal) {
-      if (scene.paging.active.value) scene.paging.showWindow(terminal)
+    const node = scene.graph.nodeOf(id)
+    if (!node) return
+    if (node.type === 'terminal') {
+      if (scene.paging.active.value) scene.paging.showWindow(node)
       scene.camera.queueResize()
-      scene.focus.maximizeTerminal(terminal, paneId)
-    } else {
-      shell.menu = ''
-      scene.focus.maximizeCard(id)
-    }
+    } else shell.menu = ''
+    scene.focus.maximize(node, paneId)
     scene.presence.activity(id)
   }
-  /** Return the maximized card to the canvas. */
-  const restore = () =>
-    scene.focus.terminal.value ? scene.focus.restoreTerminal() : scene.focus.restoreCard()
   /** Offer the canvases a note or a file is on; a window's own are among its actions. */
   function canvases(canvasId: string, nodeId: string) {
     void chooseCanvases({ kind: 'card', canvasId, nodeId })
   }
 
-  return { maximize, restore, canvases, remove, scan }
+  return { maximize, canvases, remove, scan }
 }
 export type CardActions = ReturnType<typeof useCardActions>

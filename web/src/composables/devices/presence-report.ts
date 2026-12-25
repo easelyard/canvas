@@ -18,12 +18,9 @@ export function usePresenceReport(scene: CanvasScene) {
     const area = paging.frame()
     if (!area || !route.current()) return null
     const { canvas, camera, page } = scene.camera.location()
-    const id =
-      focus.terminal.value?.id ||
-      focus.cardId.value ||
-      (paging.active.value ? page : selected.value)
+    const id = focus.node.value?.id || (paging.active.value ? page : selected.value)
     const node = scene.flow.findNode(id)
-    const kind = node?.type ?? focus.terminal.value?.type
+    const kind = node?.type ?? focus.node.value?.type
     return {
       canvas: { id: canvas, name: scene.name.value },
       camera: scene.custom.value && !focus.maximized.value ? camera : undefined,
@@ -156,9 +153,7 @@ export function usePresenceReport(scene: CanvasScene) {
     )
       return
     const id =
-      focus.terminal.value?.id ||
-      focus.cardId.value ||
-      event.target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
+      focus.node.value?.id || event.target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
     if (id && (isId('terminal', id) || isId('asset', id) || isId('note', id))) activity(id)
   }
   useEventListener(document, ['pointerup', 'keydown'], interact, {

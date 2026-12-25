@@ -11,7 +11,12 @@ import {
   prepareTerminalReadFocus,
   setTerminalReadFocus,
 } from '../../terminal/terminal-read-focus.ts'
-import type { AssetCanvasNode, NoteCanvasNode, TerminalCanvasNode } from '../../../api/types.ts'
+import type {
+  AssetCanvasNode,
+  CanvasNode,
+  NoteCanvasNode,
+  TerminalCanvasNode,
+} from '../../../api/types.ts'
 import {
   cardRoot,
   useCardViews,
@@ -19,6 +24,7 @@ import {
   type CardRef,
   type CardSurface,
 } from '../card-focus.ts'
+import { expandable, type ExpandedCard } from './expand.ts'
 import type { CanvasScene } from './scene.ts'
 
 /**
@@ -29,27 +35,28 @@ import type { CanvasScene } from './scene.ts'
  */
 export function useCardFocus(scene: CanvasScene) {
   const { workspace, shell, session, edits } = scene
-  /** The maximized terminal. It may be a window the current canvas holds no card for. */
-  const terminal = ref<TerminalCanvasNode | null>(null)
-  /** The maximized note or file card. */
-  const cardId = ref('')
-  const card = computed(() =>
-    scene.canvas.value?.nodes.find(
-      (node): node is NoteCanvasNode | AssetCanvasNode =>
-        node.id === cardId.value && node.type !== 'terminal',
-    ),
+  const expanded = shallowRef<ExpandedCard>()
+  /** The maximized card. A notice can maximize a terminal the current canvas holds no card for. */
+  const node = computed<CanvasNode | undefined>(
+    () => expanded.value && expandable(scene, expanded.value),
   )
-  const maximized = computed(() => !!terminal.value || !!cardId.value)
+  const terminal = computed<TerminalCanvasNode | undefined>(() =>
+    node.value?.type === 'terminal' ? node.value : undefined,
+  )
+  const card = computed<NoteCanvasNode | AssetCanvasNode | undefined>(() =>
+    node.value && node.value.type !== 'terminal' ? node.value : undefined,
+  )
+  const maximized = computed(() => !!node.value)
   // Maximized notes and files block the underlying workspace once their content can mount.
   const workspaceInert = computed(() => (contentFontReady.value && !!card.value) || undefined)
-  /** The terminal chosen by pointer or keyboard; it keeps logical focus between inputs. */
+  /** The terminal chosen in this window by pointer or keyboard; it keeps logical focus between inputs. */
   const selected = shallowRef<TerminalRef>()
   const views = useCardViews()
   const overlay = ref<HTMLElement>()
   const { activeElement, windowFocused } = useDocumentFocus()
 
-  watch(card, (value) => {
-    if (cardId.value && !value) void dismissCard()
+  watch(node, (value) => {
+    if (!value) void dismiss()
   })
 
   /** Reading follows the terminal the user is actually looking at and able to type into. */
@@ -67,14 +74,14 @@ export function useCardFocus(scene: CanvasScene) {
       shell.sidebarOpen ||
       shell.connectionsOpen ||
       shell.featurePage ||
-      cardId.value
+      card.value
     )
       return
     if (!selected.value) return
     const terminalId = terminal.value?.id ?? selected.value.terminalId
     // While a pane is on its way to being the focused one, the one it replaces is not being read.
-    const { card, paneId } = views.request.value ?? {}
-    return { terminalId, paneId: card?.id === terminalId ? paneId : undefined }
+    const { card: waiting, paneId } = views.request.value ?? {}
+    return { terminalId, paneId: waiting?.id === terminalId ? paneId : undefined }
   })
   watch(logical, (value) => setTerminalReadFocus(value), { flush: 'sync', immediate: true })
 
@@ -98,7 +105,8 @@ export function useCardFocus(scene: CanvasScene) {
     surface: CardSurface,
     options: Pick<CardFocusRequest, 'control' | 'paneId'> = {},
   ) {
-    selected.value = card.kind === 'terminal' ? { terminalId: card.id } : undefined
+    if (surface !== 'pip')
+      selected.value = card.kind === 'terminal' ? { terminalId: card.id } : undefined
     views.request.value = { card, surface, ...options }
   }
   // A press or key anywhere ends a request no card has taken yet: the user has gone elsewhere.
@@ -123,89 +131,52 @@ export function useCardFocus(scene: CanvasScene) {
     const node = scene.flow.findNode(ref.id)
     return !!node && node.type === ref.kind
   }
-  /** Leave a maximized terminal for the canvas, handing focus back to its card there. */
-  async function restoreTerminal() {
-    const node = terminal.value
-    if (!node) return
-    terminal.value = null
+  /** Empty the maximized host. What was typed in a note is saved from there. */
+  function release() {
+    const shown = expanded.value
+    expanded.value = undefined
+    if (shown?.node.type === 'note') void edits.flushNotes(shown.source)
+  }
+  /** Leave the maximized card for the canvas, handing focus back to its card there. */
+  async function restore() {
+    const left = node.value
+    if (!expanded.value) return
+    release()
     blurOverlay()
     hideMobileKeyboard()
-    if (!shell.mobile && onCanvas({ kind: 'terminal', id: node.id }))
-      requestFocus({ kind: 'terminal', id: node.id }, 'canvas')
+    if (left && !shell.mobile && onCanvas({ kind: left.type, id: left.id }))
+      requestFocus({ kind: left.type, id: left.id }, 'canvas')
     await restoreCamera()
   }
-  /** Leave a maximized note or file for the canvas, handing focus back to its card there. */
-  async function restoreCard() {
-    const node = card.value
-    if (!cardId.value) return
-    cardId.value = ''
-    blurOverlay()
-    hideMobileKeyboard()
-    void edits.flushNotes(scene.route.canvasId.value)
-    if (node && !shell.mobile && onCanvas({ kind: node.type, id: node.id }))
-      requestFocus({ kind: node.type, id: node.id }, 'canvas')
-    await restoreCamera()
-  }
-  /** Give up a maximized terminal's content: it closed, left the canvas, or another card replaces it. */
-  async function dismissTerminal() {
-    terminal.value = null
-    clearContent()
-    blurOverlay()
-    await restoreCamera()
-  }
-  /** Give up a maximized note or file's content, as when it was removed or hidden. */
-  async function dismissCard() {
-    clearContent()
-    blurOverlay()
-    void edits.flushNotes(scene.route.canvasId.value)
-    cardId.value = ''
-    await restoreCamera()
-  }
-  /** Drop any maximized card without handing focus back to the canvas beneath it. */
+  /** Drop the maximized card and its focus: it is gone, or something else takes its place. */
   async function dismiss() {
-    if (cardId.value) await dismissCard()
-    if (terminal.value) await dismissTerminal()
+    if (!expanded.value) return
+    clearContent()
+    blurOverlay()
+    release()
+    await restoreCamera()
   }
-  function maximizeTerminal(node: TerminalCanvasNode, paneId?: string) {
-    if (!scene.graph.canExpandTerminal(node.id)) return
-    if (scene.pip.holds(node.id)) scene.pip.close()
-    shell.closePanels()
-    scene.camera.save()
-    terminal.value = node
-    requestFocus({ kind: 'terminal', id: node.id }, 'maximized', { paneId })
-  }
-  function maximizeCard(id: string) {
-    const node = scene.canvas.value?.nodes.find(
-      (item) => item.id === id && item.type !== 'terminal',
-    )
-    if (!node) return
+  /** Show a card over the canvas; a terminal may be asked to show one of its panes. */
+  function maximize(target: CanvasNode, paneId?: string) {
+    const { type, id } = target
+    const placed =
+      !scene.custom.value || scene.canvas.value?.nodes.some((candidate) => candidate.id === id)
+    const next = { node: target, source: placed ? scene.route.canvasId.value : 'overview' }
+    if (!expandable(scene, next)) return
     if (scene.pip.holds(id)) scene.pip.close()
     shell.closePanels()
-    hideMobileKeyboard()
+    if (type !== 'terminal') hideMobileKeyboard()
     scene.camera.save()
-    cardId.value = id
-    if (!shell.mobile) requestFocus({ kind: node.type, id }, 'maximized')
+    expanded.value = next
+    // A touch layout reads a note or a file first; a tap in it brings the keyboard.
+    if (type === 'terminal' || !shell.mobile)
+      requestFocus({ kind: type, id }, 'maximized', { paneId })
   }
   /** Leaving a canvas drops its maximized card without restoring the old graph beneath it. */
   function reset() {
-    terminal.value = null
-    cardId.value = ''
+    release()
     views.request.value = undefined
   }
-
-  watch(
-    () => terminal.value && !scene.graph.canExpandTerminal(terminal.value.id),
-    (unavailable) => {
-      if (unavailable) void dismissTerminal()
-    },
-  )
-  // A terminal opened outside the canvas need never have had a reference here.
-  const referenced = computed(
-    () => !!scene.canvas.value?.nodes.some((node) => node.id === terminal.value?.id),
-  )
-  watch(referenced, (now, before) => {
-    if (before && !now && terminal.value && scene.custom.value) void dismissTerminal()
-  })
 
   /** A press, or a key that acts, on a terminal chooses it; elsewhere on the canvas, none is chosen. */
   function select(event: PointerEvent | KeyboardEvent) {
@@ -234,24 +205,19 @@ export function useCardFocus(scene: CanvasScene) {
   }
   useEventListener(window, 'keydown', select, { capture: true, passive: true })
   useEventListener(document, 'keydown', views.enter, { capture: true })
-  useEventListener(
-    document,
-    'mousedown',
-    (event) => {
-      if (!shell.mobile) views.holdFocus(event)
-    },
-    { capture: true },
-  )
+  /** A press on a card makes it active, in whichever window shows it. */
+  function activate(event: PointerEvent) {
+    if (!shell.mobile) views.press(event)
+  }
+  function holdFocus(event: MouseEvent) {
+    if (!shell.mobile) views.holdFocus(event)
+  }
+  useEventListener(document, 'mousedown', holdFocus, { capture: true })
 
   return {
+    expanded,
+    node,
     terminal,
-    // Notifications can open an unplaced terminal over a custom canvas.
-    source: computed(() =>
-      terminal.value && scene.custom.value && !referenced.value
-        ? 'overview'
-        : scene.route.canvasId.value,
-    ),
-    cardId,
     card,
     maximized,
     workspaceInert,
@@ -259,8 +225,10 @@ export function useCardFocus(scene: CanvasScene) {
     /** A press that is not the canvas's own (a modifier pan) chooses and activates its card. */
     press(event: PointerEvent) {
       select(event)
-      if (!shell.mobile) views.press(event)
+      activate(event)
     },
+    activate,
+    holdFocus,
     request: views.request,
     register: views.register,
     requestFocus,
@@ -268,12 +236,8 @@ export function useCardFocus(scene: CanvasScene) {
     activeElement,
     windowFocused,
     clearContent,
-    maximizeTerminal,
-    maximizeCard,
-    restoreTerminal,
-    restoreCard,
-    dismissTerminal,
-    dismissCard,
+    maximize,
+    restore,
     dismiss,
     reset,
   }

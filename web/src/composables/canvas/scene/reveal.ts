@@ -11,7 +11,6 @@ import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.t
 import { resolveAssetPushAction } from '../../../utils/files/asset-push-target.ts'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas.ts'
 import type { WindowTarget } from '../../../utils/workspace/completion-focus.ts'
-import { isReachable } from '../../../utils/workspace/runtime-status.ts'
 import type { CanvasNotification } from '../../../../../shared/notification.ts'
 import {
   adjacentCanvas,
@@ -19,8 +18,9 @@ import {
   type CanvasAnchor,
   type CanvasDirection,
 } from '../../../utils/canvas/canvas-jump.ts'
-import { isTerminalNode, type TerminalCanvasNode } from '../../../api/types.ts'
+import { isTerminalNode } from '../../../api/types.ts'
 import type { FeaturePage } from '../../../stores/shell.ts'
+import { canExpandTerminal } from './expand.ts'
 import type { CanvasScene } from './scene.ts'
 
 /** What takes focus after a jump: a pointer's returns to the card, a keyboard's stays on the button. */
@@ -75,8 +75,6 @@ export function useWindowReveal(scene: CanvasScene) {
     shell.settingsOpen = false
     return true
   }
-  const online = (target: TerminalRef) =>
-    isReachable(workspace.terminalFor(target.terminalId)?.listing)
   /** Whether the canvas shows the window: Overview every one, the Working set the recent ones it lists. */
   const holds = (canvasId: string, target: TerminalRef) =>
     canvasId === 'overview' ||
@@ -93,7 +91,7 @@ export function useWindowReveal(scene: CanvasScene) {
     const started = intent
     if (canvasId === scene.route.canvasId.value) await scene.focus.dismiss()
     if (!isCurrentApi(context) || started !== intent) return
-    if (!online(target) || !holds(canvasId, target)) return
+    if (!holds(canvasId, target)) return
     reveal.value = { canvasId, target, pending: true }
     shell.closePanels()
     if (shell.featurePage || canvasId !== scene.route.canvasId.value) return scene.visit(canvasId)
@@ -142,22 +140,23 @@ export function useWindowReveal(scene: CanvasScene) {
     if (shell.mobile) scene.cards.maximize(terminalId, paneId)
     else scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas', { paneId })
   }
-  /** Open the notification's window maximized where the user is, without changing canvas. */
+  /**
+   * Open the notification's window maximized where the user is, without changing canvas. A window
+   * that automation controls cannot be maximized: its card is shown, with how to take it back.
+   */
   async function open(event: CanvasNotification) {
-    if (!(await scene.layout.leave()) || !prepare()) return
-    cancel()
     const found = notificationTarget(event, workspace.topology)
     if (!found) return
+    if (!canExpandTerminal(scene, found.window.id)) return goToNotification(event)
+    if (!(await scene.layout.leave()) || !prepare()) return
+    cancel()
     const context = apiContext(),
       started = intent
     await scene.focus.dismiss()
     if (!isCurrentApi(context) || started !== intent) return
     const { id } = found.window
-    const placed = scene.canvas.value?.nodes.find(
-      (node): node is TerminalCanvasNode => isTerminalNode(node) && node.id === id,
-    )
-    scene.focus.maximizeTerminal(
-      placed || { type: 'terminal', id, x: 0, y: 0, ...workspace.windowSize(id) },
+    scene.focus.maximize(
+      scene.graph.nodeOf(id) ?? { type: 'terminal', id, x: 0, y: 0, ...workspace.windowSize(id) },
       found.pane?.id,
     )
   }
@@ -212,7 +211,9 @@ export function useWindowReveal(scene: CanvasScene) {
     const target = notice.terminalId ? { terminalId: notice.terminalId } : undefined
     const maximizedTerminal = scene.focus.terminal.value
     const canvasCard =
-      !scene.focus.maximized.value && target ? findNode(target.terminalId) : undefined
+      !scene.focus.maximized.value && target && !scene.pip.holds(target.terminalId)
+        ? findNode(target.terminalId)
+        : undefined
     const terminalClosed = maximizedTerminal
       ? !!scene.graph.terminalData(maximizedTerminal).closed
       : !!canvasCard?.data.closed
@@ -222,7 +223,7 @@ export function useWindowReveal(scene: CanvasScene) {
       assetsEnabled: scene.view.features.includes('assets'),
       notice,
       maximizedTerminal: maximizedTerminal?.id,
-      maximizedCard: !!scene.focus.cardId.value,
+      maximizedCard: !!scene.focus.card.value,
       selectedTerminal: scene.focus.selected.value?.terminalId,
       featurePageOpen: !!shell.featurePage,
       mobile: shell.mobile,
@@ -315,6 +316,7 @@ export function useWindowReveal(scene: CanvasScene) {
 
   return {
     available,
+    prepare,
     terminalAssets,
     cancel,
     goTo,

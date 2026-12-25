@@ -1,124 +1,113 @@
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
-import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
+import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
+import { useWindowFocus } from '@vueuse/core'
 import { notify } from '../../notify.ts'
-import type { CanvasNode } from '../../../api/types.ts'
+import { expandable, type ExpandedCard } from './expand.ts'
 import type { CanvasScene } from './scene.ts'
 
 interface PictureInPicture {
   requestWindow(size: { width: number; height: number }): Promise<Window>
 }
 
-// Only the host is new. The scene keeps the card, drafts, API and terminal session.
+interface DetachedWindow {
+  target: Window
+  focused: Readonly<Ref<boolean>>
+}
+type DetachedCard = DetachedWindow & ExpandedCard
+
+/** One card at a time in a document picture-in-picture window, beside any maximized card. */
 export function usePictureInPicture(scene: CanvasScene) {
   const api = (window as Window & { documentPictureInPicture?: PictureInPicture })
     .documentPictureInPicture
-  const focused = shallowRef(false)
-  const current = shallowRef<{ target: Window; source: string; node: CanvasNode }>()
-  const card = computed(() => {
-    const shown = current.value
-    if (!shown) return
-    const { source, node } = shown
-    if (node.type === 'terminal' && !scene.graph.canExpandTerminal(node.id)) return
-    if (isSystemCanvas(source)) return node
-    return scene.workspace.canvases
-      .find((c) => c.id === source)
-      ?.nodes.find((n) => n.id === node.id)
-  })
-  function holds(id: string) {
-    return current.value?.node.id === id
-  }
-  let generation = 0
-  function close() {
-    generation++
-    const shown = current.value
-    if (!shown) return
-    focused.value = false
-    current.value = undefined
+  const current = shallowRef<DetachedCard>()
+  const card = computed(() => current.value && expandable(scene, current.value))
+  const holds = (id: string) => current.value?.node.id === id
+
+  /** The latest request for a window; closing withdraws it. */
+  let request = 0
+  function release(shown: DetachedCard) {
     if (shown.node.type === 'note') void scene.edits.flushNotes(shown.source)
+  }
+  /** Give the card back to its canvas. The main window stays as it is, its focus included. */
+  function close() {
+    request++
+    const shown = current.value
+    if (!shown) return
+    current.value = undefined
+    release(shown)
+    // Focus asked for while the card was away is not due when it returns by itself.
+    const { request: waiting } = scene.focus
+    if (waiting.value?.card.id === shown.node.id) waiting.value = undefined
     shown.target.close()
   }
   watch(card, (value) => {
     if (current.value && !value) close()
   })
-  // Only the card's Return command navigates. Closing the native window or reclaiming
-  // it elsewhere must leave the current canvas and any other maximized card alone.
-  async function returnToCanvas() {
-    const shown = current.value
-    if (!shown) return
-    window.focus()
-    if (!(await scene.layout.leave()) || current.value !== shown) return
-    const { source, node } = shown
-    const { id } = node
-    close()
-    const inView =
-      !scene.shell.featurePage &&
-      !scene.focus.maximized.value &&
-      scene.route.canvasId.value === source &&
-      scene.reveal.cardInView(id)
-    if (!inView) {
-      if (node.type === 'terminal') {
-        const destination =
-          source === 'working-set' && !scene.workspace.workingSetIds.has(id) ? 'overview' : source
-        return scene.reveal.goTo(destination, { terminalId: id })
-      }
-      const request = generation
-      await scene.visit(source, { fitNodeId: id })
-      if (
-        generation !== request ||
-        scene.route.canvasId.value !== source ||
-        scene.shell.featurePage
-      )
-        return
-    }
-    scene.focus.requestFocus({ kind: node.type, id }, 'canvas')
-  }
   onScopeDispose(close)
+
   async function open(source: string, id: string) {
-    if (!api || scene.layout.editing.value) return
-    const placed = scene.canvas.value?.nodes.find((n) => n.id === id)
-    const node = placed ?? scene.graph.terminalOf(id) ?? scene.focus.terminal.value
-    if (!node || node.id !== id || (node.type === 'terminal' && !scene.graph.canExpandTerminal(id)))
-      return
-    const request = ++generation
+    const maximized = scene.focus.node.value
+    const node = maximized?.id === id ? maximized : scene.graph.nodeOf(id)
+    if (!api || !node || scene.layout.editing.value) return
+    if (!expandable(scene, { node, source })) return
+    const started = ++request
     try {
-      const target =
-        current.value?.target ??
-        (await api.requestWindow({
+      let host: DetachedWindow | undefined = current.value
+      if (!host) {
+        const target = await api.requestWindow({
           width: Math.min(node.width, 900),
           height: Math.min(node.height, 650),
-        }))
-      if (generation !== request) {
-        if (target !== current.value?.target) target.close()
-        return
-      }
-      if (!current.value) {
-        target.addEventListener('focus', () => {
-          if (current.value?.target === target) focused.value = true
         })
-        target.addEventListener('blur', () => {
-          if (current.value?.target === target) focused.value = false
+        if (started !== request) return target.close()
+        target.addEventListener('pagehide', () => {
+          // The last window's event can arrive after the next one opened.
+          if (current.value?.target === target) close()
         })
-        target.addEventListener(
-          'pagehide',
-          () => {
-            if (current.value?.target === target) close()
-          },
-          { once: true },
-        )
-      } else if (current.value.node.type === 'note')
-        void scene.edits.flushNotes(current.value.source)
-      if (scene.focus.terminal.value?.id === id || scene.focus.cardId.value === id)
-        void scene.focus.dismiss()
-      current.value = { target, node, source }
-      focused.value = target.document.hasFocus()
-      if (!card.value) {
-        close()
-        return
-      }
+        host = { target, focused: useWindowFocus({ window: target }) }
+      } else release(current.value!)
+      if (maximized?.id === id) void scene.focus.dismiss()
+      current.value = { target: host.target, focused: host.focused, node, source }
+      if (!card.value) return close()
       scene.focus.requestFocus({ kind: node.type, id }, 'pip')
     } catch (error) {
       notify.error(error)
     }
   }
-  return { focused, supported: !!api, current, card, holds, open, close, returnToCanvas }
+
+  /** The card's own command: unlike closing the window, it leads back to where the card came from. */
+  async function returnToCanvas() {
+    const shown = current.value
+    if (!shown) return
+    window.focus()
+    if (!(await scene.layout.leave()) || current.value !== shown || !scene.reveal.prepare()) return
+    const {
+      node: { id, type },
+      source,
+    } = shown
+    const inView =
+      !scene.shell.featurePage &&
+      !scene.focus.maximized.value &&
+      scene.route.canvasId.value === source &&
+      scene.reveal.cardInView(id)
+    close()
+    if (!inView) {
+      if (type === 'terminal') {
+        const left = source === 'working-set' && !scene.workspace.workingSetIds.has(id)
+        return scene.reveal.goTo(left ? 'overview' : source, { terminalId: id })
+      }
+      await scene.visit(source, { fitNodeId: id })
+      if (current.value || scene.route.canvasId.value !== source || scene.shell.featurePage) return
+    }
+    scene.focus.requestFocus({ kind: type, id }, 'canvas')
+  }
+
+  return {
+    supported: !!api,
+    current,
+    card,
+    focused: computed(() => !!current.value?.focused.value),
+    holds,
+    open,
+    close,
+    returnToCanvas,
+  }
 }

@@ -14,7 +14,7 @@ import CardHeaderActions, { type CardActions } from './CardHeaderActions.vue'
 import CardLayoutControls from './CardLayoutControls.vue'
 import CardPreview from './CardPreview.vue'
 
-// The shell of every card, on the canvas and maximized over it: its frame and active state, its
+// The shell of every card, on the canvas, maximized over it or in picture-in-picture: its frame and active state, its
 // header with maximize and remove, its resize edges and layout handles, and the preview a touch
 // layout shows until a tap opens it. A card gives its header's content and shortcuts, its body, and
 // how that body takes focus.
@@ -59,7 +59,7 @@ const removeLabel = computed(() =>
 )
 function toggle() {
   if (inPip.value) void pip.returnToCanvas()
-  else if (props.data.focus) void cards.restore()
+  else if (props.data.focus) void focus.restore()
   else cards.maximize(props.id)
 }
 const touchMaximized = computed(() => !!props.data.focus && !!props.data.mobile)

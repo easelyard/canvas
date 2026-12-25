@@ -31,7 +31,7 @@ export function useCanvasKeyboard(scene: CanvasScene) {
     const target = event.target instanceof Element ? event.target : undefined
     const escape = event.key === 'Escape'
     // ProseMirror consumes Escape; from a maximized note's body it still leaves the note.
-    const noteEscape = escape && !!focus.cardId.value && !!target?.closest('.note-card')
+    const noteEscape = escape && !!focus.card.value && !!target?.closest('.note-card')
     if (event.defaultPrevented && !noteEscape) return
     // A menu, a popover or a panel closes itself.
     if (escape && event.composedPath().some(isLayer)) return
@@ -61,10 +61,9 @@ export function useCanvasKeyboard(scene: CanvasScene) {
     }
     if (!escape) return
     if (shell.sidebarOpen) shell.sidebarOpen = false
-    else if (focus.terminal.value) void focus.restoreTerminal()
-    else if (focus.cardId.value) {
+    else if (focus.maximized.value) {
       event.preventDefault()
-      void focus.restoreCard()
+      void focus.restore()
     } else shell.connectionsOpen = false
   })
 }

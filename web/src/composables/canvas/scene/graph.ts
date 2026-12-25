@@ -10,7 +10,6 @@ import { defaultWindowSize } from '../../../../../shared/window-size.ts'
 import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
 import { isReachable } from '../../../utils/workspace/runtime-status.ts'
 import { noteScrollKey } from '../../notes/note-scroll.ts'
-import { windowAutomation } from '../../terminal/window-automation.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import { cachedTerminalView } from '../../terminal/terminals.ts'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
@@ -460,6 +459,20 @@ export function useCanvasGraph(scene: CanvasScene) {
     },
   )
 
+  /** A terminal card as the plain canvas node it stands for. */
+  function terminalOf(id: string): TerminalCanvasNode | undefined {
+    const node = findNode(id)
+    return node?.type === 'terminal'
+      ? {
+          type: 'terminal',
+          id,
+          x: node.position.x,
+          y: node.position.y,
+          width: node.data.width,
+          height: node.data.height,
+        }
+      : undefined
+  }
   return {
     nodes,
     elsewhere,
@@ -477,28 +490,10 @@ export function useCanvasGraph(scene: CanvasScene) {
     select(id: string) {
       setNodes(nodes.value.map((node) => ({ ...node, selected: node.id === id })))
     },
-    /** Both expanded hosts give up a terminal when it closes, disappears or is taken over. */
-    canExpandTerminal(id: string): boolean {
-      return (
-        !windowAutomation(id)?.takeover &&
-        liveTerminalMetadata.value.get(id) !== null &&
-        (!workspace.discovered || !!workspace.terminalFor(id))
-      )
-    },
-    /** A terminal card as the plain canvas node it stands for. */
-    terminalOf(id: string): TerminalCanvasNode | undefined {
-      const node = findNode(id)
-      return node?.type === 'terminal'
-        ? {
-            type: 'terminal',
-            id,
-            x: node.position.x,
-            y: node.position.y,
-            width: node.data.width,
-            height: node.data.height,
-          }
-        : undefined
-    },
+    terminalOf,
+    /** A card of the canvas shown. */
+    nodeOf: (id: string): CanvasNode | undefined =>
+      scene.canvas.value?.nodes.find((node) => node.id === id) ?? terminalOf(id),
   }
 }
 export type CanvasGraph = ReturnType<typeof useCanvasGraph>
