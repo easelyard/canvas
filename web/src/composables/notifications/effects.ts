@@ -67,9 +67,10 @@ export function syncNotificationFocus(
   valid = () => true,
 ) {
   return locked(effectsKey, () => {
-    // A foreground page with no terminal focus still replaces the preceding
-    // page's attention. Its later blur may remove only its own record.
-    if (valid() && document.hasFocus() && !document.hidden)
+    // A read pane is foreground in its own visible document, here or in picture-in-picture.
+    // A foreground page with no terminal focus still replaces the preceding page's attention.
+    // Its later blur may remove only its own record.
+    if (valid() && (focus || (document.hasFocus() && !document.hidden)))
       localStorage.setItem(focusKey, JSON.stringify({ backend: serverInstanceId, owner, ...focus }))
     else if (read(focusKey)?.owner === owner) localStorage.removeItem(focusKey)
   })

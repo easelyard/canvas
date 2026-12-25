@@ -224,6 +224,30 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
     },
   )
   await t.test(
+    'a pane read in the picture-in-picture window counts while its opener is in the background',
+    async () => {
+      reset()
+      alive.add('pip')
+      foreground = false
+      await effects.syncNotificationFocus('backend-a', 'pip', {
+        terminalId: 'window',
+        paneId: 'pane',
+      })
+      await deliver('backend-a', 'read-in-pip')
+      assert.equal(shown.length, 0)
+      assert.deepEqual(JSON.parse(values.get('canvas:notifications:focus')!), {
+        backend: 'backend-a',
+        owner: 'pip',
+        terminalId: 'window',
+        paneId: 'pane',
+      })
+      await effects.syncNotificationFocus('backend-a', 'pip')
+      assert.equal(values.has('canvas:notifications:focus'), false)
+      await deliver('backend-a', 'away-in-pip')
+      assert.equal(shown.length, 1)
+    },
+  )
+  await t.test(
     'notices and their cooldowns are kept for the window they answer, and no longer',
     async () => {
       reset()
