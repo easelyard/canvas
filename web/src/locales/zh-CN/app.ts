@@ -130,6 +130,7 @@ export default {
   exitFullscreen: '退出全屏画布',
   fullscreen: '全屏画布',
   pagedBrowsing: '逐窗浏览',
+  doNotDisturb: '请勿打扰',
   snapToGrid: '网格吸附',
   zoomOut: '缩小',
   actualSize: '实际大小',

@@ -132,6 +132,7 @@ export default {
   exitFullscreen: 'Exit fullscreen',
   fullscreen: 'Fullscreen canvas',
   pagedBrowsing: 'Terminal browsing',
+  doNotDisturb: 'Do not disturb',
   snapToGrid: 'Snap to grid',
   zoomOut: 'Zoom out',
   actualSize: 'Actual size',
