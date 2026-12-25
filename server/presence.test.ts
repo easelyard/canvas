@@ -154,7 +154,7 @@ test('forgetting signed-out devices preserves history for devices that signed in
   )
 })
 
-test('a device is signed out when its session expires', (t) => {
+test('a device is signed out when its session expires', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const store = new Store(':memory:')
   t.after(() => store.close())
@@ -162,7 +162,8 @@ test('a device is signed out when its session expires', (t) => {
   store.updateSettings({ devices: { historyHours: 8760 } })
   const key = 'key'
   const id = store.access.addSession('first', key)
-  using stream = store.presence.open('first', () => {})
+  let published = 0
+  using stream = store.presence.open('first', () => published++)
   store.presence.update('first', { pageKey: stream.pageKey, profile, view, interaction: true })
   store.access.removeSession('first')
   const signedIn = () => store.presence.list().find((device) => device.id === id)?.signedIn
@@ -171,6 +172,10 @@ test('a device is signed out when its session expires', (t) => {
   assert.equal(signedIn(), true, 'signing in again reuses the device')
   t.mock.timers.tick(7 * 86_400_000 - 1)
   assert.equal(signedIn(), true, 'the session is still valid just before it expires')
+  await Promise.resolve()
+  published = 0
   t.mock.timers.tick(2)
+  await Promise.resolve()
+  assert.equal(published, 1, 'the expiry timer publishes the sign-out before anyone lists devices')
   assert.equal(signedIn(), false, 'the expiry timer signs the device out')
 })
