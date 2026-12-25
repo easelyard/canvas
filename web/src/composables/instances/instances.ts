@@ -117,7 +117,7 @@ export function saveInstance(value: {
   if (!previous && value.username) result.username = value.username
   if (previous && previous.base !== base) {
     delete result.username
-    forgetInstanceLogin(previous.id)
+    forgetInstanceLogin(previous)
     clearInstancePreferences(previous.id)
     forgetInstanceBuild(previous.id)
   }
@@ -128,8 +128,9 @@ export function saveInstance(value: {
   return result
 }
 export function removeInstance(id: string) {
-  if (instances.value.find((instance) => instance.id === id)?.builtin) return
-  forgetInstanceLogin(id)
+  const instance = instances.value.find((item) => item.id === id)
+  if (!instance || instance.builtin) return
+  forgetInstanceLogin(instance)
   clearInstancePreferences(id)
   forgetInstanceBuild(id)
   instances.value = instances.value.filter((instance) => instance.id !== id)

@@ -1,4 +1,4 @@
-import { instanceToken } from './instance-url.ts'
+import { instanceToken, resolveApiUrl } from './instance-url.ts'
 
 interface Instance {
   id: string
@@ -18,9 +18,21 @@ export function deviceKey(
   storage.setItem(key, JSON.stringify({ base: instance.base, token }))
   return token
 }
-export function forgetInstanceLogin(id: string) {
-  removeSessionToken(id)
-  localStorage.removeItem(deviceStorageKey(id))
+/** Forget the instance's login, ending its session on the server when it had one. */
+export function forgetInstanceLogin(
+  instance: Instance,
+  storage: Pick<Storage, 'getItem' | 'removeItem'> = localStorage,
+) {
+  const token = sessionToken(instance, storage)
+  if (token)
+    void fetch(resolveApiUrl(instance.base, '/api/logout'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      keepalive: true,
+    }).catch(() => {})
+  removeSessionToken(instance.id, storage)
+  storage.removeItem(deviceStorageKey(instance.id))
 }
 export const tokenKey = (id: string) => `canvas:session:${id}`
 export function sessionToken(

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   deviceKey,
+  forgetInstanceLogin,
   removeSessionToken,
   sessionToken,
   storeSessionToken,
@@ -58,4 +59,44 @@ test('device keys survive sign-out without crossing instances or changed endpoin
     deviceKey({ ...instance, base: 'https://new.example/' }, () => 'new', storage),
     'new',
   )
+})
+
+test('forgetting an instance ends its session on the server', async (context) => {
+  const values = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  }
+  const requests: { url: string; init?: RequestInit }[] = []
+  const request = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(input), init })
+    return new Response('{}')
+  }) as typeof fetch
+  context.after(() => {
+    globalThis.fetch = request
+  })
+  const instance = { id: 'one', base: 'https://one.example/canvas/' }
+  storeSessionToken(instance, 'synthetic-one', storage)
+  deviceKey(instance, () => 'device-key', storage)
+  forgetInstanceLogin(instance, storage)
+  assert.deepEqual(requests, [
+    {
+      url: 'https://one.example/canvas/api/logout',
+      init: {
+        method: 'POST',
+        headers: { Authorization: 'Bearer synthetic-one', 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        keepalive: true,
+      },
+    },
+  ])
+  assert.equal(sessionToken(instance, storage), '')
+  assert.equal(
+    deviceKey(instance, () => 'new-key', storage),
+    'new-key',
+  )
+  forgetInstanceLogin(instance, storage)
+  assert.equal(requests.length, 1)
 })
