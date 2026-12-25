@@ -149,7 +149,6 @@ export default {
       timeout: '传输超时',
       cancelled: '已取消',
       interrupted: '连接中断',
-      unreachable: '无法连接目标机器',
       invalidResponse: '目标机器响应无效',
       failed: '传输失败',
       sizeMismatch: '传输中文件大小发生变化',

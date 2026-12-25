@@ -149,7 +149,6 @@ export default {
       timeout: 'Transfer timed out',
       cancelled: 'Cancelled',
       interrupted: 'Connection interrupted',
-      unreachable: 'Cannot reach the target machine',
       invalidResponse: 'Invalid response from the target machine',
       failed: 'Transfer failed',
       sizeMismatch: 'File size changed during transfer',
