@@ -182,6 +182,7 @@ export function mountTerminal(
     session.cancelPresentation?.()
     session.mouse.cancel()
     session.touchpad.cancel()
+    session.touch.cancel()
     session.painter.detach()
     binding.abort()
     mouseDefaults.dispose()

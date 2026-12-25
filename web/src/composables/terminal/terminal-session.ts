@@ -6,7 +6,7 @@ import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/ter
 import type { TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import type { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
 import type { TerminalReconnect } from '../../utils/terminal/terminal-reconnect.ts'
-import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
+import type { bindTerminalTouch, TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import type { TerminalView } from '../../utils/terminal/terminal-view.ts'
 import type { TerminalUploads, TerminalUploadState } from '../../utils/terminal/uploads.ts'
 import { windowAutomation } from './window-automation.ts'
@@ -152,7 +152,7 @@ export interface Session {
   selection: TerminalSelection
   clipboard: TerminalClipboard
   touchpad: ReturnType<typeof bindTerminalTouchpad>
-  removeTouch(): void
+  touch: ReturnType<typeof bindTerminalTouch>
   /** Release the current host before another card adopts this session. */
   releaseHost?: () => void
 

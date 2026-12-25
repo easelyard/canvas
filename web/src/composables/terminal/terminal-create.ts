@@ -70,7 +70,7 @@ export function createSession(
     mirror.rows ? painter.element.getBoundingClientRect().height / mirror.rows : 0
   const touching = () => session.mobile && session.magnified && pointing()
   const copyGesture = () => session.clipboard.touchSelectionCompleted()
-  const removeTouch = bindTerminalTouch(surface, {
+  const touch = bindTerminalTouch(surface, {
     active: touching,
     mode: () => session.state.touchMode,
     focus: () => focusTerminal(session),
@@ -112,7 +112,7 @@ export function createSession(
     readGeneration: 0,
     input: new TerminalInputHold(),
     selection,
-    removeTouch,
+    touch,
     mouse: bindTerminalMouse(surface, {
       active: pointing,
       cell,
@@ -230,7 +230,7 @@ export function disposeSession(session: Session) {
   session.fileRead?.abort()
   session.uploads.clear()
   session.releaseHost?.()
-  session.removeTouch()
+  session.touch.dispose()
   session.touchpad.dispose()
   session.mouse.dispose()
   session.keyboard?.dispose()

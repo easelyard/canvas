@@ -117,6 +117,7 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
   async function attach(hold: boolean, reopen = false) {
     const current = ++revision
     const focused = hold && !paused && !composer && options.active()
+    watchPage()
     const typing = focused && open && mode === 'system'
     if (!typing) {
       const editing = input.isContentEditable
@@ -152,7 +153,18 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
       controller.blur()
   }
   function visibilityChanged() {
-    if (!document.hidden && owner === controller && open) void attach(true)
+    if (!input.ownerDocument.hidden && owner === controller && open) void attach(true)
+  }
+  /** The listeners follow the input: a terminal moves to the picture-in-picture window with its keyboard. */
+  let page: Document | undefined
+  function watchPage() {
+    const next = input.ownerDocument
+    if (next === page) return
+    page?.removeEventListener('focusin', focusMoved)
+    page?.removeEventListener('visibilitychange', visibilityChanged)
+    page = next
+    page.addEventListener('focusin', focusMoved)
+    page.addEventListener('visibilitychange', visibilityChanged)
   }
   const controller = {
     get state() {
@@ -179,7 +191,7 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
         if (composer.opened) open = false
         composer = undefined
         const typing = open && mode === 'system'
-        if (!typing && document.activeElement === editor) editor.blur()
+        if (!typing && editor.ownerDocument.activeElement === editor) editor.blur()
         void attach(open, true)
         layout()
         return
@@ -263,15 +275,15 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     dispose() {
       controller.blur()
       if (owner === controller) owner = undefined
-      document.removeEventListener('focusin', focusMoved)
-      document.removeEventListener('visibilitychange', visibilityChanged)
+      page?.removeEventListener('focusin', focusMoved)
+      page?.removeEventListener('visibilitychange', visibilityChanged)
+      page = undefined
     },
   }
   // One shared listener, however many terminals bind.
   window.addEventListener('resize', viewportChanged)
   window.visualViewport?.addEventListener('resize', viewportChanged)
   viewportChanged()
-  document.addEventListener('focusin', focusMoved)
-  document.addEventListener('visibilitychange', visibilityChanged)
+  watchPage()
   return controller
 }

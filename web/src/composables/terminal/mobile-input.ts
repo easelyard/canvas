@@ -57,10 +57,9 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
   // even after the previous input has already been sent to the terminal.
   const anchor = '\u200b'
   const placeCaret = () => {
-    if (editable && document.activeElement === element && element.firstChild) {
-      document
-        .getSelection()
-        ?.collapse(element.firstChild, element.firstChild.textContent?.length || 0)
+    const page = element.ownerDocument
+    if (editable && page.activeElement === element && element.firstChild) {
+      page.getSelection()?.collapse(element.firstChild, element.firstChild.textContent?.length || 0)
     }
   }
   const clear = () => {

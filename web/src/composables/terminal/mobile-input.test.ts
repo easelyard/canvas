@@ -13,6 +13,7 @@ function fixture(t: TestContext) {
     contentEditable: '',
     inputMode: '',
     removed: false,
+    ownerDocument: undefined as unknown,
     firstChild: textNode,
     setAttribute(name: string, value: string) {
       this.attributes.set(name, value)
@@ -37,6 +38,7 @@ function fixture(t: TestContext) {
       },
     }),
   }
+  element.ownerDocument = document
   Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
   const events: Array<{ type: string; data?: unknown }> = []
   let active = true
@@ -136,6 +138,18 @@ test('enabling an already focused input creates a text caret and repeated enable
     { type: 'composing' },
     { type: 'input', data: '拼音' },
   ])
+})
+
+test('the caret follows the input into another window', (t) => {
+  const f = fixture(t)
+  const caret: number[] = []
+  f.element.ownerDocument = {
+    activeElement: f.element,
+    getSelection: () => ({ collapse: (_node: unknown, offset: number) => caret.push(offset) }),
+  }
+  f.control.setEditable(true)
+  assert.deepEqual(caret, [1], 'the next character goes after the deletion anchor')
+  assert.equal(f.caret.length, 0, 'the selection of the first window is left alone')
 })
 
 test('IME updates stay local and the final composition commits once', (t) => {

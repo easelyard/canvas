@@ -133,7 +133,10 @@ export function useTerminalWindow(view: Window) {
   })
   useEventListener(view, 'blur', () => {
     for (const session of sessions.values())
-      if (session.host?.ownerDocument === page) session.touchpad.cancel()
+      if (session.host?.ownerDocument === page) {
+        session.touchpad.cancel()
+        session.touch.cancel()
+      }
   })
   useEventListener(view, ['mouseup', 'focus'], finishTerminalReadGesture)
 }

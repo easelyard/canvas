@@ -102,9 +102,11 @@ export function bindTerminalTouch(surface: HTMLElement, options: TouchOptions) {
   surface.addEventListener('touchmove', move, { passive: false, signal })
   surface.addEventListener('touchend', end, { passive: false, signal })
   surface.addEventListener('touchcancel', finish, { signal })
-  window.addEventListener('blur', finish, { signal })
-  return () => {
-    finish()
-    listening.abort()
+  return {
+    cancel: finish,
+    dispose() {
+      finish()
+      listening.abort()
+    },
   }
 }

@@ -35,8 +35,10 @@ function fixture(t: TestContext, preferred?: 'builtin') {
     readonly tag: string
     readonly isConnected = true
     readonly style = {}
+    ownerDocument: unknown
     constructor(tag = 'div') {
       this.tag = tag
+      this.ownerDocument = document
     }
     matches() {
       return this.tag === 'textarea'
@@ -211,6 +213,39 @@ test('another editor taking focus closes the system keyboard; a button does not'
   new Element('textarea').focus()
   await tick()
   assert.equal(keyboard.state.open, false)
+})
+
+test('the keyboard listens to the window its input moved to', async (t) => {
+  const { input, keyboard, document, Element } = fixture(t)
+  keyboard.focus(true)
+  const other = Object.assign(new EventTarget(), { hidden: false, activeElement: null as unknown })
+  const otherWindow = Object.assign(new EventTarget(), { innerWidth: 390, innerHeight: 844 })
+  Object.assign(other, { defaultView: otherWindow })
+  const focusIn = (page: EventTarget, target: object) => {
+    const event = new Event('focusin')
+    Object.defineProperty(event, 'target', { value: target })
+    page.dispatchEvent(event)
+  }
+  input.ownerDocument = other
+  keyboard.focus(true)
+  const editor = new Element('textarea')
+  focusIn(document, editor)
+  await tick()
+  assert.equal(keyboard.state.open, true, 'an editor in the first window did not take focus')
+  editor.ownerDocument = other
+  other.activeElement = editor
+  focusIn(other, editor)
+  await tick()
+  assert.equal(keyboard.state.open, false, 'an editor in the input window took the keyboard')
+
+  keyboard.focus(true)
+  other.hidden = true
+  const focuses = input.focuses
+  other.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(input.focuses, focuses, 'the hidden input window asks for nothing')
+  other.hidden = false
+  other.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(input.focuses, focuses + 1, 'showing the input window restores its keyboard')
 })
 
 test('a copy that passes focus through its own field keeps the keyboard open', async (t) => {
