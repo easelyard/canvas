@@ -23,13 +23,13 @@ export function updateMetadata(session: Session, metadata?: WindowMetadata, at?:
   const { runtimeId, terminalId } = session.target
   if (metadata && !metadataRuntimes.has(runtimeId)) return
   session.metadata = metadata
-  if (metadata) session.metadataAt = sawServerTime(at)
+  const publishedAt = metadata ? sawServerTime(at) : 0
   refreshReadFocus()
   if (metadata) session.lastName = metadata.name
   const key = terminalId
   const previous = liveTerminalMetadata.value.get(key)
   if (previous === null) return
-  if (metadata) metadataPublishedAt.set(key, { runtimeId, at: session.metadataAt ?? 0 })
+  if (metadata) metadataPublishedAt.set(key, { runtimeId, at: publishedAt })
   if (JSON.stringify(previous) === JSON.stringify(metadata)) return
   const next = new Map(liveTerminalMetadata.value)
   if (metadata) next.set(key, metadata)

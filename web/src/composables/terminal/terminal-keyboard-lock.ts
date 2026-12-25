@@ -234,10 +234,7 @@ export function bindTerminalKeyboardLock(
     dispose() {
       if (!bindings.delete(binding)) return
       refresh()
-      if (!bindings.size) {
-        listen(false)
-        context = undefined
-      }
+      if (!bindings.size) listen(false)
     },
   }
 }
