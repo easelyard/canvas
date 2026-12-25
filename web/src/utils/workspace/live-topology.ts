@@ -1,5 +1,6 @@
 import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
+import { isReachable } from './runtime-status.ts'
 
 export type LiveWindowMetadata = WindowMetadata | null
 
@@ -28,6 +29,25 @@ export function newerListings(
   return incoming.filter(
     (listing) => !held.some((known) => known.id === listing.id && known.readAt > listing.readAt),
   )
+}
+
+/**
+ * The runtimes whose listing came back: the first live one after a new event stream invalidated
+ * the read times, or one back online after an outage. A channel that failed gets another chance.
+ */
+export function recoveredRuntimes(
+  held: readonly RuntimeSnapshot[],
+  news: readonly RuntimeSnapshot[],
+): Set<string> {
+  const previous = new Map(held.map((listing) => [listing.id, listing]))
+  const recovered = new Set<string>()
+  for (const listing of news) {
+    const before = previous.get(listing.id)
+    if (before && (!before.readAt || !isReachable(before)) && isReachable(listing))
+      recovered.add(listing.id)
+    previous.set(listing.id, listing)
+  }
+  return recovered
 }
 
 /** Live endpoint metadata wins over a listing read before it. */

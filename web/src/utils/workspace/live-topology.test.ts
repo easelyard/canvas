@@ -4,6 +4,7 @@ import {
   mergeLiveTopology,
   metadataAfterListing,
   newerListings,
+  recoveredRuntimes,
   type LiveWindowMetadata,
 } from './live-topology.ts'
 import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
@@ -138,6 +139,19 @@ test('confirmed window removal wins over earlier and offline listings until a la
     mergeLiveTopology([connection()], new Map([['other', null]]))[0]!.spaces[0]!.terminals.length,
     1,
   )
+})
+
+test('a runtime counts as recovered only when its listing returns online', () => {
+  const online = connection(),
+    offline = { ...connection(), status: 'offline', error: 'Connection lost' },
+    first = { ...connection(), readAt: 0 }
+  const recovered = (held: RuntimeSnapshot[], listing: RuntimeSnapshot) => [
+    ...recoveredRuntimes(held, [listing]),
+  ]
+  assert.deepEqual(recovered([online], { ...online, readAt: 3 }), [], 'still online')
+  assert.deepEqual(recovered([offline], online), ['connection'], 'back online')
+  assert.deepEqual(recovered([first], online), ['connection'], 'first listing on a new stream')
+  assert.deepEqual(recovered([online], { ...connection(), id: 'other' }), [], 'not known before')
 })
 
 test('of a push and a request that overtook each other, the later read wins', () => {

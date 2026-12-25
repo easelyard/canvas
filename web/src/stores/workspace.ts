@@ -16,8 +16,11 @@ import { runtimeIdentity } from '../../../shared/connection-endpoint.ts'
 import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
 import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status.ts'
-import { mergeLiveTopology, newerListings } from '../utils/workspace/live-topology.ts'
-import { isReachable } from '../utils/workspace/runtime-status.ts'
+import {
+  mergeLiveTopology,
+  newerListings,
+  recoveredRuntimes,
+} from '../utils/workspace/live-topology.ts'
 import { RetryDelay } from '../utils/workspace/retry-delay.ts'
 import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order.ts'
 import { workingSet } from '../utils/workspace/working-set.ts'
@@ -353,18 +356,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     )
     topologyFresh.value = true
     if (news.length) {
-      const merged = new Map(listedTopology.value.map((listing) => [listing.id, listing]))
-      const recovered = new Set<string>()
-      for (const listing of news) {
-        const previous = merged.get(listing.id)
-        // A new event stream invalidates read times. Only its first live listing,
-        // or a transition back online, gives a failed channel another chance.
-        if (previous && (!previous.readAt || !isReachable(previous)) && isReachable(listing))
-          recovered.add(listing.id)
-        merged.set(listing.id, listing)
-      }
+      const held = listedTopology.value
+      const merged = new Map(held.map((listing) => [listing.id, listing]))
+      for (const listing of news) merged.set(listing.id, listing)
       listedTopology.value = runtimes.value.flatMap((runtime) => merged.get(runtime.id) ?? [])
-      acknowledgeTerminalMetadata(news, recovered)
+      acknowledgeTerminalMetadata(news, recoveredRuntimes(held, news))
     }
     // Pushes alone can complete what a failed first read began.
     if (!undiscoveredRuntimes.value.length) {
