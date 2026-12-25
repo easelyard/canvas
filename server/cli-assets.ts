@@ -24,6 +24,8 @@ export interface CliAssetsContext {
   runtimeId?: string
   /** The window of the pane that asked; none when its pane is not one Canvas can name. */
   window?: { id: string; name: string }
+  /** How long a transfer may go without moving. */
+  idleMs?: number
 }
 
 function summary(asset: AssetView) {
@@ -92,7 +94,7 @@ export async function serveAssetRequest(
     if (!authorized) return fail('automation-denied')
   }
   // Transfers can be long, but one that stops moving gives up its slot.
-  const idle = setTimeout(() => socket.destroy(), IDLE_MS)
+  const idle = setTimeout(() => socket.destroy(), context.idleMs ?? IDLE_MS)
   idle.unref()
   socket.on('data', () => idle.refresh())
   socket.once('close', () => clearTimeout(idle))
@@ -186,6 +188,7 @@ export async function serveAssetRequest(
         const allowed = async function* (chunks: AsyncIterable<Buffer>) {
           for await (const chunk of chunks) {
             if (authorized && !authorized()) throw new Error('No longer authorized')
+            idle.refresh()
             yield chunk
           }
         }

@@ -194,3 +194,47 @@ test('a machine that hangs up during a pull leaves nothing waiting for it', asyn
   await serveAssetRequest(context, { action: 'pull', id: asset.id }, host)
   assert.equal(host.destroyed, true)
 })
+
+test('an Asset pull that keeps moving is not cut off by the idle limit', async (t) => {
+  const f = await connectFixture(t)
+  const bytes = randomBytes(512_000)
+  const { hash } = await f.files.receive(
+    (async function* () {
+      yield bytes
+    })(),
+    bytes.length,
+  )
+  const asset = f.store.assets.create({
+    provenance: { kind: 'upload' },
+    description: '',
+    files: [{ path: 'big', hash }],
+  })
+  const [host, client] = duplexPair()
+  host.on('error', () => {})
+  client.on('error', () => {})
+  const done = serveAssetRequest(
+    { store: f.store, files: f.files, connection: f.connection, idleMs: 800 },
+    { action: 'pull', id: asset.id },
+    host,
+  )
+  // The reader takes longer in total than the idle limit, but never stops for long.
+  const chunks: Buffer[] = []
+  client.pause()
+  await new Promise<void>((resolve) => {
+    const read = () => {
+      for (
+        let chunk = client.read() as Buffer | null;
+        chunk;
+        chunk = client.read() as Buffer | null
+      )
+        chunks.push(chunk)
+      if (client.readableEnded) resolve()
+      else setTimeout(read, 100)
+    }
+    read()
+  })
+  await done
+  const [line, ...file] = Buffer.concat(chunks).toString('latin1').split('\n')
+  assert.equal(JSON.parse(line!).ok, true)
+  assert(Buffer.from(file.join('\n'), 'latin1').equals(bytes), 'the whole file arrived')
+})
