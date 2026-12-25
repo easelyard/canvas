@@ -112,7 +112,7 @@ export class TerminalManager {
     this.states.push(state)
   }
   /** Whether a window state leaves people only reading the window. */
-  private inputLocked(terminalId: string) {
+  private locked(terminalId: string) {
     return this.states.some((state) => state.locksInput?.(terminalId))
   }
   /**
@@ -249,7 +249,7 @@ export class TerminalManager {
     authorized: () => boolean,
   ) {
     // A person changes the window's panes only while no session holds it, like its input.
-    const allowed = () => authorized() && !this.inputLocked(terminalId)
+    const allowed = () => authorized() && !this.locked(terminalId)
     if (!allowed()) throw new Error('takenOver')
     return (await this.paneClient(terminalId)).paneAction(context, action, allowed)
   }

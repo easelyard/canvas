@@ -36,7 +36,8 @@
 //                     { status: 'error', error } | { status: 'removed' | 'closed' }; the server
 //                     closes the channel after the last three
 //   presentation      { maximized, owned, token?, lease? }; after the FRAME when a view resumes
-//   focus-resize      { active, owned, token?, reason? }, the maximized viewport lease
+//   focus-resize      { active, owned, token?, reason? }, the maximized viewport lease; a
+//                     focus-resize-begin while the window is taken over is answered ended
 //   pane-focus        { paneId }
 //   metadata          { window, at }, `at` when it was published on the server's clock
 //   mouse-areas       { areas }, where the window's programs take the mouse (MouseArea[]);
@@ -141,7 +142,10 @@ export interface LiveTerminalOptions {
 export interface WindowState {
   /** What a browser holds of it, sent to each as it joins the window. */
   message(terminalId: string): object
-  /** Whether people may only read the window while it holds, as during a session's takeover. */
+  /**
+   * Whether people may only read the window while it holds, as during a session's takeover: no
+   * input, no maximize, and card or font size changes wait until it is released.
+   */
   locksInput?(terminalId: string): boolean
 }
 /** How long a window no browser shows stays open, as its connection's watch does. */
@@ -194,7 +198,6 @@ export class LiveTerminal {
   closed = false
   cols: number
   rows: number
-  private normalSize: Size
   readonly connectionId: string
   readonly runtimeId: string
   readonly runtime: RuntimeConnection
@@ -217,7 +220,6 @@ export class LiveTerminal {
     this.reads = reads
     this.cols = cols
     this.rows = rows
-    this.normalSize = { cols, rows }
     this.geometry = new GeometryController(
       { cols, rows },
       (size) => this.adoptGeometry(size),
@@ -481,9 +483,9 @@ export class LiveTerminal {
         this.pause(client)
         this.presentation(client)
       } else if (view.shown) this.presentation(client)
+      else this.snapshot(client)
     }
     this.status()
-    this.resume()
   }
   private releaseMaximized(ws: TerminalChannel, token?: string) {
     const current = this.maximized
@@ -572,8 +574,6 @@ export class LiveTerminal {
       if (this.focusedChannel === ws) this.focusedChannel = undefined
       if (this.closed) return
       if (this.maximized?.owner === ws) this.releaseMaximized(ws)
-      // A superseded channel's view goes on, with its size.
-      else if (record.channel === ws) this.geometry.end(record)
       if (this.controller === ws) this.controller = this.clients.keys().next().value
       this.status()
       this.closeWhenUnwatched()
@@ -642,7 +642,7 @@ export class LiveTerminal {
     } else if (!visible || focused === false) view.focused = false
     if (visible === !view.hidden) return
     view.hidden = !visible
-    if (visible) this.resume()
+    if (visible) this.snapshot(ws)
     else this.pause(ws)
   }
   /** The browser asks for a completion frame newer than everything it was sent. */
@@ -719,10 +719,7 @@ export class LiveTerminal {
   /** A window state changed: every browser is told, and told again whether it may type. */
   publishState(message: object) {
     this.broadcast(message)
-    if (this.locked !== this.lockedSent) {
-      if (!this.locked) this.geometry.persistent(this.normalSize)
-      this.status()
-    }
+    if (this.locked !== this.lockedSent) this.status()
   }
   /** Keeps the window open with no browser on it until disposed; `closed` hears when it closes. */
   hold(closed: (removed: boolean) => void): Disposable {
@@ -749,13 +746,9 @@ export class LiveTerminal {
     // Browsers wait for the grid of the new size; the old one is never sent again.
     this.grid = undefined
   }
+  /** The window's card or font size changed; a takeover keeps the grid until it is released. */
   setNormalSize(size: Size) {
-    if (this.closed || (this.normalSize.cols === size.cols && this.normalSize.rows === size.rows))
-      return
-    this.normalSize = size
-    // A shared card/font edit changes the restore size while maximized; it never
-    // takes input ownership or replaces an active temporary viewport.
-    if (!this.locked) this.geometry.persistent(size)
+    if (!this.closed && !this.locked) this.geometry.persistent(size)
   }
   /** A window state leaves people only reading the window. */
   private get locked() {

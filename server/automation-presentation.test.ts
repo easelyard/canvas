@@ -60,6 +60,8 @@ test('a late maximize request cannot resize a held terminal but can after releas
     terminal.setNormalSize({ cols: 84, rows: 25 })
     assert.deepEqual(sizes, [])
     f.store.automation.release(target, 'release')
+    // As TerminalManager.publish does: read the normal size, then tell the browsers.
+    terminal.setNormalSize({ cols: 84, rows: 25 })
     terminal.publishState(f.automation.windowState(target.terminalId))
     maximize()
     assert.equal(terminal.expanded, true)
@@ -70,6 +72,35 @@ test('a late maximize request cannot resize a held terminal but can after releas
       [100, 32],
       [84, 25],
     ])
+  } finally {
+    await terminal.close()
+  }
+})
+
+test('a size change during a takeover reaches a window nobody watches once it is released', async (t) => {
+  const f = await connectFixture(t)
+  const { proc } = fakeTransport()
+  const sizes: number[][] = []
+  proc.resize = (cols, rows) => void sizes.push([cols, rows])
+  let locked = true
+  const terminal = new LiveTerminal({
+    connection: f.runtimeConnection,
+    terminalId: f.terminalId('build'),
+    nativeTabId: 'build',
+    handle: { connect: async () => proc, cleanup: async () => {} },
+    proc,
+    size: { cols: 80, rows: 24 },
+    reads: new CompletionReads(f.store),
+    onClose() {},
+    states: [{ message: () => ({}), locksInput: () => locked }],
+  })
+  try {
+    terminal.setNormalSize({ cols: 100, rows: 30 })
+    assert.deepEqual(sizes, [])
+    locked = false
+    terminal.setNormalSize({ cols: 100, rows: 30 })
+    terminal.publishState({})
+    assert.deepEqual(sizes, [[100, 30]])
   } finally {
     await terminal.close()
   }

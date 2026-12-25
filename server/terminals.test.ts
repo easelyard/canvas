@@ -1255,7 +1255,7 @@ test('hidden and covered browsers get no cells and resume from a frame', async (
   await tick()
   assert.deepEqual(
     kinds(peer, mark).filter((kind) => ['FRAME', 'PATCH', 'presentation'].includes(kind)),
-    ['presentation', 'presentation', 'FRAME', 'presentation'],
+    ['presentation', 'FRAME', 'presentation'],
     'a released view shows the current grid before it is presented again',
   )
   assert.equal(mirrorText(peer.mirror)[0], 'third')
