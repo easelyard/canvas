@@ -14,7 +14,6 @@ const { t } = useI18n()
 const build = buildLabel(frontendBuild)
 const copyVersion = () => copyText(JSON.stringify(frontendBuild, null, 2))
 const links = computed(() => [
-  { href: './third-party-notices.txt', label: t('settings.thirdPartyNotices') },
   { href: 'https://github.com/easelyard/canvas', label: t('settings.sourceCode') },
 ])
 </script>

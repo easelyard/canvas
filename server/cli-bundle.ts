@@ -44,7 +44,7 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
     format: 'esm',
     target: 'node26.15.1',
     // CommonJS dependencies (ws) still call require; optional native addons stay out.
-    // The licences of what is bundled travel in THIRD_PARTY_NOTICES.txt, not in the program.
+    // Licence comments stay out of the program.
     banner: {
       js: "import { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
     },

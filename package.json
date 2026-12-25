@@ -96,8 +96,7 @@
   },
   "files": [
     "dist/canvas.mjs",
-    "dist/web",
-    "THIRD_PARTY_NOTICES.txt"
+    "dist/web"
   ],
   "description": "A browser workspace for herdr terminals over local, SSH and Canvas Connect connections",
   "license": "Apache-2.0",

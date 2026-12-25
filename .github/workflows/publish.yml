@@ -99,10 +99,6 @@ jobs:
           for (const path of ['package/LICENSE', 'package/dist/web/LICENSE'])
             if (!execFileSync('tar', ['-xOf', archive, path]).equals(licence)) throw new Error(`Release ${path} must match the original project LICENSE exactly`)
           if (!files.has('dist/web/index.html')) throw new Error('Release archive is missing dist/web/index.html')
-          if (!files.has('THIRD_PARTY_NOTICES.txt')) throw new Error('Release archive is missing THIRD_PARTY_NOTICES.txt')
-          const notices = execFileSync('tar', ['-xOf', archive, 'package/THIRD_PARTY_NOTICES.txt'])
-          if (!notices.length || !notices.equals(readFileSync('dist/web/third-party-notices.txt')))
-            throw new Error('Release THIRD_PARTY_NOTICES.txt must match dist/web/third-party-notices.txt')
           // The packed program runs on its own and names the version it was released as.
           const unpacked = process.env.RUNNER_TEMP + '/canvas-package'
           execFileSync('mkdir', ['-p', unpacked])
@@ -128,8 +124,8 @@ jobs:
           set -euo pipefail
           assets="$RUNNER_TEMP/assets"
           mkdir -p "$assets" "$RUNNER_TEMP/cli"
-          cp dist/canvas.mjs LICENSE THIRD_PARTY_NOTICES.txt "$RUNNER_TEMP/cli/"
-          (cd "$RUNNER_TEMP/cli" && zip -qX "$assets/cli.zip" canvas.mjs LICENSE THIRD_PARTY_NOTICES.txt)
+          cp dist/canvas.mjs LICENSE "$RUNNER_TEMP/cli/"
+          (cd "$RUNNER_TEMP/cli" && zip -qX "$assets/cli.zip" canvas.mjs LICENSE)
           # The downloadable frontend is standalone and has no Whiteboard instance to preview sites with.
           VITE_CANVAS_BUILTIN_SERVER=false npm run build:web
           (cd dist/web && zip -qrX "$assets/webui.zip" .)
