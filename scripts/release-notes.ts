@@ -1,5 +1,5 @@
 // Release notes from commit trailers. A commit with `Changelog: brief|full` contributes an entry
-// built from its own message; `replaces <hash>` also drops the entry of an earlier commit.
+// built from its own message; `replaces <hash>...` also drops the entries of earlier commits.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const TRAILER = /^([A-Za-z0-9-]+):(?:[ \t]+(.*))?$/u
 const SUBJECT = /^([a-z]+)(?:\([^)]*\))?!?: (.*)$/u
-const VALUE = /^(brief|full)(?: replaces ([0-9a-f]{7,40}))?$/u
+const VALUE = /^(brief|full)(?: replaces ((?:[0-9a-f]{7,40})(?: [0-9a-f]{7,40})*))?$/u
 const TAG =
   /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u
 
@@ -20,7 +20,7 @@ export interface Commit {
 
 interface Changelog {
   mode: 'brief' | 'full'
-  replaces?: string
+  replaces: string[]
 }
 
 interface Entry {
@@ -85,11 +85,11 @@ function changelogOf(commit: Commit, problem: (text: string) => void): Changelog
   const value = named[0]![1]
   const match = VALUE.exec(value)
   if (!match) {
-    problem(`Changelog: ${value} is not brief|full [replaces <hash>]`)
+    problem(`Changelog: ${value} is not brief|full [replaces <hash>...]`)
     return undefined
   }
   if (!SUBJECT.test(subject)) problem('subject must start with a conventional type')
-  return { mode: match[1] as 'brief' | 'full', replaces: match[2] }
+  return { mode: match[1] as 'brief' | 'full', replaces: match[2]?.split(' ') ?? [] }
 }
 
 /** The Markdown release notes for `commits`, oldest first. */
@@ -107,14 +107,14 @@ export function buildNotes(
   parsed.forEach(({ commit, changelog }, index) => {
     const problem = (text: string) => problems.push(`${commit.hash.slice(0, 7)}: ${text}`)
     const message = splitMessage(commit.message)
-    if (changelog?.replaces) {
-      const prefix = changelog.replaces.toLowerCase()
+    for (const hash of changelog?.replaces ?? []) {
+      const prefix = hash.toLowerCase()
       const earlier = commits
         .slice(0, index)
         .filter((other) => other.hash.toLowerCase().startsWith(prefix))
       if (earlier.length !== 1)
         problem(
-          `replaces ${changelog.replaces}: ${earlier.length ? 'ambiguous' : 'no earlier commit in this range'}`,
+          `replaces ${hash}: ${earlier.length ? 'ambiguous' : 'no earlier commit in this range'}`,
         )
       else entries.delete(earlier[0]!.hash.toLowerCase())
     }

@@ -100,6 +100,20 @@ test('replaces drops an earlier entry and keeps the replacing commit', () => {
   assert.doesNotMatch(chained, /wording|Tweak/)
 })
 
+test('one commit can replace several earlier entries', () => {
+  const notes = buildNotes([
+    commit('aaaaaaa', 'feat: first try', '', ['Changelog: brief']),
+    commit('bbbbbbb', 'fix: a bug no release had', '', ['Changelog: brief']),
+    commit('ccccccc', 'feat: unrelated', '', ['Changelog: brief']),
+    commit('ddddddd', 'feat: new format and features', 'Leads with the new format.', [
+      'Changelog: full replaces aaaaaaa bbbbbbb',
+    ]),
+  ])
+  assert.match(notes, /- New format and features\n\n  Leads with the new format\./)
+  assert.doesNotMatch(notes, /first try|no release had/)
+  assert.match(notes, /- Unrelated/)
+})
+
 test('replaces a commit without an entry is a no-op', () => {
   const plain = commit('aaaaaaa', 'chore: plain')
   const replacing = commit('bbbbbbb', 'fix: new', '', ['Changelog: brief replaces aaaaaaa'])
@@ -128,6 +142,12 @@ test('replaces must name one earlier commit in the range', () => {
   const e = commit('abc00001', 'feat: e', '', ['Changelog: brief'])
   const f = commit('ffffff0', 'feat: f', '', ['Changelog: brief replaces abc0000'])
   assert.throws(() => buildNotes([d, e, f]), /replaces abc0000: ambiguous/)
+  const g = commit('ddddddd', 'feat: g', '', ['Changelog: brief replaces aaaaaaa 1234567'])
+  assert.throws(() => buildNotes([a, g]), /replaces 1234567: no earlier commit/)
+  assert.throws(
+    () => buildNotes([commit('1', 'fix: x', '', ['Changelog: brief replaces aaaaaaa,bbbbbbb'])]),
+    /brief\|full/,
+  )
 })
 
 test('a range without entries says so', () => {
