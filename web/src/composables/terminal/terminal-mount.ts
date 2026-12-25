@@ -31,8 +31,10 @@ import {
   setTerminalZoom,
   updateFocusSize,
 } from './terminal-presentation.ts'
+import { terminalSocketsShown } from './terminal-connection.ts'
 import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus.ts'
 import {
+  anyShown,
   claimFocus,
   contentFocusable,
   interactive,
@@ -101,6 +103,8 @@ export function mountTerminal(
   const window = page.defaultView!
   const changedDocument = page !== session.surface.ownerDocument
   host.appendChild(session.surface)
+  // A terminal shown again judges its socket again, even without a visibility change.
+  if (anyShown()) terminalSocketsShown()
   if (changedDocument) session.painter.documentChanged()
   else session.painter.refreshMetrics()
   host.style.backgroundColor = session.painter.background
