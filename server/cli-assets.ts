@@ -2,7 +2,7 @@
 import type { Duplex } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { AutomationService } from './automation/service.ts'
-import { ByteReader, jsonLine } from './lines.ts'
+import { byteReader, jsonLine } from './lines.ts'
 import { AssetConflict, assetPath, selected, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { connectionKey, type Connection } from './model.ts'
@@ -221,13 +221,13 @@ export async function serveAssetRequest(
         })
         if (paths.some((path) => !path)) return fail('asset-invalid')
         if (header.to !== undefined && !reach(header.to)) return
-        const reader = new ByteReader(socket)
+        const take = byteReader(socket)
         reply({ ok: true, state: 'ready' })
         const files: NewFile[] = []
         for (const [index, file] of (
           list as Array<{ path: string; size: number; originPath?: unknown }>
         ).entries()) {
-          const { hash } = await context.files.receive(reader.take(file.size), file.size)
+          const { hash } = await context.files.receive(take(file.size), file.size)
           const originPath =
             typeof file.originPath === 'string' && file.originPath.startsWith('/')
               ? file.originPath.slice(0, 8192)

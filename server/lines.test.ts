@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LineSplitter, LineTooLong } from './lines.ts'
+import { once } from 'node:events'
+import { duplexPair } from 'node:stream'
+import { byteReader, LineSplitter, LineTooLong } from './lines.ts'
 
 const text = (lines: Buffer[]) => lines.map((line) => line.toString())
 
@@ -24,4 +26,23 @@ test('a line, or bytes waiting for one, over the limit is refused', () => {
   waiting.push(Buffer.from('123'))
   assert.throws(() => waiting.push(Buffer.from('45')), LineTooLong)
   assert.deepEqual(text(new LineSplitter(4).push(Buffer.from('1234\n'))), ['1234'])
+})
+
+test('bytes are taken from a stream in the exact counts asked, in order', async () => {
+  const [reader, writer] = duplexPair()
+  const source = Buffer.from(Array.from({ length: 500_000 }, (_, i) => i % 251))
+  const writing = (async () => {
+    for (let i = 0; i < source.length; i += 7001)
+      if (!writer.write(source.subarray(i, i + 7001))) await once(writer, 'drain')
+    writer.end()
+  })()
+  const take = byteReader(reader)
+  const got: Uint8Array[] = []
+  for (const size of [0, 3, 100_000, 250_000, 149_997])
+    for await (const chunk of take(size)) got.push(chunk)
+  assert(Buffer.concat(got).equals(source))
+  await writing
+  await assert.rejects(async () => {
+    for await (const chunk of take(1)) assert.equal(chunk.length, 0)
+  }, /Transfer ended before its files/u)
 })

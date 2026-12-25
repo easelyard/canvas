@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { idPattern, parseId } from '../../shared/ids.ts'
 import { cliSettingsOf } from '../cli-permissions.ts'
 import { validateInboxFile, writeInboxFile } from '../inbox.ts'
-import { ByteReader, endWith, jsonLine } from '../lines.ts'
+import { byteReader, endWith, jsonLine } from '../lines.ts'
 import type { Connection } from '../model.ts'
 import type { Store } from '../state.ts'
 
@@ -70,7 +70,7 @@ export async function serveUpload(
   }
   if (socket.destroyed) return
   const idle = setTimeout(cancel, 5 * 60_000)
-  const reader = new ByteReader(socket)
+  const take = byteReader(socket)
   const operation = outbound ? 'terminals.upload' : 'upload'
   store.on('change', check)
   socket.once('close', cancel)
@@ -78,12 +78,8 @@ export async function serveUpload(
     socket.write(jsonLine({ ok: true }))
     for (const file of files) {
       abort.signal.throwIfAborted()
-      const path = await writeInboxFile(
-        destination,
-        file,
-        reader.take(file.size),
-        abort.signal,
-        () => idle.refresh(),
+      const path = await writeInboxFile(destination, file, take(file.size), abort.signal, () =>
+        idle.refresh(),
       )
       abort.signal.throwIfAborted()
       records.active(controller, held)
