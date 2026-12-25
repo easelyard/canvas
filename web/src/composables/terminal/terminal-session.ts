@@ -196,6 +196,11 @@ export function inputElement(session: Session) {
 export function shown(session: Session) {
   return !!session.host?.isConnected && !session.surface.ownerDocument.hidden
 }
+/** Some window shows a terminal. */
+export function anyShown() {
+  for (const session of sessions.values()) if (shown(session)) return true
+  return false
+}
 /** This view's input has the keyboard. */
 export function inputActive(session: Session) {
   const input = inputElement(session)

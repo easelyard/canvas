@@ -16,7 +16,9 @@ export interface ShownScreen {
   layout?: string
 }
 
-const PAINT_WAIT_FRAMES = 12
+// Timers run in every window, while a hidden page's animation frames do not.
+const PAINT_WAIT_MS = 16
+const PAINT_WAIT_TRIES = 12
 
 /**
  * What each pane of a window shows, read from this browser's own mirror. The server supplies
@@ -30,14 +32,14 @@ export async function readWindowPanes(
 ): Promise<{ panes: ContentPane[]; mirror: CellMirror }> {
   const map = await api<PaneMap>(`${windowPath}/pane-map`, { signal }, context)
   requireCurrentApi(context)
-  // A busy terminal may not have painted its newest frame yet: wait a few frames for it.
-  for (let frame = 0; ; frame++) {
+  // A busy terminal may not have painted its newest frame yet: wait a little for it.
+  for (let attempt = 0; ; attempt++) {
     const screen = shown()
     const panes = screen && screen.layout === map.layout && paneContent(screen.mirror, map)
     if (screen && panes) return { panes, mirror: screen.mirror }
-    if (frame >= PAINT_WAIT_FRAMES || signal?.aborted)
+    if (attempt >= PAINT_WAIT_TRIES || signal?.aborted)
       throw new Error(t('panels.scan.layoutChanged'))
-    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await new Promise((resolve) => setTimeout(resolve, PAINT_WAIT_MS))
   }
 }
 

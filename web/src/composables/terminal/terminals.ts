@@ -16,6 +16,7 @@ import {
   sawServerTime,
 } from './terminal-metadata.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
+import { terminalSocketsShown } from './terminal-connection.ts'
 import { online, sessions, setState, type Session } from './terminal-session.ts'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
 import { clearUrls } from './urls.ts'
@@ -125,6 +126,7 @@ export function useTerminalWindow(view: Window) {
   })
   useEventListener(page, ['dragover', 'drop'], preventFileNavigation)
   useEventListener(page, 'visibilitychange', () => {
+    if (!page.hidden) terminalSocketsShown()
     for (const session of sessions.values()) {
       if (session.host?.ownerDocument !== page) continue
       if (page.hidden) session.touchpad.cancel()

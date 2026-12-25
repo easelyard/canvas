@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { RETIRE_MS, TerminalChannels, type ConnectionEvents } from './terminal-channels.ts'
 import { TerminalView } from './terminal-view.ts'
 import { setLogSink } from '../log.ts'
+import { anyShown, sessions, type Session } from '../../composables/terminal/terminal-session.ts'
 
 // The fixture's clock stands still, so no test here may run on real timers.
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
@@ -445,6 +446,19 @@ test('a hidden page judges nothing; shown again, it asks afresh', () => {
   assert.deepEqual(f.socket.sent.at(-1), { type: 'ping' })
   f.pass(TIMEOUT - 20)
   assert.deepEqual(f.a.log, [], 'the wait starts on return')
+})
+
+test('the socket stays visible while any window shows a terminal', (t) => {
+  const host = (hidden: boolean, connected = true) =>
+    ({ host: { isConnected: connected }, surface: { ownerDocument: { hidden } } }) as Session
+  sessions.set('opener', host(true))
+  t.after(() => sessions.delete('opener'))
+  assert.equal(anyShown(), false, 'a hidden window judges nothing')
+  sessions.set('pip', host(false))
+  t.after(() => sessions.delete('pip'))
+  assert.equal(anyShown(), true, 'the picture-in-picture window is shown')
+  sessions.set('pip', host(false, false))
+  assert.equal(anyShown(), false, 'a released host is not shown')
 })
 
 test('a network change probes an idle socket once and keeps it if it answers', () => {

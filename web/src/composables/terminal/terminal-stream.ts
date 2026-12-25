@@ -28,6 +28,7 @@ import {
 import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus.ts'
 import {
   afterPaint,
+  anyShown,
   claimFocus,
   inputElement,
   online,
@@ -442,6 +443,7 @@ export async function connect(session: Session, probe: boolean) {
         setState(session, { linkDoubt: on })
       },
     },
+    anyShown,
   )
   session.connection = connection
   log('channel', { w: session.logId, state: 'open' })

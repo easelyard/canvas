@@ -1,5 +1,6 @@
 import { apiFetch, apiUrl, type ApiContext } from '../../api/api.ts'
 import {
+  browserPage,
   TerminalChannels,
   type ConnectionEvents,
   type TerminalConnection,
@@ -13,15 +14,6 @@ const sockets = new Map<string, TerminalChannels>()
 const socketKey = (context: ApiContext) => `${context.base}\n${context.token}`
 /** The probe before a reconnect, which a stuck link must not hold past the handshake's limit. */
 const ACCESS_TIMEOUT_MS = 8000
-let following = false
-/** Sockets judge nothing while the page is hidden, and again once it shows. */
-function followPage() {
-  if (following) return
-  following = true
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) for (const channels of sockets.values()) channels.shown()
-  })
-}
 
 /** Opens a window's channel on the instance's socket, opening the socket for the first one. */
 export function openTerminalConnection(
@@ -29,8 +21,8 @@ export function openTerminalConnection(
   window: TerminalWindow,
   view: TerminalView,
   events: ConnectionEvents,
+  visible: () => boolean,
 ): TerminalConnection {
-  followPage()
   const key = socketKey(context)
   let channels = sockets.get(key)
   if (!channels) {
@@ -44,12 +36,22 @@ export function openTerminalConnection(
     socket.addEventListener('close', ({ code, wasClean }) =>
       log('socket', { state: 'close', code, clean: wasClean }),
     )
-    const created = (channels = new TerminalChannels(socket, context.token, () => {
-      if (sockets.get(key) === created) sockets.delete(key)
-    }))
+    const created = (channels = new TerminalChannels(
+      socket,
+      context.token,
+      () => {
+        if (sockets.get(key) === created) sockets.delete(key)
+      },
+      browserPage(visible),
+    ))
     sockets.set(key, created)
   }
   return channels.open(window, view, events)
+}
+
+/** A window showing terminals came back: sockets that judged nothing ask afresh. */
+export function terminalSocketsShown() {
+  for (const channels of sockets.values()) channels.shown()
 }
 
 const probes = new Map<string, Promise<ReadonlySet<string> | 'expired'>>()

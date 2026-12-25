@@ -63,6 +63,11 @@ const stampOf = (message: Record<string, unknown>): Stamp | undefined => {
     : undefined
 }
 
+/** The browser page a socket judges in: its clock, its network changes and whether a view is shown. */
+export function browserPage(visible: () => boolean): TerminalPage {
+  return { now: () => performance.now(), visible, onNetwork: followNetwork }
+}
+
 /** Where the browser's network changes: another kind of link, or back online. */
 function followNetwork(changed: () => void): () => void {
   const connection = (
@@ -108,11 +113,7 @@ export class TerminalChannels {
     socket: WebSocket,
     token: string,
     idle: () => void,
-    page: TerminalPage = {
-      now: () => performance.now(),
-      visible: () => !document.hidden,
-      onNetwork: followNetwork,
-    },
+    page: TerminalPage = browserPage(() => !document.hidden),
   ) {
     this.socket = socket
     this.idle = idle
