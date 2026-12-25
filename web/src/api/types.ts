@@ -6,12 +6,13 @@ import type { WindowProgress } from '../../../shared/window-metadata.ts'
 import type { CompletionToken } from '../../../shared/completion.ts'
 import type { AssetSummary, AssetView } from '../../../shared/assets.ts'
 import type { StateVersion } from '../../../shared/state-version.ts'
+import type { Transport } from '../../../shared/connection-endpoint.ts'
 export type { ProgramStatus } from '../../../shared/status.ts'
 
 export interface Connection {
   id: string
   name: string
-  transport: 'local' | 'ssh' | 'connect'
+  transport: Transport
   target?: string
   sshIdentityFile?: string
   sshKnownHostsFile?: string

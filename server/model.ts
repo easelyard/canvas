@@ -1,7 +1,7 @@
 // What Canvas stores and shows: the schemas of its records, and the shapes built from them.
 import { z } from 'zod'
 import { idPattern, type TerminalRef } from '../shared/ids.ts'
-import { connectionIdentity } from '../shared/connection-endpoint.ts'
+import { connectionIdentity, transports, type Transport } from '../shared/connection-endpoint.ts'
 import { isRuntimeSession } from '../shared/runtime-settings.ts'
 import { isRuntimeSocket } from '../shared/socket-path.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
@@ -12,9 +12,7 @@ import type { NavigationOrder } from '../shared/navigation-order.ts'
 import type { StateVersion } from '../shared/state-version.ts'
 import { cliSchema } from './settings.ts'
 
-/** The ways a machine can be reached; the server may allow only some of them. */
-export const transports = ['local', 'ssh', 'connect'] as const
-export type Transport = (typeof transports)[number]
+export { transports, type Transport }
 
 export const connectionSchema = z
   .object({

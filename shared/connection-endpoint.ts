@@ -1,6 +1,10 @@
+/** The ways a machine can be reached; the server may allow only some of them. */
+export const transports = ['local', 'ssh', 'connect'] as const
+export type Transport = (typeof transports)[number]
+
 /** The endpoint fields that identify a connection: changing one retires what was read through it. */
 export function connectionIdentity(connection: {
-  transport: 'local' | 'ssh' | 'connect'
+  transport: Transport
   target?: string
   sshIdentityFile?: string
   sshKnownHostsFile?: string
