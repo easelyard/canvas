@@ -65,8 +65,11 @@ const { open: speedOpen, surface: speedSurface } = useCardSurface({
  * The player's frame for `cols`×`rows` at terminal text size: its terminal measured as the player
  * measures one, in the content font and its line height, and its controls under it.
  */
-function frameSize(cols: number, rows: number) {
-  const probe = document.createElement('div')
+function frameSize(root: HTMLElement, cols: number, rows: number) {
+  // Measure in the card's own document and under the same content font: a detached card lives in
+  // another document, and `--content-font-family` is set on the card's host, not on `body`.
+  const doc = root.ownerDocument
+  const probe = doc.createElement('div')
   probe.className = 'ap-default-term-ff'
   Object.assign(probe.style, {
     position: 'absolute',
@@ -74,7 +77,7 @@ function frameSize(cols: number, rows: number) {
     fontSize: `${terminalTextSize}px`,
   })
   probe.style.setProperty('--term-font-family', 'var(--content-font-family)')
-  const term = document.createElement('div')
+  const term = doc.createElement('div')
   term.className = 'ap-term'
   Object.assign(term.style, {
     width: `${cols}ch`,
@@ -82,7 +85,7 @@ function frameSize(cols: number, rows: number) {
     fontSize: '100%',
   })
   probe.append(term)
-  document.body.append(probe)
+  root.append(probe)
   const width = term.offsetWidth,
     height = term.offsetHeight
   probe.remove()
@@ -103,7 +106,7 @@ async function load(play: boolean) {
     if (!header) throw new Error('Not a recording')
     listed = text
     if (header.cols && header.rows) {
-      const { width, height } = frameSize(header.cols, header.rows)
+      const { width, height } = frameSize(host.value, header.cols, header.rows)
       emit('loaded', width, height)
       // The preview takes that size before the player is drawn in it; made while it is still the
       // placeholder's size, the player would fit itself small and then grow into place.
