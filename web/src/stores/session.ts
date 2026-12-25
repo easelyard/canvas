@@ -13,7 +13,7 @@ import {
   write,
   ApiError,
 } from '../api/api.ts'
-import { compatibility } from '../../../shared/compatibility.ts'
+import { compatibility } from '../utils/instances/compatibility.ts'
 import { frontendBuild } from '../utils/build-info.ts'
 import { notify } from '../composables/notify.ts'
 import { t } from '../plugins/i18n.ts'
@@ -53,11 +53,16 @@ export const useSessionStore = defineStore('session', () => {
   /** The address names an instance this browser has not saved. */
   const unknownInstance = ref<string>()
   const serverBuild = computed(() => instanceBuild(activeInstance.value))
+  /** How this build and the server's compare; compatible until the server has answered. */
+  const serverCompatibility = computed(() => {
+    const server = serverBuild.value?.build.version
+    return server ? compatibility(frontendBuild.version, server) : 'compatible'
+  })
   const mismatch = computed(() => {
     const server = serverBuild.value?.build.version
-    if (server && compatibility(frontendBuild.version, server) === 'incompatible')
-      return t('instances.incompatible', { web: frontendBuild.version, server })
-    return ''
+    return server && serverCompatibility.value === 'incompatible'
+      ? t('instances.incompatible', { web: frontendBuild.version, server })
+      : ''
   })
   const warned = new Set<string>()
   function acceptBuild(
@@ -65,9 +70,9 @@ export const useSessionStore = defineStore('session', () => {
     build: Parameters<typeof observeInstanceBuild>[1],
   ) {
     observeInstanceBuild(context, build)
-    if (mismatch.value) return false
+    if (serverCompatibility.value === 'incompatible') return false
     const key = context.base + '/' + build.version
-    if (!warned.has(key) && compatibility(frontendBuild.version, build.version) === 'warning') {
+    if (!warned.has(key) && serverCompatibility.value === 'warning') {
       warned.add(key)
       notify.warning(
         t('instances.versionWarning', { web: frontendBuild.version, server: build.version }),
