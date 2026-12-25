@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bearerToken, allowedOrigin, parseAllowedOrigins } from './auth.ts'
+import { CanvasError } from '../cli/errors.ts'
 
 test('bearer sessions and allowed origins have exact syntax and boundaries', () => {
   assert.equal(bearerToken('Bearer test_session-1'), 'test_session-1')
@@ -33,6 +34,8 @@ test('bearer sessions and allowed origins have exact syntax and boundaries', () 
     'https://user@canvas.example',
     'https://canvas.example/',
     'https://canvas.example/path',
+    'not a url',
+    'https://canvas.example:99999',
   ])
-    assert.throws(() => parseAllowedOrigins(value))
+    assert.throws(() => parseAllowedOrigins(value), CanvasError, value)
 })

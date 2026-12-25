@@ -44,7 +44,12 @@ export function parseAllowedOrigins(value = ''): Set<string> {
       .map((value) => value.trim())
       .filter(Boolean)
       .map((value) => {
-        const url = new URL(value)
+        let url: URL
+        try {
+          url = new URL(value)
+        } catch {
+          throw new CanvasError('CANVAS_ALLOWED_ORIGINS must contain exact HTTP(S) origins')
+        }
         if (
           !['http:', 'https:'].includes(url.protocol) ||
           url.origin !== value ||
