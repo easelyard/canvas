@@ -7,6 +7,7 @@ import {
   loadNoteClipboard,
   terminalNoteClipboard,
   reusedNoteClipboard,
+  isAttachment,
 } from './note-clipboard.ts'
 import { attachmentToken } from '../../../../shared/attachment.ts'
 import { t } from '../../plugins/i18n.ts'
@@ -180,4 +181,19 @@ test('owned same-endpoint clipboard assets are reused locally with exact text an
     reusedNoteClipboard(otherRegistration, instance.base, [asset]),
     'same authenticated endpoint does not duplicate local bytes for another registration',
   )
+})
+
+test('a pasted file is told from an attachment already stored, across window realms', () => {
+  // A file pasted into a picture-in-picture window is not an instance of the opener's File.
+  const pasted = { name: 'clipboard.png', size: 4, type: 'image/png' }
+  const stored = {
+    id,
+    filename: 'clipboard.png',
+    size: 4,
+    hash: 'a'.repeat(64),
+    mime: 'image/png',
+    createdAt: 0,
+  }
+  assert.equal(isAttachment(pasted as unknown as File), false)
+  assert.equal(isAttachment(stored as never), true)
 })

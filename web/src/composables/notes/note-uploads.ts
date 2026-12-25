@@ -10,7 +10,11 @@ import {
 import { loadCanvasFile } from '../files/file-transfer.ts'
 import type { NoteRange } from '../../utils/notes/note-editing.ts'
 import type { CanvasFileReference } from '../../utils/files/file-reference.ts'
-import { loadNoteClipboard, type NoteClipboard } from '../../utils/notes/note-clipboard.ts'
+import {
+  isAttachment,
+  loadNoteClipboard,
+  type NoteClipboard,
+} from '../../utils/notes/note-clipboard.ts'
 import { notify } from '../notify.ts'
 import { pendingWrites } from '../pending-writes.ts'
 import { uploadTarget } from './upload-target.ts'
@@ -82,8 +86,7 @@ async function upload(
     const signal = AbortSignal.any([context.signal, task.controller.signal])
     const { files, parts, split } = await prepare(signal),
       attachments: Attachment[] = []
-    // A file pasted into a picture-in-picture window belongs to that window's realm.
-    const incoming = files.filter((file): file is File => !('id' in file))
+    const incoming = files.filter((file): file is File => !isAttachment(file))
     task.name = incoming.length === 1 ? incoming[0]!.name : ''
     task.fileCount = incoming.length
     task.total = incoming.reduce((total, file) => total + file.size, 0)
@@ -91,7 +94,7 @@ async function upload(
     for (const file of files) {
       requireCurrentApi(context)
       signal.throwIfAborted()
-      if ('id' in file) {
+      if (isAttachment(file)) {
         attachments.push(file)
         continue
       }

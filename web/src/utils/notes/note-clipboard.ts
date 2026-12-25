@@ -10,6 +10,9 @@ import { clipboardFormat } from '../clipboard-formats.ts'
 import { t } from '../../plugins/i18n.ts'
 
 export const NOTE_CLIPBOARD_TYPE = 'application/x-canvas-note'
+/** An attachment this instance already stores, not a file pasted from another window's realm. */
+export const isAttachment = (file: File | Attachment): file is Attachment => 'id' in file
+
 export interface NoteClipboard {
   parts: Array<string | { reference: CanvasFileReference; filename: string }>
 }
