@@ -286,7 +286,6 @@ test('recovery gives an exhausted link one probe, not a fresh budget until stabl
   }
   f.control.failed()
   f.control.recovered()
-  f.control.recovered()
   assert.deepEqual(f.attempts, [false, true, true, true, true])
   f.control.failed()
   t.mock.timers.tick(60_000)
@@ -302,6 +301,43 @@ test('recovery gives an exhausted link one probe, not a fresh budget until stabl
   f.control.failed()
   t.mock.timers.tick(500)
   assert.equal(f.attempts.length, 7)
+})
+
+test('a runtime that returns again during the probe gets another probe when that one fails', (t) => {
+  const f = fixture(t)
+  f.control.resume()
+  for (const delay of [500, 1500, 3000]) {
+    f.control.failed()
+    t.mock.timers.tick(delay)
+  }
+  f.control.failed()
+  f.control.recovered()
+  f.control.recovered()
+  assert.equal(f.attempts.length, 5)
+  f.control.failed()
+  assert.equal(f.attempts.length, 6, 'the second recovery is tried at once, without a delay')
+  f.control.failed()
+  assert.equal(f.exhausted(), 2, 'the failed probe exhausted the link again')
+  t.mock.timers.tick(60_000)
+  assert.equal(f.attempts.length, 6)
+})
+
+test('a recovery while detached is tried as soon as the view is attached again', (t) => {
+  const f = fixture(t)
+  f.control.resume()
+  for (const delay of [500, 1500, 3000]) {
+    f.control.failed()
+    t.mock.timers.tick(delay)
+  }
+  f.control.failed()
+  f.detach()
+  f.control.recovered()
+  assert.equal(f.attempts.length, 4, 'nothing connects while detached')
+  f.attach()
+  assert.equal(f.attempts.length, 5, 'the first attempt after attaching is the probe')
+  assert.equal(f.waiting.at(-1), 3, 'the loading state says it is connecting again')
+  f.control.failed()
+  assert.equal(f.exhausted(), 2, 'the failed probe exhausted the link again')
 })
 
 test('runtime recovery cannot revive refused, removed or healthy channels', (t) => {
