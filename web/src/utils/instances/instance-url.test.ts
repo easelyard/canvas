@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   formatInstanceLink,
-  instanceToken,
+  boundValue,
   isCanvasSession,
   normalizeApiBase,
   parseInstanceLink,
@@ -38,10 +38,10 @@ test('instance API URLs preserve deployment prefixes and reject foreign or escap
 
 test('a session never follows an instance address edited in another browser tab', () => {
   const stored = JSON.stringify({ base: 'https://canvas.example/first/', token: 'test-session' })
-  assert.equal(instanceToken(stored, 'https://canvas.example/first/'), 'test-session')
-  assert.equal(instanceToken(stored, 'https://canvas.example/second/'), '')
-  assert.equal(instanceToken(stored, 'https://different.example/first/'), '')
-  assert.equal(instanceToken('invalid JSON', 'https://canvas.example/first/'), '')
+  assert.equal(boundValue(stored, 'https://canvas.example/first/'), 'test-session')
+  assert.equal(boundValue(stored, 'https://canvas.example/second/'), '')
+  assert.equal(boundValue(stored, 'https://different.example/first/'), '')
+  assert.equal(boundValue('invalid JSON', 'https://canvas.example/first/'), '')
 })
 
 test('server setup links normalize the address and consume only their own query fields', () => {

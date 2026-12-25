@@ -1,4 +1,4 @@
-import { instanceToken, resolveApiUrl } from './instance-url.ts'
+import { boundValue, resolveApiUrl } from './instance-url.ts'
 
 interface Instance {
   id: string
@@ -12,7 +12,7 @@ export function deviceKey(
   storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage,
 ) {
   const key = deviceStorageKey(instance.id)
-  const stored = instanceToken(storage.getItem(key), instance.base)
+  const stored = boundValue(storage.getItem(key), instance.base)
   if (stored) return stored
   const token = generate()
   storage.setItem(key, JSON.stringify({ base: instance.base, token }))
@@ -39,7 +39,7 @@ export function sessionToken(
   instance: Instance,
   storage: Pick<Storage, 'getItem'> = localStorage,
 ): string {
-  return instanceToken(storage.getItem(tokenKey(instance.id)), instance.base)
+  return boundValue(storage.getItem(tokenKey(instance.id)), instance.base)
 }
 export function storeSessionToken(
   instance: Instance,

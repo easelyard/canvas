@@ -98,7 +98,7 @@ export function resolveApiUrl(base: string, value: string): URL {
   return url
 }
 
-export function instanceToken(serialized: string | null, base: string): string {
+export function boundValue(serialized: string | null, base: string): string {
   try {
     const value = JSON.parse(serialized || 'null')
     return value?.base === base && typeof value.token === 'string' ? value.token : ''
