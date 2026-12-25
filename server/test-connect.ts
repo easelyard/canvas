@@ -173,6 +173,8 @@ export async function connectFixture(t: TestContext) {
   const unused = () => {
     throw new Error('This fixture neither records nor streams')
   }
+  /** Windows a browser shows maximized or in picture-in-picture, which takeovers refuse. */
+  const expanded = new Set<string>()
   const automationOptions = {
     store,
     snapshot: resources,
@@ -199,7 +201,7 @@ export async function connectFixture(t: TestContext) {
       }
     },
     terminals: {
-      expanded: () => false,
+      expanded: (id) => expanded.has(id),
       windowState: () => {},
       publish: async (terminalId, message) => void published.push({ terminalId, message }),
       announce: () => {},
@@ -314,6 +316,7 @@ export async function connectFixture(t: TestContext) {
     marks,
     follows,
     watch,
+    expanded,
     /** A fake window's stable id, as `ls` prints it. */
     terminalId: (windowId: string) => store.directory.idOf(runtime.id, windowId)!,
     /** A new service over the same records, as after Canvas restarts. */

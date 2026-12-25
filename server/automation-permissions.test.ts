@@ -201,6 +201,28 @@ test('a takeover is exclusive across sessions, and a kept window refuses it outr
   await f.take('build', 'docs-pane')
 })
 
+test('a maximized or picture-in-picture terminal refuses a takeover and is listed as exclusive', async (t) => {
+  const f = await automationFixture(t)
+  await f.start({ preset: 'unsafe' })
+  const id = f.terminalId('build')
+  f.expanded.add(id)
+  const refused = await f.run(['terminals', 'take', id])
+  assert.equal(refused.code, 1)
+  assert.match(
+    refused.stderr,
+    /end Human only or restore the maximized or picture-in-picture card/u,
+  )
+  assert.deepEqual(f.store.snapshot().automation.prompts, [])
+  const listed = JSON.parse((await f.run(['terminals', 'ls'])).stdout).terminals
+  assert.equal(listed.find((item: { id: string }) => item.id === id).exclusive, true)
+  assert.equal(
+    listed.find((item: { id: string }) => item.id === f.terminalId('docs')).exclusive,
+    undefined,
+  )
+  f.expanded.delete(id)
+  await f.take('build')
+})
+
 test('“only this time” allows one of the requests waiting on it; the rest ask again', async (t) => {
   const f = await automationFixture(t)
   const session = await f.start()
