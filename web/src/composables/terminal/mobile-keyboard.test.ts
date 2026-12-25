@@ -18,15 +18,18 @@ function fixture(t: TestContext, preferred?: 'builtin') {
     innerWidth: 390,
     innerHeight: 844,
     visualViewport: visual,
+    document: undefined as unknown,
   })
   const document = Object.assign(new EventTarget(), {
     hidden: false,
+    defaultView: window,
     body: { append() {} },
     activeElement: null as object | null,
     createElement: (tag: string) => new Element(tag),
     getSelection: () => null,
     execCommand: () => true,
   })
+  window.document = document
   document.activeElement = document.body
   class Element {
     isContentEditable = false
@@ -216,11 +219,39 @@ test('another editor taking focus closes the system keyboard; a button does not'
 })
 
 test('the keyboard listens to the window its input moved to', async (t) => {
-  const { input, keyboard, document, Element } = fixture(t)
+  const { input, keyboard, document, Element, window, visual } = fixture(t)
   keyboard.focus(true)
-  const other = Object.assign(new EventTarget(), { hidden: false, activeElement: null as unknown })
-  const otherWindow = Object.assign(new EventTarget(), { innerWidth: 390, innerHeight: 844 })
+  // The picture-in-picture document has its own realm: its elements are not the opener's.
+  class OtherElement {
+    isContentEditable = false
+    focuses = 0
+    readonly tag: string
+    ownerDocument: unknown
+    constructor(tag = 'div') {
+      this.tag = tag
+      this.ownerDocument = other
+    }
+    matches() {
+      return this.tag === 'textarea'
+    }
+    focus() {
+      this.focuses++
+      other.activeElement = this
+    }
+  }
+  const otherVisual = Object.assign(new EventTarget(), { height: 844, scale: 1 })
+  const other = Object.assign(new EventTarget(), {
+    hidden: false,
+    activeElement: null as unknown,
+  })
+  const otherWindow = Object.assign(new EventTarget(), {
+    innerWidth: 390,
+    innerHeight: 844,
+    visualViewport: otherVisual,
+    document: undefined as unknown,
+  })
   Object.assign(other, { defaultView: otherWindow })
+  otherWindow.document = other
   const focusIn = (page: EventTarget, target: object) => {
     const event = new Event('focusin')
     Object.defineProperty(event, 'target', { value: target })
@@ -232,11 +263,28 @@ test('the keyboard listens to the window its input moved to', async (t) => {
   focusIn(document, editor)
   await tick()
   assert.equal(keyboard.state.open, true, 'an editor in the first window did not take focus')
-  editor.ownerDocument = other
-  other.activeElement = editor
-  focusIn(other, editor)
+  const otherEditor = new OtherElement('textarea')
+  other.activeElement = otherEditor
+  focusIn(other, otherEditor)
   await tick()
   assert.equal(keyboard.state.open, false, 'an editor in the input window took the keyboard')
+
+  keyboard.focus(true)
+  const heights = () => {
+    otherVisual.height = otherWindow.innerHeight = 844
+    otherVisual.dispatchEvent(new Event('resize'))
+    assert.equal(systemKeyboardVisible.value, false)
+    otherVisual.height = otherWindow.innerHeight = 544
+    otherVisual.dispatchEvent(new Event('resize'))
+    assert.equal(systemKeyboardVisible.value, true, 'the input window measures its own ime')
+  }
+  heights()
+  visual.height = window.innerHeight = 390
+  visual.dispatchEvent(new Event('resize'))
+  assert.equal(systemKeyboardVisible.value, true, 'the first window no longer resizes it')
+  otherVisual.height = otherWindow.innerHeight = 844
+  otherVisual.dispatchEvent(new Event('resize'))
+  assert.equal(systemKeyboardVisible.value, false)
 
   keyboard.focus(true)
   other.hidden = true
