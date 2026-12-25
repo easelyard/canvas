@@ -89,7 +89,7 @@ export default {
   copyPairingUrl: '复制配对链接',
   resetPairingAction: '重置配对链接…',
   resetPairing: '重置配对链接',
-  resetPairingTitle: '重置“{name}”的配对链接？',
+  resetPairingTitle: '重置「{name}」的配对链接？',
   resetPairingDescription: '原链接将立即失效，已连接的机器会断开。请使用新链接重新配对。',
   pairingDone: '完成',
   runtimes: '运行时',
