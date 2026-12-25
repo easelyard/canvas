@@ -28,7 +28,6 @@ const reasons: Record<string, string> = {
   'asset-path-not-found': 'that path is not in this Asset',
   'asset-version-not-found': 'that version is not kept',
   'asset-invalid': 'invalid Asset request; update the Canvas CLI and server together',
-  'asset-unavailable': 'Assets are not enabled on this Canvas server',
   'connection-changed': 'the Canvas connection changed; reconnect this terminal and retry',
   'asset-failed': 'Canvas could not complete this request',
 }

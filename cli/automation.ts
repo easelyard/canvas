@@ -69,10 +69,7 @@ const reasons: Record<string, string> = {
   'automation-terminal-status-mismatch': 'the program is not in the expected state',
   'automation-terminal-unavailable': 'that terminal cannot do this now',
   'automation-invalid': 'invalid automation request; update the Canvas CLI and server together',
-  'automation-unavailable': 'automation is not enabled on this Canvas server',
   'automation-failed': 'Canvas could not complete this request',
-  'automation-busy':
-    'too many automation requests from this connection are waiting; retry when one ends',
   'automation-unauthorized': 'it may no longer read this terminal; its rights changed in Canvas',
 }
 /** Why a session no longer holds a terminal it was typing into, as Canvas records it. */
