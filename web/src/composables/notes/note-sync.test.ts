@@ -107,6 +107,38 @@ test('a composition that changed nothing gives way to what a peer wrote meanwhil
   assert.deepEqual(f.changes, [])
 })
 
+test('a composition that Android leaves open reaches the owner, and a peer edit then stays', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const f = fixture(t, 'A')
+  f.compose(true)
+  f.sync.composing()
+  f.type('ni')
+  mock.timers.tick(5000)
+  f.compose(false)
+  mock.timers.tick(100)
+  assert.deepEqual(f.changes, [{ text: 'Ani', base: 'A' }])
+  f.content.value = 'Ani\npeer'
+  await nextTick()
+  assert.equal(f.text(), 'Ani\npeer')
+})
+
+test('a composition left open with nothing new yields to a peer edit when it ends', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const f = fixture(t, 'A')
+  f.compose(true)
+  f.sync.composing()
+  f.content.value = 'A\npeer'
+  await nextTick()
+  assert.equal(f.text(), 'A')
+  mock.timers.tick(5000)
+  f.compose(false)
+  mock.timers.tick(100)
+  assert.equal(f.text(), 'A\npeer')
+  assert.deepEqual(f.changes, [])
+})
+
 test('an editor that is left gives the word it still composes, once', (t) => {
   const f = fixture(t, 'A')
   f.compose(true)

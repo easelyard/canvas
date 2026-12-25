@@ -1,10 +1,13 @@
-import { watch } from 'vue'
+import { onScopeDispose, watch } from 'vue'
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { withoutSection, type sectionAt } from '../../../../shared/sections.ts'
 import { serializeNote } from '../../utils/notes/note-document.ts'
 import { replaceNoteDocument } from '../../utils/notes/note-editing.ts'
 import { sectionSent } from '../../utils/notes/section-motion.ts'
+
+/** ProseMirror gives up a composition Android leaves open after five seconds without an event. */
+const COMPOSITION_TIMEOUT_MS = 5100
 
 /**
  * Keep an editor's document and its owner's text in step. The editor owns its document: binding
@@ -23,6 +26,8 @@ export function useNoteSync(
   let base = content()
   /** The composer's text before and after its section is sent. */
   let clearing: { before: string; after: string } | undefined
+  let compositionTimer: ReturnType<typeof setTimeout> | undefined
+  onScopeDispose(() => clearTimeout(compositionTimer))
 
   /** Give the owner the document's text, with the text it was made from. */
   function publish() {
@@ -48,7 +53,14 @@ export function useNoteSync(
       current.view.dispatch(closeHistory(current.state.tr))
     } else current.view.dispatch(tr.setMeta('addToHistory', false))
   }
-  watch(content, takeStored)
+  /** Give the owner the document's text, or take the stored one when the document has none new. */
+  function reconcile() {
+    const current = editor()
+    if (!current || current.view.composing) return
+    if (current.isEditable && textOf(current) !== base) publish()
+    else takeStored()
+  }
+  watch(content, reconcile)
 
   return {
     publish,
@@ -56,17 +68,15 @@ export function useNoteSync(
     changed() {
       if (!editor()?.view.composing) publish()
     },
-    /**
-     * ProseMirror ends a composition shortly after the event. One that changed nothing yields to
-     * a peer's edit received meanwhile.
-     */
+    /** A composition is under way; one Android leaves open ends without an event. */
+    composing() {
+      clearTimeout(compositionTimer)
+      compositionTimer = setTimeout(reconcile, COMPOSITION_TIMEOUT_MS)
+    },
+    /** ProseMirror ends a composition shortly after the event. */
     compositionEnded() {
-      setTimeout(() => {
-        const current = editor()
-        if (!current || current.view.composing) return
-        if (textOf(current) === base) takeStored()
-        else publish()
-      }, 30)
+      clearTimeout(compositionTimer)
+      setTimeout(reconcile, 30)
     },
     /**
      * The composer has sent this section, and its removal arrives like a peer's edit; only that

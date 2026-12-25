@@ -57,6 +57,8 @@ function change(content: string, base: string) {
 }
 async function send(offset: number) {
   if (!ready.value) return
+  // A phone's keyboard may still compose the last word; send what the editor shows.
+  editor.value?.publish()
   const content = composer.value.content,
     selected = sectionAt(content, offset)
   if (!composerHasContent(selected.text)) return

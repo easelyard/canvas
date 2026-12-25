@@ -13,7 +13,7 @@ import { useNoteScroll } from '../../composables/notes/note-scroll'
 import { useNoteSync } from '../../composables/notes/note-sync'
 import { notify } from '../../composables/notify'
 import { useReducedMotion } from '../../composables/reduced-motion'
-import { noteOffset } from '../../utils/notes/note-document'
+import { noteOffset, serializeNote } from '../../utils/notes/note-document'
 import { selectedAttachment } from '../../utils/notes/note-editing'
 import {
   NoteSelectionEnter,
@@ -60,6 +60,18 @@ const sync = useNoteSync(
   () => props.content,
   (content, base) => emit('change', content, base),
 )
+/** Bumped when the document changes, so `shown` reads a word the keyboard still composes. */
+const revision = ref(0)
+function changed() {
+  revision.value++
+  sync.changed()
+}
+/** The text the editor shows: a composition lives in the document before its owner has it. */
+const shown = computed(() => {
+  void revision.value
+  const current = editor()
+  return current?.view.composing ? serializeNote(current.getJSON()) : props.content
+})
 // A phone's keyboard may still be composing the last word when the editor is left. This runs
 // before Tiptap destroys the editor.
 onBeforeUnmount(sync.publish)
@@ -125,8 +137,8 @@ function sectionActions(empty: boolean, offset?: () => number) {
     canSend: () => !!props.canSend && !props.readOnly,
   }
 }
-const multiple = computed(() => sectionBreaks(props.content).length > 0)
-const single = computed(() => (multiple.value ? undefined : sectionActions(!props.content.trim())))
+const multiple = computed(() => sectionBreaks(shown.value).length > 0)
+const single = computed(() => (multiple.value ? undefined : sectionActions(!shown.value.trim())))
 const section: LineOptions['section'] = (position, empty) =>
   Decoration.widget(
     position,
@@ -198,6 +210,7 @@ defineExpose({
     const state = editor()?.state
     return state ? noteOffset(state.doc, state.selection.head) : 0
   },
+  publish: sync.publish,
   expectClear: sync.expectClear,
   chooseFiles: files.choose,
   pending: computed(() => !!upload.value),
@@ -240,6 +253,8 @@ defineExpose({
         handleDOMEvents: {
           copy: (_view, event) => clipboard.copy(event),
           cut: (_view, event) => clipboard.copy(event, true),
+          compositionstart: sync.composing,
+          compositionupdate: sync.composing,
           compositionend: sync.compositionEnded,
           keydown: readCaret,
           // A chip keeps the caret and focus; clicking it previews the file.
@@ -261,7 +276,7 @@ defineExpose({
       }"
       :on-before-create="listen"
       :on-blur="blurred"
-      @update:model-value="sync.changed"
+      @update:model-value="changed"
     />
   </div>
   <NoteUploadStatus v-if="upload?.uploading" :upload="upload" />
