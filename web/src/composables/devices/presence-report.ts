@@ -15,8 +15,7 @@ export function usePresenceReport(scene: CanvasScene) {
   const pipNode = computed(() => (scene.pip.focused.value ? scene.pip.card.value : undefined))
   const visible = computed(
     () =>
-      (workspace.pageVisible || !!pipNode.value) &&
-      !shell.featurePage &&
+      (!!pipNode.value || (workspace.pageVisible && !shell.featurePage)) &&
       scene.session.authenticated,
   )
   function current(): DeviceReport['view'] {
@@ -25,15 +24,25 @@ export function usePresenceReport(scene: CanvasScene) {
     const { canvas, camera, page } = scene.camera.location()
     const pip = pipNode.value
     const id = pip?.id || focus.node.value?.id || (paging.active.value ? page : selected.value)
-    const node = scene.flow.findNode(id)
-    const kind = node?.type ?? pip?.type ?? focus.node.value?.type
+    const node = pip ? undefined : scene.flow.findNode(id)
+    const kind = pip?.type ?? node?.type ?? focus.node.value?.type
+    const source = pip && scene.pip.current.value?.source
+    const name = pip
+      ? pip.type === 'note'
+        ? pip.title
+        : pip.type === 'asset'
+          ? pip.asset.name
+          : workspace.terminalFor(pip.id)?.window.name
+      : node && cardName(node)
     return {
-      canvas: { id: canvas, name: scene.name.value },
+      canvas: source
+        ? { id: source, name: workspace.canvasName(source) }
+        : { id: canvas, name: scene.name.value },
       camera: scene.custom.value && !focus.maximized.value && !pip ? camera : undefined,
       ...area,
       card:
         id && (kind === 'terminal' || kind === 'note' || kind === 'asset')
-          ? { id, kind, name: node && cardName(node)?.slice(0, 500) }
+          ? { id, kind, name: name?.slice(0, 500) }
           : undefined,
     }
   }
