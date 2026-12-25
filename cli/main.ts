@@ -188,9 +188,12 @@ async function main(args: string[]) {
     } else if (error instanceof UsageError) {
       console.error(`canvas ${args[0]}: error: ${error.message}`)
       process.exitCode = 2
+    } else if (error instanceof CanvasError) {
+      console.error('canvas:', error.message)
+      process.exitCode = 1
     } else {
       if (!args.length || args[0] === 'serve') throw error
-      console.error('canvas:', error instanceof CanvasError ? error.message : 'command failed')
+      console.error('canvas:', 'command failed')
       process.exitCode = 1
     }
   }

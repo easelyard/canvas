@@ -43,12 +43,11 @@ import { WindowFileService } from './window-files.ts'
 const hosts = listenHosts()
 const port = Number(process.env.CANVAS_PORT ?? 3010)
 const dataDir = process.env.CANVAS_DATA_DIR ?? join(homedir(), '.local/share/canvas')
-const accounts = new AccountStore(dataDir)
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
-const store = new Store(
-  join(dataDir, 'canvas.db'),
-  parseAllowedTransports(process.env.CANVAS_ALLOWED_TRANSPORTS),
-)
+const allowedTransports = parseAllowedTransports(process.env.CANVAS_ALLOWED_TRANSPORTS)
+// Before the account: a refused start must not create auth.json or announce an account.
+const store = new Store(join(dataDir, 'canvas.db'), allowedTransports)
+const accounts = new AccountStore(dataDir)
 terminalMode.set(store.settings().terminalTheme)
 store.on('terminal-theme', (mode) => terminalMode.set(mode))
 const connect = new ConnectService()

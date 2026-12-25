@@ -2,8 +2,9 @@
 // reached through a field here; this one keeps what they share: transactions, documents, settings,
 // connections and runtimes, and the state every browser holds.
 import { randomBytes, randomUUID } from 'node:crypto'
+import { CanvasError } from '../cli/errors.ts'
 import { EventEmitter } from 'node:events'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
@@ -39,6 +40,24 @@ import { TerminalDirectory } from './terminal-directory.ts'
 /** Documents that belong to one service, and that no other record refers to. */
 type ServiceDocument = 'live-server' | 'completion-read'
 
+/** The schema version and whether any table or index exists. */
+function schemaState(db: DatabaseSync) {
+  return {
+    version: Number(db.prepare('PRAGMA user_version').get()!.user_version),
+    populated: !!db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get(),
+  }
+}
+
+/** Refuses a database this release cannot open, saying what it is and what to do. */
+function refuseUnsupported(path: string, { version, populated }: ReturnType<typeof schemaState>) {
+  if (version === 1 || (version === 0 && !populated)) return
+  throw new CanvasError(
+    version === 0
+      ? `${path} was made by Canvas 0.x, which 1.0 cannot open. Nothing was changed. 0.x data needs a separate conversion; to try 1.0, set CANVAS_DATA_DIR to a new directory.`
+      : `${path} uses Canvas database schema ${version}, newer than this 1.0 server supports. Nothing was changed. Use a newer Canvas, or set CANVAS_DATA_DIR to another directory.`,
+  )
+}
+
 export class Store extends EventEmitter {
   readonly db: DatabaseSync
   readonly allowedTransports: Transport[]
@@ -57,17 +76,23 @@ export class Store extends EventEmitter {
     this.setMaxListeners(0)
     this.allowedTransports = allowedTransports
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    // Check through a read-only connection first: closing a write connection would checkpoint the
+    // WAL of a database this release refuses, changing files the user was told are untouched.
+    if (existsSync(path)) {
+      const check = new DatabaseSync(path, { readOnly: true })
+      try {
+        refuseUnsupported(path, schemaState(check))
+      } finally {
+        check.close()
+      }
+    }
     this.db = new DatabaseSync(path)
     try {
       // Schema 1 is the first supported release. A populated unversioned database is a pre-1.0 installation.
-      const version = this.db.prepare('PRAGMA user_version').get()!.user_version
-      if (
-        version !== 1 &&
-        (version !== 0 || this.db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get())
-      )
-        throw new Error(`Unsupported Canvas database schema ${version}. Expected schema 1.`)
+      const state = schemaState(this.db)
+      refuseUnsupported(path, state)
       this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
-      if (version === 0) {
+      if (state.version === 0) {
         using initialization = this.begin()
         this.db.exec(
           [

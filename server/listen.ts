@@ -1,4 +1,5 @@
 // The addresses the server listens on, and what others may call them.
+import { CanvasError } from '../cli/errors.ts'
 
 const loopback = ['127.0.0.1', '::1', 'localhost']
 const wildcard = ['0.0.0.0', '::']
@@ -9,7 +10,7 @@ export function listenHosts(): string[] {
     .split(',')
     .map((host) => host.trim())
     .filter(Boolean)
-  if (!hosts.length) throw new Error('CANVAS_HOST requires a listening address')
+  if (!hosts.length) throw new CanvasError('CANVAS_HOST requires a listening address')
   return [...new Set(hosts)]
 }
 

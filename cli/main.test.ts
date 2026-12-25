@@ -1,23 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempDisposableSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { cliArgs } from './test-cli.ts'
 
-function run(args: string[]) {
-  using directory = mkdtempDisposableSync(join(tmpdir(), 'canvas-cli-'))
+function spawnCanvas(args: string[], directory: string, env: NodeJS.ProcessEnv = {}) {
   return spawnSync(process.execPath, cliArgs(args), {
-    cwd: directory.path,
+    cwd: directory,
     env: {
       PATH: '/usr/bin:/bin',
-      HOME: directory.path,
-      CANVAS_DATA_DIR: join(directory.path, 'data'),
+      HOME: directory,
+      CANVAS_DATA_DIR: join(directory, 'data'),
+      ...env,
     },
     encoding: 'utf8',
     timeout: 10000,
   })
+}
+function run(args: string[]) {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'canvas-cli-'))
+  return spawnCanvas(args, directory.path)
 }
 
 test('help and version need neither an account nor a connection', () => {
@@ -43,4 +48,35 @@ test('open and capture outside a connected terminal say so', () => {
     assert.equal(result.status, 1)
     assert.match(result.stderr, /connected terminal/u)
   }
+})
+
+test('serve refuses an unsupported database and bad settings without a stack or new files', () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'canvas-cli-'))
+  const data = join(directory.path, 'data')
+  mkdirSync(data)
+  const database = join(data, 'canvas.db')
+  {
+    using db = new DatabaseSync(database)
+    db.exec('CREATE TABLE existing (id INTEGER)')
+  }
+  const unsupported = spawnCanvas(['serve'], directory.path, { CANVAS_DATA_DIR: data })
+  assert.equal(unsupported.status, 1)
+  assert.equal(
+    unsupported.stderr,
+    `canvas: ${database} was made by Canvas 0.x, which 1.0 cannot open. Nothing was changed. 0.x data needs a separate conversion; to try 1.0, set CANVAS_DATA_DIR to a new directory.\n`,
+  )
+  assert.equal(unsupported.stdout, '')
+  assert.equal(existsSync(join(data, 'auth.json')), false)
+
+  const fresh = join(directory.path, 'fresh')
+  const badTransport = spawnCanvas(['serve'], directory.path, {
+    CANVAS_DATA_DIR: fresh,
+    CANVAS_ALLOWED_TRANSPORTS: 'local,bogus',
+  })
+  assert.equal(badTransport.status, 1)
+  assert.equal(
+    badTransport.stderr,
+    'canvas: Invalid CANVAS_ALLOWED_TRANSPORTS. Use local, ssh or connect.\n',
+  )
+  assert.equal(existsSync(fresh), false, 'a refused start writes nothing')
 })
