@@ -27,9 +27,10 @@ export async function clipboardContent(
 }
 
 /** The clipboard in the shape a paste event carries, so a button takes the editor's paste path. */
-export async function readClipboard(): Promise<DataTransfer> {
-  const clipboard = navigator.clipboard
-  const content = clipboard?.read
+export async function readClipboard(
+  clipboard: Clipboard = navigator.clipboard,
+): Promise<DataTransfer> {
+  const content = clipboard.read
     ? await clipboardContent(await clipboard.read())
     : { text: await clipboard.readText(), files: [] }
   const data = new DataTransfer()

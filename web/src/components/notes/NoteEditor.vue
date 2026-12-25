@@ -133,7 +133,8 @@ function sectionActions(empty: boolean, offset?: () => number) {
   return {
     empty,
     inline: !!offset,
-    copy: () => copyNote(props.content, attachments.value, offset?.()),
+    copy: () =>
+      copyNote(props.content, attachments.value, offset?.(), editor()?.view.dom.ownerDocument),
     send: props.send ? () => props.send?.(offset?.() ?? 0) : undefined,
     canSend: () => !!props.canSend && !props.readOnly,
   }
@@ -160,7 +161,8 @@ const menu = computed<DropdownMenuItem[]>(() => {
     items.push({
       label: t(props.send ? 'terminal.composer.copyAll' : 'panels.note.copyAll'),
       icon: 'i-lucide-copy',
-      onSelect: () => copyNote(props.content, attachments.value),
+      onSelect: () =>
+        copyNote(props.content, attachments.value, undefined, editor()?.view.dom.ownerDocument),
     })
   if (!props.readOnly)
     items.push(

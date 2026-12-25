@@ -122,9 +122,10 @@ export function useNotePaste(
     return true
   }
   async function pasteClipboard() {
-    if (!editor()?.isEditable) return
+    const current = editor()
+    if (!current?.isEditable) return
     try {
-      paste(await readClipboard())
+      paste(await readClipboard(current.view.dom.ownerDocument.defaultView!.navigator.clipboard))
     } catch {
       notify.error(t('panels.note.pasteFailed'))
     }
