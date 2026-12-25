@@ -37,11 +37,12 @@ export async function copyText(
         documentSelection.getRangeAt(index).cloneRange(),
       )
     : []
-  const previous =
-    document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+  // An editor inside a detached window is of that window's realm, not this one's.
+  const active = document.activeElement
+  const previous = active && 'focus' in active ? (active as HTMLElement) : undefined
   const input =
-    previous instanceof HTMLInputElement || previous instanceof HTMLTextAreaElement
-      ? previous
+    previous && 'selectionStart' in previous
+      ? (previous as HTMLInputElement | HTMLTextAreaElement)
       : undefined
   const inputSelection = input
     ? { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection }
@@ -295,8 +296,8 @@ export class TerminalClipboard {
     this.copyUntil = 0
   }
   private focusOut = (event: FocusEvent) => {
-    if (!(event.relatedTarget instanceof Node) || !this.surface.contains(event.relatedTarget))
-      this.reset()
+    const next = event.relatedTarget as Node | null
+    if (!next || !('nodeType' in next) || !this.surface.contains(next)) this.reset()
   }
 
   /** Text a program in the window copied, as base64. */

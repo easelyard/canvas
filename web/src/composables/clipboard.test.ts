@@ -186,6 +186,21 @@ test('a copy gesture follows its document only while the button is held', async 
   assert.deepEqual(f.writes, ['dragged selection'])
 })
 
+test('focus moving inside a detached terminal keeps its copy gesture', async (t) => {
+  const f = terminalClipboard(t)
+  f.select('dragged selection')
+  const child = { nodeType: 1 }
+  Object.assign(f.surface, { contains: (node: unknown) => node === child })
+  f.surface.dispatchEvent(pointerEvent('mousedown', { shiftKey: true }))
+  document.dispatchEvent(pointerEvent('mousemove', { screenX: 10 }))
+  const focusout = new Event('focusout')
+  Object.defineProperty(focusout, 'relatedTarget', { value: child })
+  f.surface.dispatchEvent(focusout)
+  document.dispatchEvent(pointerEvent('mouseup', { screenX: 10 }))
+  await Promise.resolve()
+  assert.deepEqual(f.writes, ['dragged selection'])
+})
+
 test('a reset ends a copy gesture before its button is released', async (t) => {
   const f = terminalClipboard(t)
   f.select('abandoned selection')
