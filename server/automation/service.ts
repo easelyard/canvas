@@ -10,6 +10,8 @@ import {
   readableName,
   type AutomationAccess,
   type AutomationAnswer,
+  type AutomationEvent,
+  type AutomationLogTarget,
   type AutomationReleaseReason,
   type AutomationTakeover,
   type AutomationPreset,
@@ -18,7 +20,9 @@ import {
 import { idPattern, parseId, isId, type TerminalRef } from '../../shared/ids.ts'
 import { resolveCli } from '../../shared/settings.ts'
 import { abortable } from '../abortable.ts'
-import { jsonLine } from '../lines.ts'
+import { cliSettingsOf } from '../cli-permissions.ts'
+import { validateInboxFile, writeInboxFile } from '../inbox.ts'
+import { byteReader, endWith, jsonLine } from '../lines.ts'
 import { sessionName, type AutomationRecords, type AutomationSession } from './records.ts'
 import { CoreRpcError } from '../core/rpc.ts'
 import { HerdrApiError } from '../herdr/api.ts'
@@ -134,6 +138,11 @@ const requestSchema = z.object({
   force: z.boolean().optional(),
 })
 type Request = z.infer<typeof requestSchema>
+/** An upload: files from a controller to a terminal it holds, or from that terminal back. */
+const inboxFileSchema = z.object({ name: z.string(), size: z.number().int().nonnegative() })
+const uploadSchema = requestSchema
+  .pick({ target: true, session: true })
+  .extend({ files: z.array(inboxFileSchema).min(1).max(64) })
 const targetActions = new Set<Request['action']>([
   'read',
   'wait',
@@ -516,17 +525,97 @@ export class AutomationService implements Disposable {
     const accepted = answer !== 'deny' && answer !== 'expired' && allowed()
     if (this.records.session(id)) {
       this.records.active(session)
-      this.records.log.event(session.id, undefined, {
+      this.log(session.id, undefined, {
         event: 'operation',
         operation,
         label: target ? this.records.objectName(target) : operation,
         objectId: target || undefined,
         result: accepted ? 'allow' : 'deny',
       })
-      this.records.touched()
-      this.store.publish()
     }
     return accepted ? allowed : undefined
+  }
+
+  /**
+   * An upload between a controller and the terminal it holds, in either direction. Bytes follow
+   * the header; it is tracked and cancelled like any other request needing a takeover.
+   */
+  async upload(
+    connection: Connection,
+    origin: string | undefined,
+    header: Record<string, unknown>,
+    socket: Duplex,
+  ): Promise<void> {
+    if (socket.destroyed) return
+    const abort = new AbortController()
+    const stop = () => abort.abort()
+    const idle = setTimeout(stop, 5 * 60_000)
+    socket.once('close', stop)
+    try {
+      const { target, session: named, files } = uploadSchema.parse(header)
+      const outbound = target !== undefined
+      if (outbound !== (named !== undefined)) throw invalid()
+      const terminalId = outbound ? parseId('terminal', target) : origin
+      if (!terminalId)
+        throw new Refused(outbound ? 'automation-target-not-found' : 'automation-no-controller')
+      const window = { terminalId }
+      const held = this.records.takeover(window)
+      const session = outbound
+        ? await this.session(connection.id, named)
+        : held && this.records.session(held.sessionId)
+      if (!session) throw new Refused('automation-no-controller')
+      const holder = this.mustHold(session, window)
+      const entry = this.store.directory.find(terminalId)
+      if (!entry) throw missing()
+      const remote = this.store.requireRuntime(entry.runtimeId).connection
+      const destination = outbound ? remote : this.store.requireConnection(session.connectionId)
+      if (!outbound && connection.id !== remote.id) throw new Refused('automation-forbidden')
+      if (connection.id === destination.id) throw new Refused('automation-same-connection')
+      // reconcile() follows the session's own connection; the other one is checked here.
+      const enabled = () =>
+        cliSettingsOf(this.store, outbound ? destination : connection).automation
+      if (!enabled()) throw new Refused('automation-disabled')
+      try {
+        files.forEach(validateInboxFile)
+      } catch {
+        throw new Refused('automation-invalid-file')
+      }
+      const operation = outbound ? 'terminals.upload' : 'upload'
+      const note = (label: string, result: 'ok' | 'failed') =>
+        this.log(session.id, holder, {
+          event: 'operation',
+          operation,
+          label: readableName(label),
+          result,
+        })
+      const take = byteReader(socket)
+      await this.flight(session, abort.signal, async (inFlight, signal) => {
+        inFlight.input = holder
+        socket.write(jsonLine({ ok: true }))
+        for (const file of files) {
+          signal.throwIfAborted()
+          let path: string
+          try {
+            path = await writeInboxFile(destination, file, take(file.size), signal, () => {
+              idle.refresh()
+              if (!enabled()) throw new Refused('automation-disabled')
+            })
+            signal.throwIfAborted()
+          } catch (error) {
+            if (this.records.session(session.id)) note(file.name, 'failed')
+            throw error
+          }
+          note(file.name, 'ok')
+          socket.write(jsonLine({ ok: true, path }))
+        }
+        socket.end()
+      })
+    } catch (error) {
+      endWith(socket, { ok: false, ...refusal(error, 'automation-transfer-failed') })
+    } finally {
+      clearTimeout(idle)
+      socket.off('close', stop)
+    }
   }
 
   // A terminal's request, over its connection's command socket.
@@ -614,21 +703,29 @@ export class AutomationService implements Disposable {
       })
       return { session: session.id, name: session.name }
     }
-    const session = await this.session(connection, request.session)
+    const session = await this.session(connection.connectionId, request.session)
     this.records.active(session)
     if (request.action === 'end') {
       this.records.end((item) => item.id === session.id, 'end')
       return {}
     }
     // From here the request lasts as long as it must: it stops when its session ends.
+    return this.flight(session, signal, (inFlight, stopped) =>
+      this.serveSession(session, request, socket, stopped, inFlight),
+    )
+  }
+
+  /** Runs a request that needs its session's takeover; it stops when the session or takeover goes. */
+  private async flight<T>(
+    session: AutomationSession,
+    signal: AbortSignal,
+    work: (inFlight: InFlight, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
     const inFlight: InFlight = { sessionId: session.id, abort: new AbortController() }
     this.inFlight.add(inFlight)
     const stopped = AbortSignal.any([signal, inFlight.abort.signal])
     try {
-      return await abortable(
-        this.serveSession(session, request, socket, stopped, inFlight),
-        stopped,
-      )
+      return await abortable(work(inFlight, stopped), stopped)
     } catch (error) {
       // Sent first, the input may have been typed: the runtime does not say how far it got.
       const sent = inFlight.sent ? { sent: true } : {}
@@ -757,12 +854,7 @@ export class AutomationService implements Disposable {
       }
     }
     // Input: only from the session holding the window, which a person may take back meanwhile.
-    const held = this.records.takeover(window)
-    if (held?.sessionId !== session.id)
-      throw new Refused(
-        held ? 'automation-taken' : 'automation-not-taken',
-        this.holderFor(session, window, held),
-      )
+    this.mustHold(session, window)
     inFlight.input = window
     // The gate as the runtime issues the input, where input happens: the session must still hold
     // the window, and once it passes, the write is counted and the request has sent, before
@@ -805,10 +897,10 @@ export class AutomationService implements Disposable {
    * The session a request names, by the id its start gave: a connection may run several, from one
    * pane or from many, and none is ever guessed. It is of this connection, or it is none.
    */
-  private async session(connection: RuntimeConnection, id: string | undefined) {
+  private async session(connectionId: string, id: string | undefined) {
     if (!id) throw new Refused('automation-no-session')
     const found = this.records.session(id)
-    if (!found || found.connectionId !== connection.connectionId) {
+    if (!found || found.connectionId !== connectionId) {
       const because = found ? undefined : this.records.endedBecause(id)
       throw because
         ? new Refused('automation-session-ended', { because })
@@ -832,18 +924,28 @@ export class AutomationService implements Disposable {
           ? 'taken'
           : undefined
     if (!because) return
-    this.records.log.event(session.id, resolved.target, {
-      event: 'refused',
-      access: 'take',
-      because,
-    })
+    this.log(session.id, resolved.target, { event: 'refused', access: 'take', because })
+    throw new Refused(`automation-${because}`, this.holderFor(session, window, held))
+  }
+  /** Records an event in a session's timeline and publishes it to every viewer. */
+  private log(sessionId: string, target: AutomationLogTarget | undefined, event: AutomationEvent) {
+    this.records.log.event(sessionId, target, event)
     this.records.touched()
     this.store.publish()
-    throw new Refused(`automation-${because}`, this.holderFor(session, window, held))
   }
   /** Who holds a window, said only to a session that may read it. */
   private holderFor(session: AutomationSession, window: TerminalRef, held?: { name: string }) {
     return held && this.mayRead(this.records.require(session.id), window) ? { by: held.name } : {}
+  }
+  /** Refuses unless the session holds the window; returns the takeover as recorded. */
+  private mustHold(session: AutomationSession, window: TerminalRef) {
+    const held = this.records.takeover(window)
+    if (held?.sessionId !== session.id)
+      throw new Refused(
+        held ? 'automation-taken' : 'automation-not-taken',
+        this.holderFor(session, window, held),
+      )
+    return held
   }
 
   /** Whether the session holds the window. */
@@ -977,7 +1079,7 @@ export class AutomationService implements Disposable {
 }
 
 /** A runtime's refusal as a reason the CLI knows; its own words stay on the server. */
-function refusal(error: unknown): Record<string, unknown> {
+function refusal(error: unknown, fallback = 'automation-failed'): Record<string, unknown> {
   if (error instanceof LayoutConflict) return { reason: 'automation-conflict' }
   if (error instanceof z.ZodError) return { reason: 'automation-invalid' }
   if (error instanceof Refused) return { reason: error.reason, ...error.extra }
@@ -986,8 +1088,8 @@ function refusal(error: unknown): Record<string, unknown> {
       error.kind,
     )
       ? { reason: `automation-terminal-${error.kind.replace('_', '-')}` }
-      : { reason: 'automation-failed' }
+      : { reason: fallback }
   if (error instanceof HerdrApiError && /not found/u.test(error.message))
     return { reason: 'automation-terminal-not-found' }
-  return { reason: 'automation-failed' }
+  return { reason: fallback }
 }

@@ -1,7 +1,7 @@
 // `canvas automation`: start a session, then read and drive other terminals through Canvas, by
 // the names Core gives the same operations. Canvas decides every request: a person may be asked.
 import { readFileSync, statSync } from 'node:fs'
-import { lstat } from 'node:fs/promises'
+import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { CanvasError } from './errors.ts'
 import {
@@ -58,6 +58,9 @@ const reasons: Record<string, string> = {
     'ask the user to end Human only or restore the maximized or picture-in-picture card before retrying',
   'automation-same-connection':
     'both terminals are on the same connection. Read the file directly.',
+  'automation-disabled':
+    'automation is off for one of these connections (Canvas: Edit connection › CLI › Automation)',
+  'automation-invalid-file': 'the inbox cannot accept this file name or size',
   'automation-no-controller': 'run this command in a terminal currently under automation control',
   'automation-transfer-failed': 'file transfer interrupted or refused by the receiving machine',
   'automation-not-taken': 'take this terminal over first (canvas automation terminals take)',
@@ -229,8 +232,9 @@ function rejection(
   // Input the runtime was given may have been typed before it stopped: say so, so that a retry
   // knows; input stopped before it went says nothing was typed.
   if (reply.sent === true) return new CanvasError(`sent, then interrupted: ${text}`)
+  const typed = ['send', 'keys', 'interrupt'].includes(request.action)
   return new CanvasError(
-    reply.reason === 'automation-released' ? `${text}; nothing was typed` : text,
+    reply.reason === 'automation-released' && typed ? `${text}; nothing was typed` : text,
   )
 }
 
@@ -410,13 +414,22 @@ export async function upload(
   if (paths.length > 64) throw new CanvasError('send up to 64 files at a time')
   const files = await Promise.all(
     paths.map(async (source) => {
-      const info = await lstat(source).catch(() => undefined)
-      if (!info?.isFile()) throw new CanvasError(`expected a regular file: ${json(source)}`)
-      return { name: path.basename(source), size: info.size }
+      const target = await realpath(source).catch(() => {
+        throw new CanvasError(`cannot read ${json(source)}`)
+      })
+      const info = await lstat(target).catch(() => undefined)
+      if (!info) throw new CanvasError(`cannot read ${json(source)}`)
+      if (!info.isFile()) throw new CanvasError(`expected a regular file: ${json(source)}`)
+      return { path: target, label: source, name: path.basename(source), size: info.size }
     }),
   )
-  const request = { action: 'upload' as const, ...to, files }
+  const request = {
+    action: 'upload' as const,
+    ...to,
+    files: files.map(({ name, size }) => ({ name, size })),
+  }
   const socket = await commandConnection()
+  const received: string[] = []
   try {
     const lines = new Lines(socket)
     const answer = async () => {
@@ -426,20 +439,15 @@ export async function upload(
     }
     await send(socket, commandHeader(identity, 'automation', request))
     await answer()
-    const received: string[] = []
-    for (const [i, source] of paths.entries()) {
-      await sendFile(
-        socket,
-        { path: source, label: source, size: files[i]!.size },
-        { lines, read: answer },
-      )
+    for (const file of files) {
+      await sendFile(socket, file, { lines, read: answer })
       const reply = await answer()
       if (typeof reply.path !== 'string') throw new CanvasError('missing inbox path')
       received.push(reply.path)
       if (!options.json) process.stdout.write(word(reply.path) + '\n')
     }
-    if (options.json) process.stdout.write(json({ paths: received }) + '\n')
   } finally {
+    if (options.json && received.length) process.stdout.write(json({ paths: received }) + '\n')
     socket.destroy()
   }
 }

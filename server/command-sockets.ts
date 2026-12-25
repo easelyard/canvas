@@ -8,7 +8,6 @@ import { safeFilename, type AssetStore } from './assets.ts'
 import type { AutomationService } from './automation/service.ts'
 import type { BrowserSockets } from './browser-sockets.ts'
 import { serveCaptureRequest, type CaptureService } from './capture.ts'
-import { serveUpload } from './automation/upload.ts'
 import { serveAssetRequest } from './cli-assets.ts'
 import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { directoryPath } from './directory-path.ts'
@@ -65,7 +64,7 @@ function requestOf(header: unknown) {
 export interface CommandServices {
   store: Store
   assets: AssetStore
-  automation: Pick<AutomationService, 'serve' | 'authorizeAsset'>
+  automation: Pick<AutomationService, 'serve' | 'upload' | 'authorizeAsset'>
   captures: CaptureService
   downloads: DownloadService
   references: ReferenceService
@@ -139,7 +138,7 @@ export class CommandSockets {
       )
     }
     if (request.kind === 'automation' && header.action === 'upload')
-      return serveUpload(store, connection, window?.id, header, socket)
+      return automation.upload(connection, window?.id, header, socket)
     if (!runtime) return refuse('pane-unavailable')
     if (request.kind === 'automation') {
       if (window === null && header.action === 'start') return refuse('pane-unavailable')
