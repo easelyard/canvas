@@ -422,14 +422,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     stateEvents?.close()
     resetDevices()
     const session = useSessionStore()
+    // Activation or sign-in has just checked the session; only a reconnected stream checks again.
+    let checked = true
     stateEvents = subscribeState({
       // All of it is sent again, perhaps by a restarted server with a clock of its own. That server
       // may also be another version, which decides whether the workspace stays.
       async connected() {
-        await session.verifySession()
+        if (checked) checked = false
+        else await session.verifySession()
         listedTopology.value = listedTopology.value.map((listing) => ({ ...listing, readAt: 0 }))
       },
       disconnected() {
+        checked = false
         pageKey.value = ''
         topologyFresh.value = false
       },
