@@ -25,10 +25,12 @@ import { finishTerminalReadGesture, refreshReadFocus } from './terminal-read-foc
 import {
   contentFocusable,
   initialStatus,
+  inputActive,
   inputElement,
   maximizedElsewhere,
   online,
   setState,
+  shown,
   type Session,
 } from './terminal-session.ts'
 import { TerminalSelection } from './terminal-selection.ts'
@@ -147,14 +149,14 @@ export function createSession(
           (!session.state.presentation.owned || !session.magnified)
         ),
       controlsInput: () => canWrite(session),
-      focused: () => surface.ownerDocument.activeElement === inputElement(session),
+      focused: () => inputActive(session),
       selection: () => selection.text,
       selects,
       programCopy: () => session.settings.programCopy,
       copyError: (clipboardError) => setState(session, { clipboardError }),
     }),
     reconnect: new TerminalReconnect({
-      active: () => !!session.host?.isConnected && !surface.ownerDocument.hidden,
+      active: () => shown(session),
       connect: (probe) => void connect(session, probe),
       waiting: (attempt) =>
         setState(session, {

@@ -13,6 +13,7 @@ import { terminalInputChunks } from '../../utils/terminal/terminal-input-chunks.
 import {
   claimFocus,
   contentFocusable,
+  inputActive,
   inputElement,
   interactive,
   maximizedElsewhere,
@@ -94,7 +95,7 @@ export function pasteText(session: Session, text: string) {
 export function focusTerminal(session: Session, keyboard = false) {
   if (!contentFocusable(session) || session.state.status === 'closed') return
   // A new focus claims control in inputFocused. Clicking an already focused input can reclaim it.
-  if (inputElement(session) === session.surface.ownerDocument.activeElement) claimFocus(session)
+  if (inputActive(session)) claimFocus(session)
   if (session.mobile) session.keyboard?.focus(keyboard)
   else session.desktopInput?.element.focus({ preventScroll: true })
   session.keyboardLock?.refresh(true)
@@ -144,14 +145,10 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
     const input = inputElement(session)
     clearTimeout(session.shiftPaste)
     const request = (session.shiftPaste = setTimeout(() => {
-      if (session.surface.ownerDocument.activeElement !== input) return
-      void session.surface.ownerDocument.defaultView?.navigator.clipboard?.readText?.().then(
+      if (!input || input.ownerDocument.activeElement !== input) return
+      void input.ownerDocument.defaultView?.navigator.clipboard?.readText?.().then(
         (text) => {
-          if (
-            text &&
-            session.shiftPaste === request &&
-            session.surface.ownerDocument.activeElement === input
-          )
+          if (text && session.shiftPaste === request && input.ownerDocument.activeElement === input)
             pasteText(session, text)
         },
         () => {},
@@ -188,7 +185,7 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
   const mobileInput = session.mobile ? session.mobileInput?.element : undefined
   if (
     mobileInput &&
-    session.surface.ownerDocument.activeElement === mobileInput &&
+    inputActive(session) &&
     event.type === 'keydown' &&
     (event.key.length !== 1 ||
       (!mobileInput.isContentEditable && !event.ctrlKey && !event.altKey && !event.metaKey)) &&

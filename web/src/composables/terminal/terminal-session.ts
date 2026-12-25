@@ -190,6 +190,15 @@ export function paused(session: Session) {
 export function inputElement(session: Session) {
   return session.mobile ? session.mobileInput?.element : session.desktopInput?.element
 }
+/** A host shows the window, and the window that host is in is shown. */
+export function shown(session: Session) {
+  return !!session.host?.isConnected && !session.surface.ownerDocument.hidden
+}
+/** This view's input has the keyboard. */
+export function inputActive(session: Session) {
+  const input = inputElement(session)
+  return !!input && input === input.ownerDocument.activeElement
+}
 
 /** The part of a status the diagnostic log follows. */
 const logged = (state: TerminalStatus) => ({
