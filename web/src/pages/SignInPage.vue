@@ -80,7 +80,17 @@ async function signIn() {
         variant="subtle"
         :title="session.mismatch"
         role="alert"
-      />
+      >
+        <template #actions>
+          <UButton
+            color="error"
+            variant="soft"
+            size="xs"
+            :label="t('common.retry')"
+            @click="session.connect"
+          />
+        </template>
+      </UAlert>
       <form v-else class="login-form" @submit.prevent="signIn">
         <div class="login-endpoint">
           <p class="login-address" :title="activeInstance.base">{{ activeInstance.base }}</p>

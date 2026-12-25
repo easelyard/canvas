@@ -419,8 +419,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     resetDevices()
     const session = useSessionStore()
     stateEvents = subscribeState({
-      // All of it is sent again, perhaps by a restarted server with a clock of its own.
-      connected() {
+      // All of it is sent again, perhaps by a restarted server with a clock of its own. That server
+      // may also be another version, which decides whether the workspace stays.
+      async connected() {
+        await session.verifySession()
         listedTopology.value = listedTopology.value.map((listing) => ({ ...listing, readAt: 0 }))
       },
       disconnected() {

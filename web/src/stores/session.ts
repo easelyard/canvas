@@ -83,7 +83,7 @@ export const useSessionStore = defineStore('session', () => {
     return reason instanceof Error ? reason.message : t('app.loginFailed')
   })
   let activation = 0
-  let authorizationCheck: Promise<void> | undefined
+  let sessionCheck: Promise<void> | undefined
   const leaveGuards = new Set<LeaveGuard>()
 
   watch([authenticated, username], ([signedIn, name]) => {
@@ -208,11 +208,15 @@ export const useSessionStore = defineStore('session', () => {
     await write('/api/logout', 'POST')
     if (isCurrentApi(context)) signOut()
   }
-  /** A 401 may come from a stale request; only the session endpoint decides sign-out. */
-  function verifyAuthorization() {
+  /**
+   * Ask the server who this tab is and which build it runs. A 401 may come from a stale request, so
+   * only this endpoint signs out; a server of another major version puts the workspace away with
+   * its unsaved work kept for later. A transient transport failure changes nothing.
+   */
+  function verifySession() {
     const context = apiContext()
-    if (!context.token || authorizationCheck) return authorizationCheck
-    authorizationCheck = (async () => {
+    if (!context.token || sessionCheck) return sessionCheck
+    sessionCheck = (async () => {
       try {
         const response = await fetch(apiUrl('/api/session', context), {
           headers: new Headers({ Authorization: `Bearer ${context.token}` }),
@@ -227,17 +231,21 @@ export const useSessionStore = defineStore('session', () => {
         }
         if (!response.ok) return
         const session: unknown = await response.json()
-        if (isCurrentApi(context) && isCanvasSession(session) && session.authenticated === false)
-          signOut()
+        if (!isCurrentApi(context) || !isCanvasSession(session)) return
+        if (!acceptBuild(context, session.server)) {
+          reset()
+          return
+        }
+        if (session.authenticated === false) signOut()
       } catch {
         /* A transient transport failure must not sign out a valid session. */
       } finally {
-        authorizationCheck = undefined
+        sessionCheck = undefined
       }
     })()
-    return authorizationCheck
+    return sessionCheck
   }
-  useEventListener(window, 'canvas:unauthorized', () => void verifyAuthorization())
+  useEventListener(window, 'canvas:unauthorized', () => void verifySession())
   // Another tab signed this instance in or out.
   useEventListener(window, 'canvas:session-changed', () => void activate())
 
@@ -256,6 +264,7 @@ export const useSessionStore = defineStore('session', () => {
     mismatch,
     onBeforeLeave,
     canLeave,
+    verifySession,
     activate,
     suspend,
     connect,

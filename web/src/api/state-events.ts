@@ -8,7 +8,7 @@ const SILENCE_MS = 35_000
 /** The server publishes complete snapshots; reconnecting never needs event replay. */
 export function subscribeState(receive: {
   /** A stream began; everything is about to be sent again. */
-  connected(): void
+  connected(): void | Promise<void>
   /** The stream ended: what was received may no longer hold. */
   disconnected(): void
   state(value: unknown): void
@@ -35,7 +35,11 @@ export function subscribeState(receive: {
       const response = await apiFetch('/api/events', { signal }, context)
       if (response.status === 401) return
       if (!response.ok || !response.body) throw new Error('State stream unavailable')
-      receive.connected()
+      await receive.connected()
+      if (controller.signal.aborted || !isCurrentApi(context)) {
+        void response.body.cancel().catch(() => {})
+        return
+      }
       await readStateEvents(
         response.body,
         (event, data) => {
