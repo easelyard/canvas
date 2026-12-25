@@ -4,6 +4,7 @@ import { CompletionReads } from './completion-reads.ts'
 import { LiveTerminal } from './live-terminal.ts'
 import { LayoutConflict } from './model.ts'
 import { TerminalChannel, type TerminalSocket } from './terminal-channels.ts'
+import { TerminalManager } from './terminals.ts'
 import { connectFixture } from './test-connect.ts'
 import { fakeTransport } from './test-window.ts'
 
@@ -60,9 +61,13 @@ test('a late maximize request cannot resize a held terminal but can after releas
     terminal.setNormalSize({ cols: 84, rows: 25 })
     assert.deepEqual(sizes, [])
     f.store.automation.release(target, 'release')
-    // As TerminalManager.publish does: read the normal size, then tell the browsers.
-    terminal.setNormalSize({ cols: 84, rows: 25 })
-    terminal.publishState(f.automation.windowState(target.terminalId))
+    const manager = new TerminalManager({
+      store: f.store,
+      reads: new CompletionReads(f.store),
+      normalSize: () => ({ cols: 84, rows: 25 }),
+    })
+    manager.entries.set(target.terminalId, Promise.resolve(terminal))
+    await manager.publish(target.terminalId, f.automation.windowState(target.terminalId))
     maximize()
     assert.equal(terminal.expanded, true)
     channel.emit('message', { type: 'focus-resize-end', token: 'resize' })
@@ -79,13 +84,14 @@ test('a late maximize request cannot resize a held terminal but can after releas
 
 test('a size change during a takeover reaches a window nobody watches once it is released', async (t) => {
   const f = await connectFixture(t)
+  const terminalId = f.terminalId('build')
   const { proc } = fakeTransport()
   const sizes: number[][] = []
   proc.resize = (cols, rows) => void sizes.push([cols, rows])
   let locked = true
   const terminal = new LiveTerminal({
     connection: f.runtimeConnection,
-    terminalId: f.terminalId('build'),
+    terminalId,
     nativeTabId: 'build',
     handle: { connect: async () => proc, cleanup: async () => {} },
     proc,
@@ -94,13 +100,18 @@ test('a size change during a takeover reaches a window nobody watches once it is
     onClose() {},
     states: [{ message: () => ({}), locksInput: () => locked }],
   })
+  const manager = new TerminalManager({
+    store: f.store,
+    reads: new CompletionReads(f.store),
+    normalSize: () => ({ cols: 100, rows: 30 }),
+  })
+  manager.entries.set(terminalId, Promise.resolve(terminal))
   try {
-    terminal.setNormalSize({ cols: 100, rows: 30 })
-    assert.deepEqual(sizes, [])
+    await manager.publish(terminalId, {})
+    assert.deepEqual(sizes, [], 'a held terminal keeps its size')
     locked = false
-    terminal.setNormalSize({ cols: 100, rows: 30 })
-    terminal.publishState({})
-    assert.deepEqual(sizes, [[100, 30]])
+    await manager.publish(terminalId, {})
+    assert.deepEqual(sizes, [[100, 30]], 'once released, publish reads the normal size again')
   } finally {
     await terminal.close()
   }
