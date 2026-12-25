@@ -6,24 +6,24 @@ import type { HeaderPrimaryAction } from '../../composables/feature/feature-head
 import { useShellStore } from '../../stores/shell'
 
 // The header's one leading action, labelled where there is room; `compact` shows only its icon.
-const props = defineProps<{ action: HeaderPrimaryAction; compact?: boolean }>()
+const { action, compact } = defineProps<{ action: HeaderPrimaryAction; compact?: boolean }>()
 const open = useShellStore().menuModel('create')
 // A menu that stops being usable closes, and does not open by itself once it is usable again.
 watch(
-  () => props.action.disabled,
+  () => action.disabled,
   (disabled) => {
     if (disabled) open.value = false
   },
 )
 const button = computed(() => {
-  const { icon, label, disabled } = props.action
+  const { icon, label, disabled } = action
   return {
     icon,
     disabled,
     title: label,
     'aria-label': label,
     size: 'sm' as const,
-    ...(props.compact
+    ...(compact
       ? { color: 'neutral' as const, variant: 'ghost' as const }
       : { label, ui: { label: '@max-[38.75rem]/header:hidden' } }),
   }

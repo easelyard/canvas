@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 import type { AssetFileView } from '../../../../shared/assets'
 import { folderPath, nodeIcon, type AssetTreeNode } from '../../utils/files/asset-tree'
 import FileIcon from './FileIcon.vue'
@@ -8,16 +8,13 @@ import AssetThumbnail from './AssetThumbnail.vue'
 // A folder as GNOME Files shows it by default: one tile per item, folders first, the icon or the
 // image itself over the name. A click opens a file or goes into a folder; the arrow keys move
 // between tiles, Backspace goes up a folder.
-withDefaults(
-  defineProps<{
-    nodes: readonly AssetTreeNode[]
-    /** Names under the tiles; off when a row above already names the one file. */
-    captions?: boolean
-  }>(),
-  { captions: true },
-)
+const { nodes, captions = true } = defineProps<{
+  nodes: readonly AssetTreeNode[]
+  /** Names under the tiles; off when a row above already names the one file. */
+  captions?: boolean
+}>()
 const emit = defineEmits<{ open: [file: AssetFileView]; enter: [key: string]; up: [] }>()
-const grid = ref<HTMLElement>()
+const grid = useTemplateRef<HTMLElement>('grid')
 
 function activate(node: AssetTreeNode) {
   if (node.file) emit('open', node.file)

@@ -17,16 +17,16 @@ import FeatureFailure from '../feature/FeatureFailure.vue'
 import PlaceLink from '../PlaceLink.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 
-const props = defineProps<{ device: DeviceSummary }>()
+const { device } = defineProps<{ device: DeviceSummary }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
 const time = useTimeFormat()
-const { rows, pending, failure, next, loadMore, retry } = useDeviceHistory(() => props.device)
+const { rows, pending, failure, next, loadMore, retry } = useDeviceHistory(() => device)
 const dots = computed(() => activityWindows(rows.value))
 const mode = useTimelineMode('devices')
 
 function clearHistory() {
-  const { id, name } = props.device
+  const { id, name } = device
   const context = apiContext()
   void confirmAction({
     title: t('devices.clearTitle'),

@@ -4,14 +4,14 @@ import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { copyText } from '../../composables/clipboard'
 
-const props = defineProps<{ link: string; name: string; base: string; username: string }>()
+const { link } = defineProps<{ link: string; name: string; base: string; username: string }>()
 const { t } = useI18n()
 const image = ref(''),
   failed = ref(false),
   retry = ref(0)
 
 watch(
-  [() => props.link, retry],
+  [() => link, retry],
   async ([link], _, onCleanup) => {
     let current = true
     onCleanup(() => {
@@ -36,7 +36,7 @@ watch(
 )
 
 function copy() {
-  void copyText(props.link)
+  void copyText(link)
 }
 </script>
 

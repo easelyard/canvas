@@ -8,7 +8,7 @@ import { pageSizes } from '../../../../shared/paging'
 
 // A Feature list's pager, in its page's footer: the pages, and how many rows each holds. It shows
 // only for a list longer than the smallest page, so its page never has an empty footer to hide.
-const props = defineProps<{
+const { total } = defineProps<{
   total: number
   compact?: boolean
   sizeLabel: string
@@ -18,7 +18,7 @@ const props = defineProps<{
 const page = defineModel<number>('page', { required: true })
 const size = defineModel<number>('size', { required: true })
 const { t } = useI18n()
-const shown = computed(() => props.total > pageSizes[0])
+const shown = computed(() => total > pageSizes[0])
 const sizes = computed(() =>
   pageSizes.map((value) => ({
     value: value as number,

@@ -7,9 +7,9 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { pendingWrites } from '../composables/pending-writes'
 
-const props = defineProps<{ owner: string; size?: ButtonProps['size'] }>()
+const { owner } = defineProps<{ owner: string; size?: ButtonProps['size'] }>()
 const { t } = useI18n()
-const status = computed(() => pendingWrites.status(props.owner))
+const status = computed(() => pendingWrites.status(owner))
 </script>
 
 <template>

@@ -23,7 +23,7 @@ import AutomationTimeline from './AutomationTimeline.vue'
 // One session as a card: its dot (at work, idle, or ended), name and id, where and when it began,
 // its newest rows, and what a person does to it: set its preset, take back all it holds, end it. On
 // the page's list the whole card leads to the session; on the session's own page it heads it.
-const props = defineProps<{ session: AutomationSessionView; detail?: boolean }>()
+const { session } = defineProps<{ session: AutomationSessionView; detail?: boolean }>()
 const { t } = useI18n()
 const format = useTimeFormat()
 const { route } = useCanvasScene()
@@ -31,17 +31,16 @@ const automation = useAutomation()
 const place = useAutomationPlace()
 
 const edits = computed(
-  () =>
-    automation.summary.value?.edits?.filter((edit) => edit.sessionId === props.session.id) ?? [],
+  () => automation.summary.value?.edits?.filter((edit) => edit.sessionId === session.id) ?? [],
 )
-const ended = computed(() => props.session.ended)
+const ended = computed(() => session.ended)
 const status = computed<ProgramStatus>(() => {
   if (ended.value) return 'unknown'
-  const state = automation.sessions.value.find((item) => item.id === props.session.id)?.state
+  const state = automation.sessions.value.find((item) => item.id === session.id)?.state
   return state === 'active' ? 'working' : 'idle'
 })
 /** When it last worked, or ended: the clock alone, the line's first time already naming the day. */
-const last = computed(() => format.clock(props.session.ended?.at ?? props.session.activeAt))
+const last = computed(() => format.clock(session.ended?.at ?? session.activeAt))
 const presets = computed(() =>
   automationPresets.map((value) => ({ value, label: t(`automation.preset.${value}`) })),
 )

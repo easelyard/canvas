@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, useTemplateRef } from 'vue'
 import { PreviewTap } from '../../utils/canvas/preview-tap'
 
 defineProps<{ label: string }>()
 const emit = defineEmits<{ open: [] }>()
-const button = ref<HTMLElement>()
+const button = useTemplateRef<HTMLElement>('button')
 defineExpose({ focus: () => button.value?.focus({ preventScroll: true }) })
 const tap = new PreviewTap()
 let pointer: number | undefined

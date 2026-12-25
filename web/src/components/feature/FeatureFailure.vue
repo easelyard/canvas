@@ -7,7 +7,7 @@ import { ApiError } from '../../api/api'
 
 // A list that could not be read: what failed, and the one control that asks again. The list it
 // stood in keeps what it showed; this sits above it, quiet enough to live with.
-const props = defineProps<{
+const { message, error: failure } = defineProps<{
   error?: unknown
   /** What failed, when the reason is already a sentence in the page's language. */
   message?: string
@@ -16,8 +16,8 @@ const props = defineProps<{
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
 const detail = computed(() => {
-  if (props.message) return props.message
-  const error = props.error
+  if (message) return message
+  const error = failure
   // A browser's own network message is English, and says less than the page's word for it.
   if (typeof error === 'string' && error) return error
   if (error instanceof ApiError) return error.message

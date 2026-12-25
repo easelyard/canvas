@@ -11,13 +11,17 @@ import { cardRows, namedByFolder } from '../../utils/files/asset-tree'
 
 // The files of an Asset on its card: what the Asset says of itself, then its files as a tree, or as
 // tiles of one folder, which this browser keeps under `storage`.
-const props = defineProps<{ asset: AssetView; display: AssetDisplay; storage: string }>()
+const { storage, asset } = defineProps<{
+  asset: AssetView
+  display: AssetDisplay
+  storage: string
+}>()
 const emit = defineEmits<{ open: [file: AssetFileView] }>()
-const folder = useLocalStorage<string>(() => props.storage, '', {
+const folder = useLocalStorage<string>(() => storage, '', {
   writeDefaults: false,
   listenToStorageChanges: false,
 })
-const rows = computed(() => cardRows(props.asset, false))
+const rows = computed(() => cardRows(asset, false))
 const { trail, shown, go, up } = useFolderView(() => rows.value, folder)
 </script>
 

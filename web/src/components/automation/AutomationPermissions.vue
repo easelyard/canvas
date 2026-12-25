@@ -21,7 +21,7 @@ import { notify } from '../../composables/notify'
 import UModal from '../CanvasModal.vue'
 
 // The decisions a session follows on each action: its own defaults, or those for one object.
-const props = defineProps<{ session: AutomationSessionView; item?: AutomationObject }>()
+const { item, session } = defineProps<{ session: AutomationSessionView; item?: AutomationObject }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 provideSegmentedFit()
@@ -33,7 +33,7 @@ const choices = computed(() => [
     label: t(`automation.${value}`),
   })),
 ])
-const title = computed(() => t(props.item ? 'automation.morePermissions' : 'automation.defaults'))
+const title = computed(() => t(item ? 'automation.morePermissions' : 'automation.defaults'))
 // Read and takeover grants for a terminal are set directly on its card.
 const details: Record<AutomationObject['kind'], readonly Permission[]> = {
   terminal: permissions.filter(
@@ -46,7 +46,6 @@ const details: Record<AutomationObject['kind'], readonly Permission[]> = {
   asset: assetPermissions,
 }
 const fields = computed(() => {
-  const { session, item } = props
   const available = item ? permissions.filter((op) => details[item.kind].includes(op)) : permissions
   function field(operation: Permission, scope?: string, description?: string) {
     const base = defaultDecision(session.preset, operation)
@@ -76,7 +75,7 @@ const fields = computed(() => {
   })
 })
 function change(operation: Permission, scope: string | undefined, value: Decision | 'default') {
-  void saveRules(props.session.id, scope, [
+  void saveRules(session.id, scope, [
     { operation, decision: value === 'default' ? null : value },
   ]).catch(notify.error)
 }

@@ -8,9 +8,9 @@ import type { FeatureHeaderMenu } from '../../composables/feature/feature-header
 import { useShellStore } from '../../stores/shell'
 
 // One of a Feature page's icon menus in the header.
-const props = defineProps<{ menu: FeatureHeaderMenu }>()
-const open = useShellStore().menuModel(`feature:${props.menu.key}`)
-const ui = computed(() => menuUiFor(undefined, props.menu.items))
+const { menu } = defineProps<{ menu: FeatureHeaderMenu }>()
+const open = useShellStore().menuModel(`feature:${menu.key}`)
+const ui = computed(() => menuUiFor(undefined, menu.items))
 </script>
 
 <template>

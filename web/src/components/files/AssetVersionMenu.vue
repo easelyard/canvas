@@ -13,7 +13,7 @@ import type { WindowPlace } from '../../composables/workspace/window-place'
 
 // The versions of the file a card shows: each says when it was written and how, and an older one
 // can be made current again.
-const props = defineProps<{
+const { asset, file, version, older, mobile } = defineProps<{
   asset: AssetView
   file: AssetFileView
   /** The version shown, and whether it is an older one. */
@@ -27,29 +27,29 @@ const { t } = useI18n()
 const format = useTimeFormat()
 async function restore() {
   try {
-    await restoreAssetVersion(props.asset, props.file.path, props.version)
+    await restoreAssetVersion(asset, file.path, version)
     emit('show')
   } catch (reason) {
     notify.error(reason)
   }
 }
 const items = computed(() => [
-  props.file.versions.map((item, index) => ({
+  file.versions.map((item, index) => ({
     slot: 'version' as const,
     label: t('assets.version', { version: item.version }),
     description: format.when(item.createdAt),
     provenance: item.provenance,
     type: 'checkbox' as const,
-    checked: item.version === props.version,
+    checked: item.version === version,
     onSelect: () => emit('show', index ? item.version : undefined),
   })),
-  ...(props.older
+  ...(older
     ? [[{ label: t('assets.makeCurrent'), icon: 'i-lucide-rotate-ccw', onSelect: restore }]]
     : []),
 ])
 const { open, surface } = useCardSurface({
   trigger: useTemplateRef('trigger'),
-  mobile: () => !!props.mobile,
+  mobile: () => !!mobile,
   items: () => items.value,
 })
 </script>

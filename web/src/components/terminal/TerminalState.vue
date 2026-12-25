@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import CardElsewhere from '../canvas/CardElsewhere.vue'
@@ -10,7 +10,7 @@ import { useCardWindow } from '../../composables/document-focus'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
 
 // Why a card's terminal is not there to use, with the action that brings it back.
-const props = defineProps<{
+const { firstFrame } = defineProps<{
   state?: 'closed' | 'unavailable' | 'maximized' | 'loading'
   /** Loading covers the terminal in the material: it has no frame to show yet. */
   firstFrame: boolean
@@ -21,8 +21,8 @@ const emit = defineEmits<{ cancelMaximized: []; reconnect: [] }>()
 const { t } = useI18n()
 // Vue advances transitions on the main window's frames, which stop while its tab is hidden.
 const detached = useCardWindow() !== window
-const loadingCover = ref<HTMLElement>()
-useMicaCover(loadingCover, () => props.firstFrame)
+const loadingCover = useTemplateRef<HTMLElement>('loadingCover')
+useMicaCover(loadingCover, () => firstFrame)
 </script>
 
 <template>

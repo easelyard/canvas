@@ -11,7 +11,7 @@ import {
 
 // The canvases a card is on: every card's Canvases, and a window's row in Connections, open this one
 // chooser.
-const props = defineProps<{ target: MembershipTarget }>()
+const { target } = defineProps<{ target: MembershipTarget }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
@@ -25,12 +25,12 @@ const membership = useMembership(scene)
       <ul v-if="workspace.canvases.length" class="membership-list">
         <li v-for="canvas in workspace.canvases" :key="canvas.id">
           <UCheckbox
-            :model-value="membership.member(props.target, canvas)"
+            :model-value="membership.member(target, canvas)"
             :label="canvas.name"
             :disabled="membership.busy.value"
             @update:model-value="
               (checked: boolean | 'indeterminate') =>
-                membership.set(props.target, canvas, checked === true)
+                membership.set(target, canvas, checked === true)
             "
           />
         </li>

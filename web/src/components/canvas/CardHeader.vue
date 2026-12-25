@@ -15,14 +15,14 @@ import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 // One layout for every case: five columns, three of them the camera's, at most one of those wider
 // than nothing.
 const { t } = useI18n()
-const props = defineProps<{
+const { edge, preview } = defineProps<{
   split?: boolean
   edge?: boolean
   preview?: boolean
   progress?: CardProgress
 }>()
 const cutout = computed(() =>
-  (props.edge || props.preview) && cutoutWidth.value > 0 ? cutoutPosition.value : undefined,
+  (edge || preview) && cutoutWidth.value > 0 ? cutoutPosition.value : undefined,
 )
 // Each half keeps room for two controls whatever width the camera is given.
 const style = computed(() =>

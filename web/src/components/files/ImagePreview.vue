@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -10,14 +10,14 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 import { maximumScale, type Size } from '../../utils/files/image-zoom'
 import ActualSizeIcon from '../ActualSizeIcon.vue'
 
-const props = defineProps<{ src: string; alt: string; readOnly?: boolean }>()
+const { readOnly } = defineProps<{ src: string; alt: string; readOnly?: boolean }>()
 const emit = defineEmits<{ loaded: [width: number, height: number]; failed: [] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
-const viewport = ref<HTMLElement>()
+const viewport = useTemplateRef<HTMLElement>('viewport')
 const natural = shallowRef<Size>()
 const { ready, presets, scale, minimumScale, fitted, canPan, dragging, pan, style, show, zoomBy } =
-  usePanZoom(viewport, natural, () => !!props.readOnly)
+  usePanZoom(viewport, natural, () => !!readOnly)
 function loaded(event: Event) {
   const { naturalWidth: width, naturalHeight: height } = event.currentTarget as HTMLImageElement
   // The same picture loads again when its ticket is renewed.

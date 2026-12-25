@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, useTemplateRef } from 'vue'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { sitePage } from '@easelyard/whiteboard'
@@ -50,13 +50,13 @@ import { stepOffset } from '../../utils/files/preview-step'
 import { originPreviewItem, textTools } from '../../utils/files/text-tools'
 
 const { t, n } = useI18n()
-const props = defineProps<{ id: string; data: AssetData }>()
+const { data, id } = defineProps<{ id: string; data: AssetData }>()
 const { shell, graph, layout, openSettings } = useCanvasScene()
-const asset = computed(() => props.data.asset)
-const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
-const zoom = useContentZoom(() => props.data.zoomKey)
+const asset = computed(() => data.asset)
+const mobilePreview = computed(() => !!data.mobile && !data.focus)
+const zoom = useContentZoom(() => data.zoomKey)
 
-const storageKey = computed(() => assetFileKey(props.data.instanceKey, props.id))
+const storageKey = computed(() => assetFileKey(data.instanceKey, id))
 const { single, file, version, older, filename, url, show, showVersion } = useAssetCard(
   asset,
   storageKey,
@@ -110,20 +110,20 @@ function onStepKeydown(event: KeyboardEvent) {
 }
 // Maximized, the card steps from wherever focus is.
 useEventListener(hostWindow, 'keydown', (event: KeyboardEvent) => {
-  if (props.data.focus) onStepKeydown(event)
+  if (data.focus) onStepKeydown(event)
 })
 
-const fileView = ref<InstanceType<typeof FileView>>()
+const fileView = useTemplateRef<InstanceType<typeof FileView>>('fileView')
 const kind = computed(() => fileView.value?.kind)
 const textShown = computed(() => !!file.value && kind.value === 'text')
 const markup = computed(() => textShown.value && isMarkup(filename.value))
-const viewKey = computed(() => `${props.id}:${file.value?.path ?? ''}`)
+const viewKey = computed(() => `${id}:${file.value?.path ?? ''}`)
 const { view, reading, remember } = useFileView(
-  () => props.data.instanceKey,
-  () => props.data.canvasId,
+  () => data.instanceKey,
+  () => data.canvasId,
   viewKey,
   markup,
-  () => graph.persists(props.data),
+  () => graph.persists(data),
 )
 const originPreview = useOriginPreview()
 function openOrigin() {
@@ -150,16 +150,16 @@ const textActions = computed(() => [
     : []),
 ])
 const textShortcuts = computed(() =>
-  textShown.value && props.data.focus ? textActions.value.map((item) => item.slot!) : [],
+  textShown.value && data.focus ? textActions.value.map((item) => item.slot!) : [],
 )
 const shortcuts = computed(() => [
   ...textShortcuts.value,
-  ...(textShown.value && props.data.focus ? ['zoom'] : []),
+  ...(textShown.value && data.focus ? ['zoom'] : []),
   ...(file.value && file.value.versions.length > 1 ? ['versions'] : []),
   'copy',
 ])
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
-const filesContent = ref<InstanceType<typeof CardContent>>()
+const filesContent = useTemplateRef<InstanceType<typeof CardContent>>('filesContent')
 const menu = computed<DropdownMenuItem[]>(() => {
   const items = assetMenuItems(asset.value, page.value)
   const shown = file.value

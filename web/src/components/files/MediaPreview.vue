@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useDocumentVisibility } from '@vueuse/core'
 import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import { useI18n } from 'vue-i18n'
 import { useCardWindow } from '../../composables/document-focus'
 import PreviewStatus from './PreviewStatus.vue'
 
-const props = defineProps<{
+const { src } = defineProps<{
   src: string
   kind: 'audio' | 'video'
   title: string
@@ -14,7 +14,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ download: []; loaded: [width: number, height: number]; failed: [] }>()
 const { t } = useI18n()
-const root = ref<HTMLElement>(),
+const root = useTemplateRef<HTMLElement>('root'),
   player = ref<HTMLMediaElement>()
 const failed = ref(false)
 const window = useCardWindow()
@@ -29,7 +29,7 @@ watch([visible, visibility], ([onScreen, documentVisibility]) => {
   }
 })
 watch(
-  () => props.src,
+  () => src,
   (_, previous) => {
     position = previous ? player.value?.currentTime || 0 : 0
     resume = !!previous && !!player.value && !player.value.paused

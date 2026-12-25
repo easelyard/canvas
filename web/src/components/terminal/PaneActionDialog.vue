@@ -10,7 +10,7 @@ import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 import type { PaneContext } from '../../../../shared/pane-context'
 
 // Asks for a pane's new name, or whether to close it.
-const props = defineProps<{
+const { pane, action, terminal } = defineProps<{
   action: 'rename' | 'close'
   pane: PaneContext
   terminal: TerminalHandle
@@ -18,20 +18,17 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const form = useId()
-const name = ref(props.pane.name)
+const name = ref(pane.name)
 const { busy, error, run } = useSubmit()
 async function submit() {
-  const command =
-    props.action === 'rename'
-      ? { action: props.action, name: name.value }
-      : { action: props.action }
-  if (await run(() => props.terminal.paneAction(props.pane, command))) emit('close')
+  const command = action === 'rename' ? { action: action, name: name.value } : { action: action }
+  if (await run(() => terminal.paneAction(pane, command))) emit('close')
 }
 </script>
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t(action === 'rename' ? 'terminal.paneMenu.rename' : 'terminal.paneMenu.close')"
     :dismissible="!busy"
     :close="{ disabled: busy }"

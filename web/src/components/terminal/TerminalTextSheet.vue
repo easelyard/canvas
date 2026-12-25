@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -7,29 +7,29 @@ import CanvasModal from '../CanvasModal.vue'
 import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 
 // The terminal's text in a field of the system's own, for the selection a touch screen gives.
-const props = defineProps<{ terminal: TerminalHandle }>()
+const { terminal } = defineProps<{ terminal: TerminalHandle }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const text = ref('')
 const loading = ref(false)
 const failed = ref(false)
 const selected = ref(false)
-const field = ref<HTMLTextAreaElement>()
+const field = useTemplateRef<HTMLTextAreaElement>('field')
 const closed = new AbortController()
 
 // Before the dialog opens: a dialog closes a keyboard that is not suspended.
-props.terminal.suspendKeyboard(true)
-props.terminal.setModifiers({})
+terminal.suspendKeyboard(true)
+terminal.setModifiers({})
 onBeforeUnmount(() => {
   closed.abort()
-  props.terminal.suspendKeyboard(false)
+  terminal.suspendKeyboard(false)
 })
 
 async function load() {
   loading.value = true
   failed.value = false
   try {
-    text.value = await props.terminal.readText(closed.signal)
+    text.value = await terminal.readText(closed.signal)
   } catch {
     failed.value = true
   }

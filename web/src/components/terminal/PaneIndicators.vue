@@ -3,7 +3,7 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import { useCardWindow } from '../../composables/document-focus'
 import { useCardMenu } from '../../composables/canvas/card-menu'
 import { useI18n } from 'vue-i18n'
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, useTemplateRef } from 'vue'
 import { useEventListener, useTimeoutFn } from '@vueuse/core'
 import UBadge from '@nuxt/ui/components/Badge.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -15,7 +15,7 @@ import type { PaneSnapshot, ProgramStatus } from '../../api/types'
 
 const { t } = useI18n()
 const { document } = useCardWindow()
-const props = defineProps<{
+const { connection, available, status, fresh, masked } = defineProps<{
   panes: PaneSnapshot[]
   status: ProgramStatus
   available: boolean
@@ -26,27 +26,27 @@ const props = defineProps<{
   /** A quieted terminal shows as not reported; its details still say what is really happening. */
   masked?: boolean
 }>()
-const triggerButton = ref<{ $el: HTMLElement }>()
+const triggerButton = useTemplateRef<{ $el: HTMLElement }>('triggerButton')
 const trigger = computed(() => triggerButton.value?.$el)
-const panel = ref<HTMLElement>()
+const panel = useTemplateRef<HTMLElement>('panel')
 // One card surface at a time: its own capture listener closes it, as the shared menu's does.
 const open = useCardMenu()
 const pinned = ref(false)
 const panelId = useId()
 const summary = computed(() =>
-  props.connection === 'closed'
+  connection === 'closed'
     ? t('terminal.closed')
-    : !props.available
+    : !available
       ? t('terminal.unavailable')
-      : props.connection === 'connecting'
+      : connection === 'connecting'
         ? t('terminal.connection.connecting')
-        : props.connection === 'disconnected'
+        : connection === 'disconnected'
           ? t('terminal.connection.disconnected')
-          : statusLabel(props.status),
+          : statusLabel(status),
 )
-const live = computed(() => !!props.fresh && props.available && props.connection === 'connected')
+const live = computed(() => !!fresh && available && connection === 'connected')
 /** What the header's dot says: quieted terminals report nothing, whatever they are doing. */
-const dotStatus = computed(() => (props.masked ? 'unknown' : props.status))
+const dotStatus = computed(() => (masked ? 'unknown' : status))
 
 function contains(target: EventTarget | null) {
   return (

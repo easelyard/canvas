@@ -6,7 +6,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 // The one control that steps through a folder's files where one of them shows: ‹ 3 / 12 ›, in a
 // preview's header and under a card's file alike. It stops at either end rather than wrapping, so
 // the count always says where it is.
-const props = defineProps<{
+const { small, mobile } = defineProps<{
   /** The file shown, counted from 0 among `count`. */
   position: number
   count: number
@@ -21,8 +21,8 @@ const button = computed(() => ({
   color: 'neutral' as const,
   variant: 'ghost' as const,
   square: true,
-  size: props.small ? ('xs' as const) : ('md' as const),
-  class: props.mobile ? 'touch-target' : '',
+  size: small ? ('xs' as const) : ('md' as const),
+  class: mobile ? 'touch-target' : '',
 }))
 </script>
 

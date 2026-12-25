@@ -39,7 +39,7 @@ interface PickerItem {
   choice?: string
   children?: PickerItem[]
 }
-const props = defineProps<{
+const { query, existing, single } = defineProps<{
   query: string
   existing?: Set<string>
   /**
@@ -63,9 +63,9 @@ const items = computed<PickerItem[]>(() => {
     workspace.connections,
     workspace.runtimes,
     workspace.topology,
-    props.query,
-    props.existing ?? new Set(),
-    !!props.single,
+    query,
+    existing ?? new Set(),
+    !!single,
   )
   const rows: PickerItem[] = groups.map((group) => ({
     key: group.runtimeId,
@@ -74,7 +74,7 @@ const items = computed<PickerItem[]>(() => {
     eligible: group.eligible,
     kind: 'runtime' as const,
     runtimeId: group.runtimeId,
-    choice: props.single ? group.runtimeId : undefined,
+    choice: single ? group.runtimeId : undefined,
     count: group.spaces.reduce((count, space) => count + space.terminals.length, 0),
     children: group.spaces.map((space) => ({
       key: `${group.runtimeId}/${space.id}`,
@@ -88,19 +88,19 @@ const items = computed<PickerItem[]>(() => {
       children: space.terminals.map((window) => ({
         key: window.id,
         label: windowLabel(window),
-        disabled: !props.single && window.added,
-        eligible: window.added && !props.single ? [] : [window.id],
-        choice: props.single ? window.id : undefined,
+        disabled: !single && window.added,
+        eligible: window.added && !single ? [] : [window.id],
+        choice: single ? window.id : undefined,
         window,
         live: workspace.freshStatuses && online.value.has(group.runtimeId),
       })),
     })),
   }))
-  return props.single?.none !== undefined && !props.query.trim()
+  return single?.none !== undefined && !query.trim()
     ? [
         {
           key: NONE,
-          label: props.single.none,
+          label: single.none,
           icon: 'i-lucide-circle-off',
           eligible: [],
           choice: '',
@@ -118,7 +118,7 @@ const groups = computed(() =>
 )
 const collapsed = ref(new Set<string>())
 // One choice opens on its own row: every other runtime starts folded.
-if (props.single) {
+if (single) {
   const [chosen] = selected.value
   for (const item of items.value)
     if (item.key !== chosen && !item.eligible.includes(chosen)) collapsed.value.add(item.key)
@@ -126,10 +126,9 @@ if (props.single) {
 // A search shows every match; otherwise groups stay as the user left them.
 const expanded = computed({
   get: () =>
-    props.query.trim() ? groups.value : groups.value.filter((key) => !collapsed.value.has(key)),
+    query.trim() ? groups.value : groups.value.filter((key) => !collapsed.value.has(key)),
   set: (keys) => {
-    if (!props.query.trim())
-      collapsed.value = new Set(groups.value.filter((key) => !keys.includes(key)))
+    if (!query.trim()) collapsed.value = new Set(groups.value.filter((key) => !keys.includes(key)))
   },
 })
 function toggle(
@@ -143,7 +142,7 @@ function toggle(
 // either. A single choice is the row itself: clicking a runtime or a terminal chooses it.
 function select(event: CustomEvent<{ originalEvent: Event }>, row: PickerItem) {
   event.preventDefault()
-  if (props.single) {
+  if (single) {
     if (row.choice !== undefined) selected.value = [row.choice]
   } else if (row.window || event.detail.originalEvent.type !== 'click') toggle(row)
 }

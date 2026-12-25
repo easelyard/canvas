@@ -5,7 +5,7 @@ import UFormField from '@nuxt/ui/components/FormField.vue'
 // One row of a settings dialog: its label, with a detail under it, and its control on the right,
 // all on one line. A dialog too narrow for its segmented controls shows them as drop-downs; past
 // that, the label ends in an ellipsis rather than wrapping or squeezing its control.
-const props = defineProps<{
+const { code } = defineProps<{
   label: string
   /** What the setting means or holds. */
   description?: string
@@ -20,7 +20,7 @@ const ui = computed(() => ({
   root: 'settings-field min-w-0 items-center gap-4',
   wrapper: 'min-w-0',
   labelWrapper: 'justify-start',
-  label: ['block truncate', props.code && 'font-mono font-normal text-muted'],
+  label: ['block truncate', code && 'font-mono font-normal text-muted'],
   container: 'shrink-0',
   description: 'text-xs',
   error: 'mt-0.5 text-xs',

@@ -19,16 +19,19 @@ const load = () =>
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = withDefaults(
-  defineProps<{ name: string; size?: number | string; open?: boolean }>(),
-  {
-    size: 16,
-  },
-)
+const {
+  name,
+  size = 16,
+  open,
+} = defineProps<{
+  name: string
+  size?: number | string
+  open?: boolean
+}>()
 void load()
-const dimension = computed(() => (typeof props.size === 'number' ? `${props.size}px` : props.size))
+const dimension = computed(() => (typeof size === 'number' ? `${size}px` : size))
 const style = computed(() => {
-  const icon = icons.value?.fileIconUrls(props.name, props.open)
+  const icon = icons.value?.fileIconUrls(name, open)
   return {
     width: dimension.value,
     height: dimension.value,

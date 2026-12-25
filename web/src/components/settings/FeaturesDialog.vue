@@ -25,7 +25,7 @@ function toggle(feature: Feature, enabled: boolean) {
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t('settings.features')"
     :ui="{ content: '[--dialog-width:24rem]' }"
     @update:open="(value) => value || $emit('close')"

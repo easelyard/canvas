@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { FileMode, ReadingPosition } from '../../composables/files/file-view'
@@ -9,7 +9,7 @@ import FileContent from './FileContent.vue'
 import FileIcon from './FileIcon.vue'
 
 // One stored file as a card's body: its viewer, or a download button for a file without one.
-const props = defineProps<{
+const { filename } = defineProps<{
   /** The content's URL; it changes whenever the content does. */
   path: string
   filename: string
@@ -29,9 +29,9 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const binary = ref<'file' | 'video'>()
-const kind = computed(() => binary.value ?? filePreview({ filename: props.filename }))
-const body = ref<InstanceType<typeof CardContent>>()
-const file = ref<InstanceType<typeof FileContent>>()
+const kind = computed(() => binary.value ?? filePreview({ filename: filename }))
+const body = useTemplateRef<InstanceType<typeof CardContent>>('body')
+const file = useTemplateRef<InstanceType<typeof FileContent>>('file')
 /** A viewer in a frame takes its first click on a layer. */
 const framed = computed(
   () =>

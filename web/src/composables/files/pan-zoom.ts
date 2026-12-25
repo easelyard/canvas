@@ -19,7 +19,7 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
  * measured from the viewport's centre in its own pixels, whatever the canvas is zoomed to.
  */
 export function usePanZoom(
-  viewport: Ref<HTMLElement | undefined>,
+  viewport: Readonly<Ref<HTMLElement | null | undefined>>,
   /** The picture's own size, once it is known. */
   picture: Ref<Size | undefined>,
   readOnly: () => boolean,

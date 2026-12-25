@@ -4,7 +4,7 @@ import { useAutomationEdit } from '../../composables/automation/automation'
 import { vCardControl } from '../../composables/canvas/card-control'
 import UInput from '@nuxt/ui/components/Input.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, h, nextTick, ref } from 'vue'
+import { computed, h, nextTick, ref, useTemplateRef } from 'vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { NoteColor, NoteData } from '../../api/types'
@@ -34,17 +34,17 @@ const NoteEditor = lazySurface(
 )
 const { t } = useI18n()
 
-const props = defineProps<{ id: string; data: NoteData }>()
+const { id, data } = defineProps<{ id: string; data: NoteData }>()
 const { edits, graph, openSettings } = useCanvasScene()
-const agentEdit = useAutomationEdit('note', () => props.id)
+const agentEdit = useAutomationEdit('note', () => id)
 const held = computed(() => !!agentEdit.value?.active)
-const zoom = useContentZoom(() => props.data.zoomKey)
-const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
-const noteEditor = ref<InstanceType<typeof NoteEditor>>()
-const owner = computed(() => noteOwner(props.id))
-const insertAttachment = computed(() => edits.noteAttachment(props.id))
+const zoom = useContentZoom(() => data.zoomKey)
+const mobilePreview = computed(() => !!data.mobile && !data.focus)
+const noteEditor = useTemplateRef<InstanceType<typeof NoteEditor>>('noteEditor')
+const owner = computed(() => noteOwner(id))
+const insertAttachment = computed(() => edits.noteAttachment(id))
 const menu = computed<DropdownMenuItem[]>(() => [
-  ...(props.data.focus ? contentZoomMenu(zoom) : []),
+  ...(data.focus ? contentZoomMenu(zoom) : []),
   ...(noteEditor.value?.menu ?? []),
   {
     label: t('panels.note.rename'),
@@ -58,19 +58,19 @@ const menu = computed<DropdownMenuItem[]>(() => [
     onSelect: openSettings,
   },
 ])
-const name = computed(() => props.data.title || t('panels.note.name'))
-const progress = computed(() => noteProgress(props.data.content))
+const name = computed(() => data.title || t('panels.note.name'))
+const progress = computed(() => noteProgress(data.content))
 const editingTitle = ref(false)
-const titleField = ref<{ inputRef: HTMLInputElement | null }>()
+const titleField = useTemplateRef<{ inputRef: HTMLInputElement | null }>('titleField')
 const titleInput = computed(() => titleField.value?.inputRef)
 function changeText(content: string, base: string) {
-  if (!held.value) edits.editNoteText(props.id, content, base)
+  if (!held.value) edits.editNoteText(id, content, base)
 }
 function flush() {
-  void edits.flushNotes(props.data.canvasId)
+  void edits.flushNotes(data.canvasId)
 }
 function setTitle(title: string) {
-  if (!held.value) edits.editNote(props.id, { title })
+  if (!held.value) edits.editNote(id, { title })
 }
 function finishTitle() {
   editingTitle.value = false
@@ -84,13 +84,13 @@ async function rename() {
   titleInput.value?.select()
 }
 function escapeTitle(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229 || props.data.focus) return
+  if (event.isComposing || event.keyCode === 229 || data.focus) return
   event.preventDefault()
   event.stopPropagation()
   titleInput.value?.blur()
 }
 function setColor(color: NoteColor) {
-  if (!held.value) edits.editNote(props.id, { color })
+  if (!held.value) edits.editNote(id, { color })
   flush()
 }
 </script>

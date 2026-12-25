@@ -20,11 +20,10 @@ import { defaultLiveServer, liveStreamShortId } from '../../../../shared/live'
 // The live dialog of a terminal: pick a server, claim a credential for Canvas if it has none, pick
 // or name the stream, start; while it streams, the address to copy or open, and the stop. What a
 // server itself can set, a title or a visibility, is set there, not repeated here.
-const props = defineProps<{ control: ReturnType<typeof useLiveControl> }>()
+const { control } = defineProps<{ control: ReturnType<typeof useLiveControl> }>()
 // Stopping a stream is asked in the control's one stop dialog, as every mode is.
 const emit = defineEmits<{ stop: [] }>()
 const { t } = useI18n()
-const control = props.control
 
 const setup = useLiveSetup()
 const { servers, server, state, checking, working } = setup
@@ -130,7 +129,7 @@ const start = () =>
     }"
     @update:open="
       (open) => {
-        if (!open) control.dialog.value = false
+        if (!open) control.close()
       }
     "
   >
@@ -259,7 +258,7 @@ const start = () =>
             :search-term="term"
             :items="streamItems"
             :search-input="{ placeholder: t('terminal.live.search') }"
-            :ignore-filter="true"
+            ignore-filter
             :reset-search-term-on-blur="!streamsFailed"
             :loading="searching"
             value-key="value"

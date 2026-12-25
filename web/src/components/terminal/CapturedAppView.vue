@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -8,7 +8,7 @@ import { useRetainedFrame } from '../../composables/files/retained-frame'
 import type { CapturedApp } from '../../composables/terminal/capture'
 
 // The app a window's program serves, over its terminal. The frame stays when it is not shown.
-const props = defineProps<{
+const { trusted, app, mobile } = defineProps<{
   app: CapturedApp
   showing: boolean
   /** Without the user's trust the app is not loaded, and shows a prompt for it. */
@@ -19,19 +19,19 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ trust: [] }>()
 const { t } = useI18n()
-const content = ref<InstanceType<typeof CardContent>>()
-const host = ref<HTMLElement>()
+const content = useTemplateRef<InstanceType<typeof CardContent>>('content')
+const host = useTemplateRef<HTMLElement>('host')
 useRetainedFrame(host, () =>
-  props.trusted
+  trusted
     ? {
-        key: `capture:${props.app.id}`,
-        src: props.app.url,
+        key: `capture:${app.id}`,
+        src: app.url,
         attributes: {
           class: 'capture-frame',
-          title: props.app.title,
+          title: app.title,
           sandbox: 'allow-scripts allow-forms allow-same-origin allow-downloads allow-popups',
           referrerpolicy: 'no-referrer',
-          tabindex: !props.mobile && !content.value?.active ? '-1' : '0',
+          tabindex: !mobile && !content.value?.active ? '-1' : '0',
         },
       }
     : undefined,

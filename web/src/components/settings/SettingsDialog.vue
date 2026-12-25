@@ -36,7 +36,7 @@ function showFromTop() {
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t('common.settings')"
     :ui="{
       content: 'settings-modal [--dialog-width:28rem]',
@@ -54,7 +54,7 @@ function showFromTop() {
           ref="tabs"
           v-model="scope"
           :items="scopes"
-          :unmount-on-hide="true"
+          unmount-on-hide
           variant="link"
           :ui="{
             root: 'items-stretch',

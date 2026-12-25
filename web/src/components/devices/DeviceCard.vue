@@ -14,12 +14,12 @@ import FeatureCard from '../feature/FeatureCard.vue'
 import FeatureTimeline from '../feature/FeatureTimeline.vue'
 import PlaceLink from '../PlaceLink.vue'
 
-const props = defineProps<{ device: DeviceSummary; detail?: boolean }>()
+const { device } = defineProps<{ device: DeviceSummary; detail?: boolean }>()
 const emit = defineEmits<{ open: [] }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
 const recent = computed(() =>
-  props.device.recent.map((row) => ({
+  device.recent.map((row) => ({
     id: row.id,
     from: row.startedAt,
     to: row.activeAt,
@@ -28,7 +28,7 @@ const recent = computed(() =>
 )
 
 function signOut() {
-  const { id, name } = props.device
+  const { id, name } = device
   const context = apiContext()
   void confirmAction({
     title: t('devices.signOutTitle'),

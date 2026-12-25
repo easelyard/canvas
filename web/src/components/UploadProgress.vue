@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UProgress from '@nuxt/ui/components/Progress.vue'
 
-const props = defineProps<{
+const { total, transferred } = defineProps<{
   name: string
   status: string
   transferred?: number
@@ -18,7 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{ cancel: [] }>()
 const { t } = useI18n()
 const percentage = computed(() =>
-  props.total ? Math.min(100, Math.floor(((props.transferred || 0) / props.total) * 100)) : null,
+  total ? Math.min(100, Math.floor(((transferred || 0) / total) * 100)) : null,
 )
 </script>
 

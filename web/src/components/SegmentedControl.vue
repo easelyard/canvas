@@ -8,7 +8,7 @@ import { useSegmentedFit } from '../composables/settings/segmented-fit'
 // A choice among a few fixed options, all in view. A set that can grow is a USelect instead.
 // Focus alone chooses nothing: a dialog that asks about a choice gives focus back as it closes.
 // When its dialog is too narrow for every segmented row, it shows as a drop-down (segmented-fit).
-const props = defineProps<{
+const { items, inherited } = defineProps<{
   items: { value: T; label: string; icon?: string; disabled?: boolean }[]
   label: string
   /** The option in effect while "default" is chosen: faintly marked, or the drop-down's placeholder. */
@@ -16,18 +16,16 @@ const props = defineProps<{
 }>()
 const model = defineModel<T>({ required: true })
 const tabs = computed(() =>
-  props.items.map((item) => ({
+  items.map((item) => ({
     ...item,
-    ui: item.value === props.inherited ? { trigger: 'segmented-inherited' } : undefined,
+    ui: item.value === inherited ? { trigger: 'segmented-inherited' } : undefined,
   })),
 )
 // The drop-down form takes the same options as plain strings.
 const options = computed(() =>
-  props.items.map(({ value, label, disabled }) => ({ value: value as string, label, disabled })),
+  items.map(({ value, label, disabled }) => ({ value: value as string, label, disabled })),
 )
-const placeholder = computed(
-  () => props.items.find((item) => item.value === props.inherited)?.label,
-)
+const placeholder = computed(() => items.find((item) => item.value === inherited)?.label)
 
 const id = useId(),
   fit = useSegmentedFit(),

@@ -22,7 +22,7 @@ import AutomationSessionCard from './AutomationSessionCard.vue'
 import AutomationTimeline from './AutomationTimeline.vue'
 
 // One session with the objects it may use and what it did, or one of those objects alone.
-const props = defineProps<{
+const { id, listed, objectId } = defineProps<{
   id: string
   objectId?: string
   /** The session as the list has it, which is shown until its own answer comes. */
@@ -31,8 +31,8 @@ const props = defineProps<{
 const { t } = useI18n()
 const { workspace, route } = useCanvasScene()
 const automation = useAutomation()
-const { result, failure, refresh } = useAutomationSession(props.id)
-const session = computed(() => (result.value === undefined ? props.listed : result.value))
+const { result, failure, refresh } = useAutomationSession(id)
+const session = computed(() => (result.value === undefined ? listed : result.value))
 
 /** A canvas or a note goes by the name it has now; a record keeps the others' names. */
 function currentName({ kind, id }: AutomationObject) {
@@ -47,7 +47,7 @@ const objects = computed(() =>
       }))
     : [],
 )
-const object = computed(() => objects.value.find((item) => item.id === props.objectId))
+const object = computed(() => objects.value.find((item) => item.id === objectId))
 const dots = computed(() => {
   const timeline = session.value?.timeline ?? []
   const { terminal, id } = object.value ?? {}
@@ -61,10 +61,10 @@ const mode = useTimelineMode('automation')
 // What is no longer kept leaves its page for the one above it.
 const gone = computed(() => {
   if (result.value === null) return 'session'
-  return result.value && props.objectId && !object.value ? 'object' : undefined
+  return result.value && objectId && !object.value ? 'object' : undefined
 })
 watch(gone, (what) => {
-  if (what) route.parent(what === 'object' ? props.id : undefined, true)
+  if (what) route.parent(what === 'object' ? id : undefined, true)
 })
 
 const granting = ref(false)
@@ -74,7 +74,7 @@ useFeatureHeader(() => {
   if (object.value)
     return {
       title: object.value.name,
-      back: { label: title, onClick: () => route.parent(props.id) },
+      back: { label: title, onClick: () => route.parent(id) },
     }
   return {
     title,

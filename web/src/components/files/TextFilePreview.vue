@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import { useI18n } from 'vue-i18n'
 import { apiFetch } from '../../api/api'
@@ -16,7 +16,7 @@ import TextPreview from './TextPreview.vue'
 
 // A stored text file, read once it comes near the screen. Bytes that turn out not to be text are
 // for another viewer (`binary`). The slot follows the notice that only the file's start shows.
-const props = defineProps<{
+const { path, size, filename } = defineProps<{
   path: string
   filename: string
   size: number
@@ -29,13 +29,13 @@ const emit = defineEmits<{
   reading: [value: ReadingPosition]
 }>()
 const { t } = useI18n()
-const root = ref<HTMLElement>()
+const root = useTemplateRef<HTMLElement>('root')
 const near = usePreviewVisibility(root, { once: true, rootMargin: '200px' })
 const { result, failure, refresh } = useApiResource(
-  () => (near.value ? props.path : undefined),
+  () => (near.value ? path : undefined),
   async (signal) => {
     try {
-      const file = await readTextPreview(props.path, props.size, signal, apiFetch, props.filename)
+      const file = await readTextPreview(path, size, signal, apiFetch, filename)
       emit('loaded')
       return file
     } catch (reason) {

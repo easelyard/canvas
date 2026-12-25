@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import UModal from '../CanvasModal.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
@@ -37,19 +37,19 @@ import { useViewStore } from '../../stores/view'
 
 // The file or the site shown over the workspace. It stays the same dialog, with its size and
 // fullscreen, while it steps through the files of one folder.
-const props = defineProps<{ preview: DownloadPreview }>()
+const { preview } = defineProps<{ preview: DownloadPreview }>()
 const { t } = useI18n()
-const content = ref<InstanceType<typeof FileContent>>()
+const content = useTemplateRef<InstanceType<typeof FileContent>>('content')
 const expanded = ref(false)
 const view = shallowRef<FileMode>(initialFileMode)
 /** An Asset's site shows: on its own, or in place of the file that is a page of it. */
-const siteShown = ref(props.preview.kind === 'site')
+const siteShown = ref(preview.kind === 'site')
 const originPreview = useOriginPreview()
 const assetsEnabled = computed(() => useViewStore().features.includes('assets'))
 const mobile = useMobileLayout()
 /** Waiting for the size the file has of its own: a large recording has one only once played. */
 const sizing = computed(() => {
-  const { kind, size } = props.preview
+  const { kind, size } = preview
   return (
     (['image', 'video'].includes(kind) || (kind === 'cast' && size <= castPreloadBytes)) &&
     !content.value?.natural &&
@@ -65,13 +65,13 @@ const preparing = computed(() => !expanded.value && sizing.value && !held.value)
 const { viewport } = useMobileViewport(ref(true))
 const compact = computed(() => mobile.value || viewport.value.width <= 600)
 function download() {
-  const { kind, asset, url, filename } = props.preview
+  const { kind, asset, url, filename } = preview
   if (kind === 'site' && asset) downloadSite(asset)
   else void downloadMedia(url, filename).catch(notify.error)
 }
 /** The page of its Asset's site that the file is, if this browser previews one. */
 const page = computed(() => {
-  const { asset, path, originPreview } = props.preview
+  const { asset, path, originPreview } = preview
   return asset && path && !originPreview ? sitePage(assetSite(asset), path) : undefined
 })
 const siteItem = computed<DropdownMenuItem>(() => ({
@@ -83,7 +83,7 @@ const siteItem = computed<DropdownMenuItem>(() => ({
   onUpdateChecked: (shown) => (siteShown.value = shown),
 }))
 const originItem = computed(() => {
-  const { url, filename, originPreview: available = false } = props.preview
+  const { url, filename, originPreview: available = false } = preview
   return originPreviewItem({
     available,
     busy: originPreview.busy.value,
@@ -92,15 +92,15 @@ const originItem = computed(() => {
 })
 const tools = computed(() => {
   if (!content.value?.textReady) return []
-  const { filename } = props.preview
+  const { filename } = preview
   return [
     ...(siteShown.value ? [] : textTools(filename, view)),
     ...(page.value !== undefined ? [siteItem.value] : isMarkup(filename) ? [originItem.value] : []),
   ]
 })
 const { position, count, beside } = useFileSteps(
-  () => props.preview.asset?.files ?? [],
-  () => props.preview.path,
+  () => preview.asset?.files ?? [],
+  () => preview.path,
 )
 function step(offset: -1 | 1) {
   const file = beside(offset)
@@ -117,13 +117,13 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   step(offset)
 })
 /** A staged preview (`canvas open`, a scanned file) can be kept as an Asset of its terminal. */
-const staged = computed(() => props.preview.url.startsWith('/api/downloads/'))
+const staged = computed(() => preview.url.startsWith('/api/downloads/'))
 const keeping = ref(false)
 async function keep() {
   if (keeping.value) return
   keeping.value = true
   try {
-    const kept = await api<AssetView>(`${props.preview.url}/asset`, { method: 'POST', body: '{}' })
+    const kept = await api<AssetView>(`${preview.url}/asset`, { method: 'POST', body: '{}' })
     notify.success(t('assets.saved'), { description: kept.name })
   } catch (reason) {
     notify.error(reason)
@@ -141,7 +141,7 @@ const size = computed(() =>
     ? held.value
     : previewSize({
         viewport: viewport.value,
-        kind: props.preview.kind,
+        kind: preview.kind,
         natural: content.value?.natural,
         failed: !!content.value?.failed,
         stepper: compact.value && count.value > 1,
@@ -161,7 +161,7 @@ const modalStyle = computed(() => {
 })
 /** The file's bytes are not the text its name says. */
 function binary(kind: 'file' | 'video') {
-  if (kind === 'video') return previewVideo(props.preview)
+  if (kind === 'video') return previewVideo(preview)
   download()
   dismissDownloadPreview()
 }
@@ -186,7 +186,7 @@ onUnmounted(() => discardFrames('pdf:dialog:'))
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="preview.filename"
     :fullscreen="expanded"
     :transition="false"

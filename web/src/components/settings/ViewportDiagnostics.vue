@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -14,12 +14,15 @@ import {
   viewportReloadRequired,
 } from '../../composables/developer-mode'
 
-const props = defineProps<{ settings?: GlobalSettings | null; reloadBlocked?: boolean }>()
+const { settings, reloadBlocked } = defineProps<{
+  settings?: GlobalSettings | null
+  reloadBlocked?: boolean
+}>()
 const { t } = useI18n()
 const open = ref(false)
-const toolbar = ref<{ $el: HTMLElement }>()
-const panel = ref<HTMLElement>()
-const bounds = ref<HTMLElement>()
+const toolbar = useTemplateRef<{ $el: HTMLElement }>('toolbar')
+const panel = useTemplateRef<HTMLElement>('panel')
+const bounds = useTemplateRef<HTMLElement>('bounds')
 const boundsVisible = ref(false)
 const boundsSupported = typeof HTMLElement.prototype.showPopover === 'function'
 function preserveTerminalFocus(event: Event) {
@@ -60,10 +63,10 @@ watch(open, (value, _, cleanup) => {
   })
 })
 function copy() {
-  void copyText(JSON.stringify(collectViewportDiagnostics(props.settings), null, 2))
+  void copyText(JSON.stringify(collectViewportDiagnostics(settings), null, 2))
 }
 function reloadPage() {
-  if (!props.reloadBlocked) window.location.reload()
+  if (!reloadBlocked) window.location.reload()
 }
 function syncBounds() {
   boundsVisible.value = bounds.value?.matches(':popover-open') === true

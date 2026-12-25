@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -18,7 +18,14 @@ import type { WindowTarget } from '../../utils/workspace/completion-focus'
 defineOptions({ inheritAttrs: false })
 // One sidebar row: a counted item whose status dot lists its agents when it has any, or an
 // unavailable item whose dashed indicator explains why.
-const props = defineProps<{
+const {
+  detail: givenDetail,
+  indicator,
+  unavailable,
+  name,
+  agents,
+  actionsAvailable,
+} = defineProps<{
   name: string
   icon: string
   active?: boolean
@@ -36,24 +43,20 @@ const emit = defineEmits<{
 }>()
 const { t, n } = useI18n()
 const detail = computed(
-  () =>
-    props.detail ??
-    (props.indicator?.status ? statusLabel(props.indicator.status) : props.unavailable),
+  () => givenDetail ?? (indicator?.status ? statusLabel(indicator.status) : unavailable),
 )
 const label = computed(() =>
-  detail.value
-    ? t('canvasUi.canvasStatus', { name: props.name, status: detail.value })
-    : props.name,
+  detail.value ? t('canvasUi.canvasStatus', { name: name, status: detail.value }) : name,
 )
-const triggerButton = ref<{ $el: HTMLElement }>(),
+const triggerButton = useTemplateRef<{ $el: HTMLElement }>('triggerButton'),
   trigger = computed(() => triggerButton.value?.$el),
   panel = ref<HTMLElement>(),
   pinned = ref(false)
 const panelId = useId()
 const open = useShellStore().menuModel(panelId)
 /** A row without windows shows the dot of a window that reports nothing. */
-const status = computed(() => props.indicator?.status ?? 'unknown')
-const currentAgents = computed(() => props.agents?.() ?? []),
+const status = computed(() => indicator?.status ?? 'unknown')
+const currentAgents = computed(() => agents?.() ?? []),
   openedKeys = shallowRef<string[]>([])
 // Live labels/status remain reactive, but a row cannot move under an active
 // pointer or keyboard focus. Reopening adopts the latest requested sort order.
@@ -115,12 +118,12 @@ function toggle(event: MouseEvent) {
   if (pinned.value && event.detail === 0) focusFirst()
 }
 function go(agent: CanvasAgent) {
-  if (!agent.available || props.actionsAvailable === false) return
+  if (!agent.available || actionsAvailable === false) return
   close()
   emit('go', { terminalId: agent.terminalId, paneId: agent.pane.id })
 }
 const content = computed(() => ({
-  'aria-label': t('canvasUi.agentsInCanvas', { name: props.name }),
+  'aria-label': t('canvasUi.agentsInCanvas', { name: name }),
   side: 'right' as const,
   align: 'start' as const,
   sideOffset: 8,

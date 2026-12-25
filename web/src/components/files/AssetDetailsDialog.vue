@@ -18,20 +18,20 @@ import { useSubmit } from '../../composables/submit'
 // What an Asset is called, and what it says about itself: the title every card, list and download
 // says, and the words under it. A terminal names one with -n and describes it with -d; this is the
 // same edit made here, so an Asset from before names can be called what it is.
-const props = defineProps<{ asset: AssetView }>()
+const { asset } = defineProps<{ asset: AssetView }>()
 const emit = defineEmits<{ close: [saved?: boolean] }>()
 const { t } = useI18n()
-const name = ref(props.asset.name)
-const description = ref(props.asset.description)
+const name = ref(asset.name)
+const description = ref(asset.description)
 const nameValue = computed(() => assetNameValue(name.value))
-const named = computed(() => nameValue.value !== undefined && nameValue.value !== props.asset.name)
-const described = computed(() => description.value !== props.asset.description)
+const named = computed(() => nameValue.value !== undefined && nameValue.value !== asset.name)
+const described = computed(() => description.value !== asset.description)
 const { busy, error, run } = useSubmit()
 async function submit() {
   const value = nameValue.value
   if (!value || (!named.value && !described.value)) return
   const saved = await run(() =>
-    updateAsset(props.asset, {
+    updateAsset(asset, {
       ...(named.value ? { name: value } : {}),
       ...(described.value ? { description: description.value } : {}),
     }),
@@ -42,7 +42,7 @@ async function submit() {
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t('assets.editDetails')"
     :description="asset.name"
     :ui="{ content: '[--dialog-width:32rem]' }"

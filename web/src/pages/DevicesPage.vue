@@ -11,7 +11,7 @@ import FeatureSkeleton from '../components/feature/FeatureSkeleton.vue'
 import DeviceCard from '../components/devices/DeviceCard.vue'
 import DeviceHistory from '../components/devices/DeviceHistory.vue'
 
-const props = defineProps<{ focus?: string }>()
+const { focus } = defineProps<{ focus?: string }>()
 const { t } = useI18n()
 const { route, workspace, session } = useCanvasScene()
 const signedIn = computed(() =>
@@ -28,9 +28,9 @@ const groups = computed(() => {
     { title: 'devices.signedOut', items: signedOut, history: true },
   ] as const
 })
-const selected = computed(() => workspace.devices.find((device) => device.id === props.focus))
+const selected = computed(() => workspace.devices.find((device) => device.id === focus))
 useFeatureHeader(() =>
-  props.focus
+  focus
     ? {
         title: selected.value?.name || t('devices.title'),
         back: { label: t('devices.title'), onClick: () => route.parent() },
@@ -39,7 +39,7 @@ useFeatureHeader(() =>
 )
 // A device disappears when it has neither a login nor retained activity.
 watchEffect(() => {
-  if (props.focus && workspace.pageKey && !selected.value) route.parent(undefined, true)
+  if (focus && workspace.pageKey && !selected.value) route.parent(undefined, true)
 })
 </script>
 
@@ -50,7 +50,7 @@ watchEffect(() => {
       <DeviceCard :device="selected" detail />
       <DeviceHistory :device="selected" />
     </template>
-    <template v-else v-for="group in groups" :key="group.title">
+    <template v-for="group in groups" v-else :key="group.title">
       <FeatureGroup v-if="group.items.length" :title="t(group.title)" :rule="group.history">
         <template v-if="group.history" #actions>
           <UButton

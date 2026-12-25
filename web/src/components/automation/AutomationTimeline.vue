@@ -20,21 +20,21 @@ import PlaceLink from '../PlaceLink.vue'
 // with an ellipsis; a session's page lists each action under the dot, the ones that matter most
 // first, or every row as it was written, by time. The rows of one window are merged by action, so
 // a burst is one line, not one per row; the raw mode keeps every row.
-const props = defineProps<{ dots: AutomationDot[]; mode: TimelineMode | 'compact' }>()
+const { mode, dots } = defineProps<{ dots: AutomationDot[]; mode: TimelineMode | 'compact' }>()
 const { t } = useI18n()
 const place = useAutomationPlace()
 const time = useTimeFormat()
-const compact = computed(() => props.mode === 'compact')
+const compact = computed(() => mode === 'compact')
 
 const label = (entry: AutomationEntry) => entryLabel(entry, t)
 const counted = (entry: AutomationEntry) =>
   entry.count > 1 && entry.kind !== 'read' && entry.kind !== 'write'
 /** A card's line: the window's actions folded into their kinds, counted, most telling first. */
 const summaries = computed(() =>
-  compact.value ? props.dots.map((dot) => summaryOfRows(dot.rows, t)) : [],
+  compact.value ? dots.map((dot) => summaryOfRows(dot.rows, t)) : [],
 )
 /** Every row of every window, in the order the server kept them: newest first. */
-const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
+const raw = computed(() => rawEntriesOf(dots.flatMap((dot) => dot.rows)))
 </script>
 
 <template>

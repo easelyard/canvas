@@ -5,7 +5,7 @@ import { statusColor, statusLabel } from '../utils/status'
 
 // A program's state as one dot, wherever a list or a window names it: the colour is the state's,
 // the name is its own for a reader who cannot see it.
-const props = defineProps<{
+const { status, title } = defineProps<{
   status: ProgramStatus
   /** The dot marks a state the window now has, so it may pulse. */
   pulse?: boolean
@@ -14,8 +14,8 @@ const props = defineProps<{
   /** A dot that repeats words already beside it asks nothing of a reader. */
   decorative?: boolean
 }>()
-const style = computed(() => ({ '--program-color': statusColor(props.status) }))
-const label = computed(() => props.title ?? statusLabel(props.status))
+const style = computed(() => ({ '--program-color': statusColor(status) }))
+const label = computed(() => title ?? statusLabel(status))
 </script>
 
 <template>

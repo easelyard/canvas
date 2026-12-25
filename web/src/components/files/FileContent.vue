@@ -19,7 +19,7 @@ const CastPreview = lazySurface(
 
 // A stored file in the viewer of its kind, for a card and the preview dialog alike. The default
 // slot stands in for a file no viewer can show. A new path is a new instance: hosts key it.
-const props = defineProps<{
+const { kind, path, filename } = defineProps<{
   kind: FilePreview
   path: string
   filename: string
@@ -43,14 +43,14 @@ const emit = defineEmits<{
 
 const pdfViewer = navigator.pdfViewerEnabled
 const needsTicket = computed(
-  () => ['image', 'audio', 'video'].includes(props.kind) || (props.kind === 'pdf' && pdfViewer),
+  () => ['image', 'audio', 'video'].includes(kind) || (kind === 'pdf' && pdfViewer),
 )
 const {
   url,
   error: ticketError,
   retry,
   retryOnce,
-} = useMediaUrl(() => (needsTicket.value ? props.path : undefined))
+} = useMediaUrl(() => (needsTicket.value ? path : undefined))
 /** The size a picture, a video or a recording has of its own, once it is known. */
 const natural = shallowRef<{ width: number; height: number }>()
 const broken = ref(false)
@@ -64,7 +64,7 @@ function mediaFailed() {
   if (!retryOnce()) broken.value = true
 }
 function download() {
-  void downloadMedia(props.path, props.filename).catch(notify.error)
+  void downloadMedia(path, filename).catch(notify.error)
 }
 defineExpose({ natural, failed, textReady })
 </script>

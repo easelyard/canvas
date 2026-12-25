@@ -7,10 +7,10 @@ import UModal from '../CanvasModal.vue'
 import { photoAvatar } from '../../composables/devices/device'
 import { notify } from '../../composables/notify'
 
-const props = defineProps<{ file: File }>()
+const { file } = defineProps<{ file: File }>()
 const emit = defineEmits<{ close: [photo?: string] }>()
 const { t } = useI18n()
-const src = useObjectUrl(props.file)
+const src = useObjectUrl(file)
 const image = useTemplateRef('image')
 const corners = [
   [-1, -1],

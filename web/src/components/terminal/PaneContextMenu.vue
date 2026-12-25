@@ -10,7 +10,11 @@ import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 import { workingDirectoryAction } from '../../composables/workspace/window-actions'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 
-const props = defineProps<{ terminalId: string; host: HTMLElement; terminal: TerminalHandle }>()
+const { terminal, host, terminalId } = defineProps<{
+  terminalId: string
+  host: HTMLElement
+  terminal: TerminalHandle
+}>()
 const { t } = useI18n()
 const open = ref(false),
   loading = ref(false),
@@ -30,7 +34,7 @@ async function locate() {
   pane.value = undefined
   loading.value = true
   try {
-    const target = await props.terminal.paneContext(point.value.x, point.value.y, current.signal)
+    const target = await terminal.paneContext(point.value.x, point.value.y, current.signal)
     if (current.signal.aborted) return
     if (target) pane.value = target
     else open.value = false
@@ -43,12 +47,12 @@ async function locate() {
 function show(event: MouseEvent) {
   event.preventDefault()
   event.stopImmediatePropagation()
-  if (!props.terminal.allowsContextMenu() || busy.value) return
+  if (!terminal.allowsContextMenu() || busy.value) return
   point.value = { x: event.clientX, y: event.clientY }
   open.value = true
   void locate()
 }
-useEventListener(() => props.host, 'contextmenu', show, { capture: true })
+useEventListener(() => host, 'contextmenu', show, { capture: true })
 watch(open, (value) => {
   if (!value) request?.abort()
 })
@@ -61,7 +65,7 @@ async function perform(command: PaneAction) {
   if (!pane.value || busy.value) return
   busy.value = true
   try {
-    await props.terminal.paneAction(pane.value, command)
+    await terminal.paneAction(pane.value, command)
   } catch (reason) {
     if (mounted) notify.error(reason)
   } finally {
@@ -84,7 +88,7 @@ const items = computed<ContextMenuItem[]>(() => {
       },
     ]
   return [
-    workingDirectoryAction(props.terminalId, pane.value),
+    workingDirectoryAction(terminalId, pane.value),
     {
       label: t('terminal.paneMenu.rename'),
       icon: 'i-lucide-pencil',

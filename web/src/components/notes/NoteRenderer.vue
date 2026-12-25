@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UEditor from '@nuxt/ui/components/Editor.vue'
 import { Node, type Editor, type EditorOptions, type Extensions } from '@tiptap/core'
@@ -9,7 +9,7 @@ import { NoteDivider, type LineOptions } from '../../utils/notes/note-lines'
 import type { Attachment } from '../../api/types'
 import NoteAttachment from './NoteAttachment.vue'
 
-const props = defineProps<{
+const { content, section, attachments } = defineProps<{
   content: string
   attachments?: Pick<Attachment, 'id' | 'filename'>[]
   editable?: boolean
@@ -18,9 +18,9 @@ const props = defineProps<{
   editorProps?: EditorOptions['editorProps']
 }>()
 const { t } = useI18n()
-const input = shallowRef<{ editor?: Editor }>()
-const value = computed(() => noteDocument(props.content))
-const lines = NoteDivider.configure({ label: t('panels.note.task'), section: props.section })
+const input = useTemplateRef<{ editor?: Editor }>('input')
+const value = computed(() => noteDocument(content))
+const lines = NoteDivider.configure({ label: t('panels.note.task'), section: section })
 // Not selectable: arrow keys step over a capsule and typing never replaces it.
 // ProseMirror handles its events like any leaf; the editor opens previews.
 const extension = Node.create({
@@ -29,11 +29,11 @@ const extension = Node.create({
   group: 'inline',
   atom: true,
   selectable: false,
-  addOptions: () => ({ attachments: () => props.attachments ?? [], preview: !props.section }),
+  addOptions: () => ({ attachments: () => attachments ?? [], preview: !section }),
   addAttributes: () => ({ id: { default: null } }),
   parseHTML: () => [],
   renderText: ({ node }) =>
-    props.attachments?.find((attachment) => attachment.id === node.attrs.id)?.filename ?? '[file]',
+    attachments?.find((attachment) => attachment.id === node.attrs.id)?.filename ?? '[file]',
   renderHTML: ({ node }) => ['span', { 'data-note-attachment': node.attrs.id }, '[file]'],
   addNodeView: () => VueNodeViewRenderer(NoteAttachment, { stopEvent: () => false }),
 })

@@ -12,13 +12,13 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import { useSubmit } from '../../composables/submit'
 
 // Which Runtime or window an Asset belongs to, chosen in the shared window tree.
-const props = defineProps<{ asset: AssetView }>()
+const { asset } = defineProps<{ asset: AssetView }>()
 const emit = defineEmits<{ close: [saved?: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const search = ref('')
 // An Asset still names a terminal that closed, which is no longer a choice.
-const { terminalId = '', runtimeId = '' } = props.asset
+const { terminalId = '', runtimeId = '' } = asset
 const selected = ref([workspace.terminalFor(terminalId) ? terminalId : runtimeId])
 const { busy, error, run } = useSubmit()
 async function submit() {
@@ -29,14 +29,14 @@ async function submit() {
     : target
       ? { runtimeId: target }
       : null
-  const saved = await run(() => updateAsset(props.asset, { association }))
+  const saved = await run(() => updateAsset(asset, { association }))
   if (saved) emit('close', true)
 }
 </script>
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t('assets.changeOwner')"
     :description="asset.name"
     :ui="{ content: '[--dialog-width:36rem]' }"

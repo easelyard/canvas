@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MarkdownDocument } from '@comark/vue'
 import type { MarkdownDocument as MarkdownTree } from 'comark'
@@ -34,7 +34,7 @@ import { parseFileMarkdown, type MarkdownResources } from '../../utils/notes/mar
 import DocumentLink from './DocumentLink.vue'
 
 // A Markdown file as the document it describes.
-const props = defineProps<{
+const { reading, resources, text } = defineProps<{
   text: string
   filename: string
   /** Where the document's own links and images are read from. */
@@ -43,12 +43,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ reading: [position: ReadingPosition] }>()
 const { t } = useI18n()
-const element = ref<HTMLElement>()
-const content = ref<HTMLElement>()
+const element = useTemplateRef<HTMLElement>('element')
+const content = useTemplateRef<HTMLElement>('content')
 useReadingPosition(
   element,
   content,
-  () => props.reading,
+  () => reading,
   (position) => emit('reading', position),
 )
 // KaTeX and its stylesheet load only when a document renders math.
@@ -60,7 +60,7 @@ const KatexMath = defineAsyncComponent(() =>
 )
 const prose = computed(() => ({
   Math: KatexMath,
-  ProseA: props.resources ? DocumentLink : ProseA,
+  ProseA: resources ? DocumentLink : ProseA,
   ProseBlockquote,
   ProseCode,
   ProseEm,
@@ -86,7 +86,7 @@ const prose = computed(() => ({
 const document = shallowRef<MarkdownTree>()
 const failed = ref(false)
 watch(
-  [() => props.text, () => props.resources],
+  [() => text, () => resources],
   async ([text, resources], _previous, onCleanup) => {
     let stale = false
     onCleanup(() => (stale = true))

@@ -6,10 +6,10 @@ import CliSettingsFields from './CliSettingsFields.vue'
 
 // What every connection's CLI may do unless it says otherwise. Only the field changed is sent, so
 // devices changing different ones never undo each other.
-const props = defineProps<{ settings: GlobalSettings }>()
+const { settings } = defineProps<{ settings: GlobalSettings }>()
 function save(next: Partial<CliSettings>) {
   const changed = Object.entries(next).filter(
-    ([key, value]) => props.settings.cli[key as keyof CliSettings] !== value,
+    ([key, value]) => settings.cli[key as keyof CliSettings] !== value,
   )
   if (changed.length)
     void write('/api/settings', 'PATCH', { cli: Object.fromEntries(changed) }).catch(notify.error)

@@ -4,15 +4,13 @@ import { useI18n } from 'vue-i18n'
 import type { NoteUpload } from '../../composables/notes/note-uploads'
 import UploadProgress from '../UploadProgress.vue'
 
-const props = defineProps<{ upload: NoteUpload }>()
+const { upload } = defineProps<{ upload: NoteUpload }>()
 const { t } = useI18n()
 const name = computed(() =>
-  props.upload.fileCount > 1
-    ? t('terminal.upload.files', { count: props.upload.fileCount })
-    : props.upload.name,
+  upload.fileCount > 1 ? t('terminal.upload.files', { count: upload.fileCount }) : upload.name,
 )
 const status = computed(() => {
-  const { transferred, total } = props.upload
+  const { transferred, total } = upload
   return total && transferred < total
     ? `${Math.floor((transferred / total) * 100)}%`
     : t('panels.file.adding')

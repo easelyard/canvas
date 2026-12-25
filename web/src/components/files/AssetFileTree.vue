@@ -26,7 +26,7 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 // the Asset is one row that folds, its count and size on the right; on a card the header is that row.
 // The icon view keeps that very row, the folder it stands in after the name, and shows tiles below.
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{
+const { name, files, card, description, icons, id } = defineProps<{
   /** The Asset, whose lists share which folders are closed. */
   id: string
   files: AssetFileView[]
@@ -43,43 +43,41 @@ const emit = defineEmits<{ open: [file: AssetFileView]; read: [] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
 const folders = useAssetFolders()
-const asset = computed(() => ({ name: props.name ?? '', files: props.files }))
-const root = computed(() => iconRoot(props.files, props.name ?? ''))
+const asset = computed(() => ({ name: name ?? '', files: files }))
+const root = computed(() => iconRoot(files, name ?? ''))
 /** The Asset's own row: the first of a list, or the one row a single file or folder takes. */
 const rootKey = computed(() => items.value[0]?.key)
-const described = computed(() => (!props.card && props.description?.trim()) || '')
+const described = computed(() => (!card && description?.trim()) || '')
 const items = computed<Array<AssetTreeNode & { class?: string }>>(() => {
-  if (props.card) return cardRows(asset.value)
+  if (card) return cardRows(asset.value)
   // In icons the tiles show the files: the row folds an empty list rather than a hidden copy.
-  const rows = props.icons
-    ? [{ ...root.value, children: [] }]
-    : listRows(props.files, props.name ?? '')
+  const rows = icons ? [{ ...root.value, children: [] }] : listRows(files, name ?? '')
   return rows.map((row) =>
     row.key === ASSET_ROOT ? { ...row, class: 'text-sm font-medium' } : row,
   )
 })
 const keys = computed(() => treeFolders(items.value))
 const expanded = computed({
-  get: () => keys.value.filter((key) => folders.isOpen(props.id, key)),
+  get: () => keys.value.filter((key) => folders.isOpen(id, key)),
   set: (open: string[]) => {
     folders.setOpen(
-      props.id,
+      id,
       keys.value.map((key) => [key, open.includes(key)]),
     )
   },
 })
-const open = computed(() => folders.isOpen(props.id, root.value.key))
+const open = computed(() => folders.isOpen(id, root.value.key))
 const view = useFolderView(
   () => root.value.children ?? [],
   computed({
-    get: () => folders.standing(props.id),
-    set: (key) => folders.stand(props.id, key),
+    get: () => folders.standing(id),
+    set: (key) => folders.stand(id, key),
   }),
 )
 // A folder named in the row goes there, opening the row if it was folded.
 function go(key: string) {
   view.go(key)
-  if (!open.value) folders.setOpen(props.id, [[root.value.key, true]])
+  if (!open.value) folders.setOpen(id, [[root.value.key, true]])
 }
 // A file's version (when it has more than one) and size; a folder row has none.
 function details(row: AssetTreeNode) {
@@ -93,8 +91,8 @@ function details(row: AssetTreeNode) {
 // The root row of a list carries what the Asset holds. In the tree one file is its own row with
 // its size; in icons its tile has no size, so the row has it.
 function summary(row: AssetTreeNode) {
-  if (props.card || !row.children || items.value[0]?.key !== row.key) return ''
-  return !props.icons && props.files.length === 1 ? '' : assetHolding(asset.value)
+  if (card || !row.children || items.value[0]?.key !== row.key) return ''
+  return !icons && files.length === 1 ? '' : assetHolding(asset.value)
 }
 // The parent captures clicks. Enter and Space select, while arrow keys only toggle.
 function readOnKey(event: CustomEvent<{ originalEvent: Event }>) {
@@ -105,7 +103,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
   readOnKey(event)
   if (row.file) emit('open', row.file)
   else if (event.detail.originalEvent.type !== 'click')
-    folders.setOpen(props.id, [[row.key, !folders.isOpen(props.id, row.key)]])
+    folders.setOpen(id, [[row.key, !folders.isOpen(id, row.key)]])
 }
 </script>
 

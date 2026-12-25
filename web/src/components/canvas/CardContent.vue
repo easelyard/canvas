@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { useDocumentFocus } from '../../composables/document-focus'
@@ -8,24 +8,28 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 // Keyboard focus picks a body independently of wheel scrolling.
 // A layer keeps the first click on a document or list from also activating its contents.
 defineOptions({ inheritAttrs: false })
-const props = withDefaults(
-  defineProps<{
-    /** What the content is, for those who cannot see it. */
-    label?: string
-    /** A preview that only shows: never picked, not focusable, hidden from assistive technology. */
-    readOnly?: boolean
-    /** Content that cannot be used just now, such as while the layout is edited. */
-    disabled?: boolean
-    /** Take the first click on a layer instead of letting it act. */
-    layer?: boolean
-    /** The body's own tab stop: 0, -1 for focus by code only, or none when an editor inside holds focus. */
-    tabindex?: 0 | -1 | null
-    tag?: string
-  }>(),
-  { tabindex: 0, tag: 'div' },
-)
+const {
+  label,
+  readOnly,
+  disabled,
+  layer,
+  tabindex = 0,
+  tag = 'div',
+} = defineProps<{
+  /** What the content is, for those who cannot see it. */
+  label?: string
+  /** A preview that only shows: never picked, not focusable, hidden from assistive technology. */
+  readOnly?: boolean
+  /** Content that cannot be used just now, such as while the layout is edited. */
+  disabled?: boolean
+  /** Take the first click on a layer instead of letting it act. */
+  layer?: boolean
+  /** The body's own tab stop: 0, -1 for focus by code only, or none when an editor inside holds focus. */
+  tabindex?: 0 | -1 | null
+  tag?: string
+}>()
 const { t } = useI18n()
-const body = ref<HTMLElement>()
+const body = useTemplateRef<HTMLElement>('body')
 const touch = useMobileLayout()
 const { activeElement, contentFocused } = useDocumentFocus()
 // Picked while focus is inside, past the layer. A native viewer (a frame) stays picked until focus
@@ -33,7 +37,7 @@ const { activeElement, contentFocused } = useDocumentFocus()
 const picked = computed(() => {
   const element = activeElement.value
   return (
-    !props.readOnly &&
+    !readOnly &&
     contentFocused.value &&
     !!element &&
     !!body.value?.contains(element) &&
@@ -41,11 +45,11 @@ const picked = computed(() => {
   )
 })
 function focus() {
-  if (!props.readOnly) body.value?.focus({ preventScroll: true })
+  if (!readOnly) body.value?.focus({ preventScroll: true })
 }
 // A click inside picks the content, unless it lands on something that takes focus on its own.
 function pointerDown(event: PointerEvent) {
-  if (props.readOnly || event.button !== 0 || !(event.target instanceof Element)) return
+  if (readOnly || event.button !== 0 || !(event.target instanceof Element)) return
   const native = event.target.closest(
     'a[href],button,input,textarea,select,[contenteditable],audio,video,iframe,[tabindex]',
   )

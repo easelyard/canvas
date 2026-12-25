@@ -5,10 +5,8 @@ import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import ToolTransition from '../ToolTransition.vue'
 
-const props = defineProps<{ items: DropdownMenuItem[]; only?: string }>()
-const shown = computed(() =>
-  props.only ? props.items.filter((item) => item.slot === props.only) : props.items,
-)
+const { only, items } = defineProps<{ items: DropdownMenuItem[]; only?: string }>()
+const shown = computed(() => (only ? items.filter((item) => item.slot === only) : items))
 </script>
 
 <template>

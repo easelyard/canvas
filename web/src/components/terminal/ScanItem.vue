@@ -12,7 +12,7 @@ import { publicWebUrl } from '../../utils/terminal/terminal-links'
 import FileIcon from '../files/FileIcon.vue'
 
 // One file or link found on a window's screen.
-const props = defineProps<{
+const { item } = defineProps<{
   item: WindowContentItem
   opening: boolean
   /** One of the items is being opened. */
@@ -28,11 +28,11 @@ const chosen = defineModel<string[]>('chosen', { required: true })
 const { t } = useI18n()
 const touch = useMobileLayout()
 /** A file's name; the path below it says the rest. */
-const name = computed(() => props.item.label.split('/').filter(Boolean).at(-1) || props.item.label)
+const name = computed(() => item.label.split('/').filter(Boolean).at(-1) || item.label)
 /** A public link opens in the browser; any other goes through the window's connection. */
-const href = computed(() => (props.item.kind === 'link' ? publicWebUrl(props.item.url) : undefined))
+const href = computed(() => (item.kind === 'link' ? publicWebUrl(item.url) : undefined))
 const copyLabel = computed(() =>
-  t(props.item.kind === 'file' ? 'panels.scan.copyPath' : 'panels.scan.copyLink'),
+  t(item.kind === 'file' ? 'panels.scan.copyPath' : 'panels.scan.copyLink'),
 )
 function toggle(path: string) {
   chosen.value = chosen.value.includes(path)
@@ -40,7 +40,6 @@ function toggle(path: string) {
     : [...chosen.value, path]
 }
 function copy() {
-  const { item } = props
   void copyText(item.kind === 'link' ? item.url : item.path || item.label)
 }
 </script>

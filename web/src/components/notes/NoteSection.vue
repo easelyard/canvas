@@ -4,7 +4,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import { computed } from 'vue'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
-const props = defineProps<{
+const { inline } = defineProps<{
   inline?: boolean
   empty: boolean
   copy: () => void
@@ -13,7 +13,7 @@ const props = defineProps<{
 }>()
 const { t } = useI18n()
 const mobile = useMobileLayout()
-const label = computed(() => t(props.inline ? 'panels.note.copySection' : 'common.copy'))
+const label = computed(() => t(inline ? 'panels.note.copySection' : 'common.copy'))
 </script>
 
 <template>

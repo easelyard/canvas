@@ -166,7 +166,7 @@ const empty = computed(() => {
         :selection-key-code="null"
         :pan-on-drag="!shell.mobile && !paging.active.value"
         :pan-activation-key-code="paging.active.value ? null : 'Space'"
-        :prevent-scrolling="true"
+        prevent-scrolling
         @pane-click="layout.selected.value = ''"
         @node-drag-start="layout.dragStart"
         @node-drag="layout.snapDrag"

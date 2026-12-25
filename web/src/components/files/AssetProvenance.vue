@@ -9,25 +9,21 @@ import PlaceLink from '../PlaceLink.vue'
 // How an Asset, or one version of a file, came into Canvas: the kind of write, the version it
 // restored, and the connection and window it came from unless the place beside it says them. The
 // tooltip says all of it, with the path it was read from.
-const props = defineProps<{ provenance: AssetProvenance; place?: WindowPlace }>()
+const { provenance, place } = defineProps<{ provenance: AssetProvenance; place?: WindowPlace }>()
 const { t } = useI18n()
-const kind = computed(() => t(`assets.provenance.${props.provenance.kind}`))
+const kind = computed(() => t(`assets.provenance.${provenance.kind}`))
 const restored = computed(() =>
-  props.provenance.restoredFrom
-    ? t('assets.provenance.restored', { version: props.provenance.restoredFrom })
+  provenance.restoredFrom
+    ? t('assets.provenance.restored', { version: provenance.restoredFrom })
     : '',
 )
 const label = computed(() =>
-  [
-    kind.value,
-    restored.value,
-    namesBeside(props.provenance, props.place && placeNamesOf(props.place)),
-  ]
+  [kind.value, restored.value, namesBeside(provenance, place && placeNamesOf(place))]
     .filter(Boolean)
     .join(' · '),
 )
 const details = computed(() =>
-  [kind.value, restored.value, provenanceNames(props.provenance), props.provenance.path]
+  [kind.value, restored.value, provenanceNames(provenance), provenance.path]
     .filter(Boolean)
     .join(' · '),
 )

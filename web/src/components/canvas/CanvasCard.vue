@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NodeResizer, type OnResizeStart } from '@vue-flow/node-resizer'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
@@ -19,7 +19,7 @@ import CardPreview from './CardPreview.vue'
 // layout shows until a tap opens it. A card gives its header's content and shortcuts, its body, and
 // how that body takes focus.
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{
+const { data, id, kind, preview, ready, focusContent, actions } = defineProps<{
   id: string
   kind: CardKind
   data: { canvasId: string; width: number; height: number; mobile?: boolean; focus?: boolean }
@@ -44,38 +44,37 @@ const emit = defineEmits<{ resizeStart: []; resizeEnd: []; previewOpen: [] }>()
 const { t } = useI18n()
 const { cards, focus, layout, pip, workspace } = useCanvasScene()
 
-const root = ref<HTMLElement>()
-const previewButton = ref<InstanceType<typeof CardPreview>>()
+const root = useTemplateRef<HTMLElement>('root')
+const previewButton = useTemplateRef<InstanceType<typeof CardPreview>>('previewButton')
 const { editing } = layout
-if (!props.data.focus) useLayoutCard(root)
+if (!data.focus) useLayoutCard(root)
 const active = useCardActive(root)
-const inPip = computed(() => props.data.focus && pip.holds(props.id))
-const placeholder = computed(() => !props.data.focus && pip.holds(props.id))
-const surface = computed(() => (inPip.value ? 'pip' : props.data.focus ? 'maximized' : 'canvas'))
+const inPip = computed(() => data.focus && pip.holds(id))
+const placeholder = computed(() => !data.focus && pip.holds(id))
+const surface = computed(() => (inPip.value ? 'pip' : data.focus ? 'maximized' : 'canvas'))
 const removeLabel = computed(() =>
-  isSystemCanvas(props.data.canvasId)
+  isSystemCanvas(data.canvasId)
     ? undefined
-    : t('common.removeFromCanvas', { name: workspace.canvasName(props.data.canvasId) }),
+    : t('common.removeFromCanvas', { name: workspace.canvasName(data.canvasId) }),
 )
 function toggle() {
   if (inPip.value) void pip.returnToCanvas()
-  else if (props.data.focus) void focus.restore()
-  else cards.maximize(props.id)
+  else if (data.focus) void focus.restore()
+  else cards.maximize(id)
 }
-const touchMaximized = computed(() => !!props.data.focus && !!props.data.mobile)
+const touchMaximized = computed(() => !!data.focus && !!data.mobile)
 
 let withdraw: (() => void) | undefined
 onMounted(() => {
   withdraw = focus.register({
-    kind: props.kind,
-    id: props.id,
+    kind: kind,
+    id: id,
     get surface() {
       return surface.value
     },
     root: root.value!,
-    ready: () =>
-      !placeholder.value && (props.data.focus || !editing.value) && (props.preview || props.ready),
-    focus: () => (props.preview ? previewButton.value?.focus() : props.focusContent()),
+    ready: () => !placeholder.value && (data.focus || !editing.value) && (preview || ready),
+    focus: () => (preview ? previewButton.value?.focus() : focusContent()),
   })
 })
 onBeforeUnmount(() => withdraw?.())
@@ -85,16 +84,16 @@ onBeforeUnmount(() => withdraw?.())
 const actionsUsed = ref(false)
 const actionsMounted = computed(
   () =>
-    !props.actions.lazy ||
+    !actions.lazy ||
     actionsUsed.value ||
     active.value ||
-    !!props.data.focus ||
-    (focus.request.value?.card.id === props.id && !!focus.request.value.control),
+    !!data.focus ||
+    (focus.request.value?.card.id === id && !!focus.request.value.control),
 )
 
-const minimum = computed(() => minimumCardSize(props.kind))
+const minimum = computed(() => minimumCardSize(kind))
 function resizeStart({ params }: OnResizeStart) {
-  layout.resizeStart(props.id, params)
+  layout.resizeStart(id, params)
   emit('resizeStart')
 }
 function resizeEnd() {

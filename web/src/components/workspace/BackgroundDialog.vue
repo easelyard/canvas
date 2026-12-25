@@ -15,16 +15,14 @@ import { useBackgroundUrl } from '../../composables/workspace/backgrounds'
 import { useWorkspaceStore } from '../../stores/workspace'
 
 // The background of one canvas, a system canvas included.
-const props = defineProps<{ canvasId: string }>()
+const { canvasId } = defineProps<{ canvasId: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, n } = useI18n()
 const workspace = useWorkspaceStore()
 const { busy, error, run } = useSubmit()
-const canvas = computed(() => workspace.canvases.find((canvas) => canvas.id === props.canvasId))
+const canvas = computed(() => workspace.canvases.find((canvas) => canvas.id === canvasId))
 const background = computed(() =>
-  isSystemCanvas(props.canvasId)
-    ? workspace.systemBackgrounds[props.canvasId]
-    : canvas.value?.background,
+  isSystemCanvas(canvasId) ? workspace.systemBackgrounds[canvasId] : canvas.value?.background,
 )
 const picker = useTemplateRef('picker')
 const chooseButton = useTemplateRef('chooseButton')
@@ -46,7 +44,7 @@ const changed = computed(
 )
 // A peer deleted the canvas whose background is being edited.
 watch(
-  () => !isSystemCanvas(props.canvasId) && !canvas.value,
+  () => !isSystemCanvas(canvasId) && !canvas.value,
   (deleted) => {
     if (deleted) emit('close')
   },
@@ -100,7 +98,7 @@ function remove() {
 }
 async function save() {
   if (!changed.value || inspecting.value) return
-  const path = `/api/canvases/${segment(props.canvasId)}/background`
+  const path = `/api/canvases/${segment(canvasId)}/background`
   const saved = await run(async () => {
     if (file.value)
       await api(`${path}?opacity=${opacity.value}`, {

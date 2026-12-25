@@ -4,7 +4,7 @@ export const loadTimeline = () => import('../files/AssetTimeline.vue')
 </script>
 
 <script setup lang="ts">
-import { h, onMounted, ref } from 'vue'
+import { h, onMounted, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import TerminalDropDown from './TerminalDropDown.vue'
@@ -14,7 +14,7 @@ import { lazySurface } from '../../utils/lazy-surface'
 const AssetTimeline = lazySurface(loadTimeline, () =>
   h(FeatureSkeleton, { variant: 'row', rows: 3, delay: 0, raised: true }),
 )
-const props = defineProps<{
+const { mobile } = defineProps<{
   window: { runtimeId: string; terminalId: string }
   mobile: boolean
   /** An Asset to scroll into view and expand. */
@@ -22,13 +22,13 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
-const dropDown = ref<InstanceType<typeof TerminalDropDown>>()
+const dropDown = useTemplateRef<InstanceType<typeof TerminalDropDown>>('dropDown')
 /** The skeleton counts its wait from here, not from when the list has loaded. */
 const openedAt = Date.now()
 const focus = () => dropDown.value?.focus()
 // On desktop, Assets take keyboard focus until closed.
 onMounted(() => {
-  if (!props.mobile) focus()
+  if (!mobile) focus()
 })
 defineExpose({ focus })
 </script>

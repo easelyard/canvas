@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, h, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, getCurrentInstance, h, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { Editor, EditorEvents } from '@tiptap/core'
@@ -47,7 +47,7 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 
-const input = ref<{ editor?: Editor }>()
+const input = useTemplateRef<{ editor?: Editor }>('input')
 /** The editor from its mount until Tiptap destroys it. */
 function editor() {
   const current = input.value?.editor

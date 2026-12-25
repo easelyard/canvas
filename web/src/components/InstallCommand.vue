@@ -7,12 +7,12 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import { activeInstance, sameOriginBase } from '../composables/instances/instances'
 import { copyText } from '../composables/clipboard'
 
-const props = defineProps<{ pairingUrl?: string }>()
+const { pairingUrl } = defineProps<{ pairingUrl?: string }>()
 const { t } = useI18n()
 const open = ref(false)
 // The installer and the selected instance can be on different hosts.
 const available = computed(() => {
-  const url = new URL(props.pairingUrl || activeInstance.value.base)
+  const url = new URL(pairingUrl || activeInstance.value.base)
   return (
     window.isSecureContext &&
     (url.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
@@ -22,8 +22,8 @@ function command(windows: boolean) {
   const quote = (s: string) => "'" + s.replaceAll("'", windows ? "''" : "'\\''") + "'"
   const script = quote(new URL('install.js', sameOriginBase).href)
   const download = windows ? `(Invoke-RestMethod ${script})` : `curl -fsS ${script}`
-  if (!props.pairingUrl) return `${download} | node - ${quote(activeInstance.value.base)}`
-  const url = quote(props.pairingUrl)
+  if (!pairingUrl) return `${download} | node - ${quote(activeInstance.value.base)}`
+  const url = quote(pairingUrl)
   return windows
     ? `$env:CANVAS_PAIR_URL=${url}; try { ${download} | node - } finally { Remove-Item Env:CANVAS_PAIR_URL }`
     : `${download} | CANVAS_PAIR_URL=${url} node -`

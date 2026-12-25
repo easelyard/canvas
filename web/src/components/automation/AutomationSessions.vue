@@ -18,7 +18,7 @@ import AutomationPrompts from './AutomationPrompts.vue'
 import AutomationSessionCard from './AutomationSessionCard.vue'
 
 // What waits for an answer, every session that runs, and below them the ended ones a page at a time.
-const props = defineProps<{
+const { list } = defineProps<{
   list?: Page<AutomationSessionView>
   pending: boolean
   failure: unknown
@@ -30,9 +30,9 @@ const { t } = useI18n()
 const touch = useMobileLayout()
 const automation = useAutomation()
 const prompts = computed(() => automation.summary.value?.prompts ?? [])
-const running = computed(() => props.list?.items.filter((session) => !session.ended) ?? [])
-const ended = computed(() => props.list?.items.filter((session) => session.ended) ?? [])
-const total = computed(() => props.list?.total ?? 0)
+const running = computed(() => list?.items.filter((session) => !session.ended) ?? [])
+const ended = computed(() => list?.items.filter((session) => session.ended) ?? [])
+const total = computed(() => list?.total ?? 0)
 
 useFeatureHeader(() => ({
   title: t('automation.title'),

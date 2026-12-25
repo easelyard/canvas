@@ -18,6 +18,9 @@ export function useLiveControl(
   function open() {
     if (startable()) dialog.value = true
   }
+  function close() {
+    dialog.value = false
+  }
   async function start(server: string, stream?: string) {
     if (busy.value) return
     busy.value = true
@@ -39,5 +42,5 @@ export function useLiveControl(
       busy.value = false
     }
   }
-  return { state, dialog, busy, open, start, stop }
+  return { state, dialog, busy, open, close, start, stop }
 }

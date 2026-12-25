@@ -23,23 +23,23 @@ import InstanceProbeStatus from './InstanceProbeStatus.vue'
 import InstanceQrScanner from './InstanceQrScanner.vue'
 
 // Add an instance, typed or scanned, or edit the one given. Saving also switches to it.
-const props = defineProps<{ instance?: CanvasInstance }>()
+const { instance } = defineProps<{ instance?: CanvasInstance }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const session = useSessionStore()
 const formId = useId()
-const name = ref(props.instance?.name ?? '')
-const address = ref(props.instance?.base ?? '')
+const name = ref(instance?.name ?? '')
+const address = ref(instance?.base ?? '')
 /** The scanned link the fields show, until one of them is edited. */
 const scanned = ref<InstanceLink>()
 const { base, build, pending, failed, ready, retry } = useInstanceProbe(
   () => address.value,
-  props.instance?.base,
+  instance?.base,
 )
 const { busy, error, run } = useSubmit()
 /** The build last seen of the instance being edited, while its address is unchanged. */
 const lastBuild = computed(() =>
-  props.instance?.base === base.value ? instanceBuild(props.instance) : undefined,
+  instance?.base === base.value ? instanceBuild(instance) : undefined,
 )
 const canSubmit = computed(() => !!name.value.trim() && ready.value)
 
@@ -61,10 +61,10 @@ const submit = () =>
     if (!(await session.canLeave())) return
     const link = scanned.value
     const answer = build.value
-    const instance = link
+    const saved = link
       ? importInstance(link)
-      : saveInstance({ id: props.instance?.id, name: name.value, base: base.value })
-    if (answer) observeInstanceBuild(instance, answer)
+      : saveInstance({ id: instance?.id, name: name.value, base: base.value })
+    if (answer) observeInstanceBuild(saved, answer)
     // The link may name the instance selected already, which nothing else would try again.
     if (link && !session.authenticated) session.connect()
     emit('close')

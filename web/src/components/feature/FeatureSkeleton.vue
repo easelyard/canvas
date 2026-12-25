@@ -7,24 +7,26 @@ import { useI18n } from 'vue-i18n'
 // shows, so a quick answer never flashes a placeholder; a slow one says at once what it waits for.
 // A caller that has already spent that moment (a chunk load before the request) passes 0 and it
 // shows at once.
-const props = withDefaults(
-  defineProps<{
-    /** A page of rows, or a page of cards. */
-    variant?: 'row' | 'card'
-    rows?: number
-    delay?: number
-    /** The bars sit on a raised surface (drop-down, panel, dialog), so they take a lighter tone. */
-    raised?: boolean
-  }>(),
-  { variant: 'row', rows: 4, delay: 150 },
-)
+const {
+  variant = 'row',
+  rows = 4,
+  delay = 150,
+  raised,
+} = defineProps<{
+  /** A page of rows, or a page of cards. */
+  variant?: 'row' | 'card'
+  rows?: number
+  delay?: number
+  /** The bars sit on a raised surface (drop-down, panel, dialog), so they take a lighter tone. */
+  raised?: boolean
+}>()
 const { t } = useI18n()
 // A card draws its own raised surface, so its bars need the raised tone as well.
-const bar = props.raised || props.variant === 'card' ? 'skeleton-raised' : undefined
-const shown = ref(props.delay <= 0)
+const bar = raised || variant === 'card' ? 'skeleton-raised' : undefined
+const shown = ref(delay <= 0)
 let timer: ReturnType<typeof setTimeout> | undefined
 onMounted(() => {
-  if (!shown.value) timer = setTimeout(() => (shown.value = true), props.delay)
+  if (!shown.value) timer = setTimeout(() => (shown.value = true), delay)
 })
 onBeforeUnmount(() => clearTimeout(timer))
 </script>

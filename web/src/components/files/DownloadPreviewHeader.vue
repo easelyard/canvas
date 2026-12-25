@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { DialogTitle } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -18,7 +18,7 @@ import TextPreviewActions from './TextPreviewActions.vue'
 
 // The preview dialog's header: what shows, how many files wait after it, and what can be done with
 // it. A compact header moves the tools it has no room for into its menu.
-const props = defineProps<{
+const { compact, tools, more } = defineProps<{
   preview: DownloadPreview
   /** Shortcuts for the text shown, each named by its `slot`. */
   tools: DropdownMenuItem[]
@@ -36,15 +36,15 @@ const emit = defineEmits<{ step: [offset: -1 | 1]; download: []; close: [] }>()
 const { t, n } = useI18n()
 const mobile = useMobileLayout()
 const menuOpen = ref(false)
-const menuTrigger = ref<InstanceType<typeof UButton>>()
+const menuTrigger = useTemplateRef<InstanceType<typeof UButton>>('menuTrigger')
 const menuDismiss = usePointerDismiss(menuOpen, menuTrigger)
-const actions = ref<HTMLElement>()
+const actions = useTemplateRef<HTMLElement>('actions')
 const showShortcut = useHeaderCapacity(actions, {
-  touch: () => props.compact,
-  shortcuts: () => ['download', ...props.tools.map((item) => item.slot!)],
+  touch: () => compact,
+  shortcuts: () => ['download', ...tools.map((item) => item.slot!)],
 })
 const menuItems = computed<DropdownMenuItem[]>(() => [
-  ...props.tools.filter((item) => !showShortcut(item.slot!)),
+  ...tools.filter((item) => !showShortcut(item.slot!)),
   ...(showShortcut('download')
     ? []
     : [
@@ -54,7 +54,7 @@ const menuItems = computed<DropdownMenuItem[]>(() => [
           onSelect: () => emit('download'),
         },
       ]),
-  ...props.more,
+  ...more,
   {
     label: t(expanded.value ? 'panels.preview.exitFullscreen' : 'panels.preview.fullscreen'),
     icon: expanded.value ? 'i-lucide-minimize' : 'i-lucide-maximize',

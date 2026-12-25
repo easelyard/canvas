@@ -7,7 +7,7 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import type NoteEditor from './NoteEditor.vue'
 
 defineProps<{
-  editor?: InstanceType<typeof NoteEditor>
+  editor?: InstanceType<typeof NoteEditor> | null
   mobile?: boolean
   disabled?: boolean
   readOnly?: boolean

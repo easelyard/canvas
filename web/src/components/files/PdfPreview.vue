@@ -1,24 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 
 // A PDF in the browser's own viewer. The frame outlives this component and its ticket's renewals,
 // so the reader keeps the page they are on.
-const props = defineProps<{
+const { frameKey, url, title, tabindex } = defineProps<{
   url: string
   title: string
   frameKey: string
   tabindex?: 0 | -1
 }>()
-const host = ref<HTMLElement>()
+const host = useTemplateRef<HTMLElement>('host')
 useRetainedFrame(host, () => ({
-  key: `pdf:${props.frameKey}`,
-  src: props.url,
+  key: `pdf:${frameKey}`,
+  src: url,
   attributes: {
     class: 'file-preview',
-    title: props.title,
+    title: title,
     referrerpolicy: 'no-referrer',
-    tabindex: String(props.tabindex ?? 0),
+    tabindex: String(tabindex ?? 0),
   },
 }))
 </script>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useVueFlow } from '@vue-flow/core'
 import { NodeResizeControl } from '@vue-flow/node-resizer'
 import { useI18n } from 'vue-i18n'
@@ -9,7 +9,7 @@ import { minimumCardSize } from '../../composables/canvas/scene/layout'
 import { uiZoom } from '../../composables/ui-scale'
 import { useMicaCover } from '../../composables/canvas/mica'
 
-const props = defineProps<{
+const { id, width, height, kind } = defineProps<{
   id: string
   kind: 'terminal' | 'note' | 'asset' | 'app'
   label: string
@@ -21,15 +21,15 @@ const { editing, busy, selected: selectedId, resizeStart, resizeEnd } = useCanva
 const { viewport } = useVueFlow()
 const { t } = useI18n()
 const zoom = computed(() => viewport.value.zoom / uiZoom.value)
-const mask = ref<HTMLElement>()
+const mask = useTemplateRef<HTMLElement>('mask')
 useMicaCover(mask, () => true)
-const selected = computed(() => selectedId.value === props.id)
+const selected = computed(() => selectedId.value === id)
 const handles = computed(() =>
-  props.width * zoom.value >= 132 && props.height * zoom.value >= 132
+  width * zoom.value >= 132 && height * zoom.value >= 132
     ? (['right', 'bottom', 'bottom-right'] as const)
     : (['bottom-right'] as const),
 )
-const minimum = computed(() => minimumCardSize(props.kind === 'app' ? 'terminal' : props.kind))
+const minimum = computed(() => minimumCardSize(kind === 'app' ? 'terminal' : kind))
 const icons = {
   terminal: 'i-lucide-square-terminal',
   note: 'i-lucide-sticky-note',

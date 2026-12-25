@@ -18,7 +18,7 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import { placeBelow } from '../../utils/workspace/canvas-membership'
 
 // One Asset of the timeline: when it came, from where and how, its menu, and its files, which fold.
-const props = defineProps<{
+const { asset } = defineProps<{
   asset: AssetView
   /** The time the timeline is ordered by. */
   time: number
@@ -33,10 +33,9 @@ const format = useTimeFormat()
 const touch = useMobileLayout()
 const assets = useAssets()
 const workspace = useWorkspaceStore()
-const place = computed(() => assets.place(props.asset))
+const place = computed(() => assets.place(asset))
 const menuOpen = ref(false)
 const menu = computed<DropdownMenuItem[][]>(() => {
-  const { asset } = props
   const items = assetMenuItems(asset)
   const canvases = workspace.canvases.map((canvas) => ({
     label: canvas.name,
@@ -66,7 +65,7 @@ const menu = computed<DropdownMenuItem[][]>(() => {
   ]
 })
 function preview(file: AssetFileView) {
-  void presentDownload(assetFilePreview(props.asset, file)).catch(notify.error)
+  void presentDownload(assetFilePreview(asset, file)).catch(notify.error)
 }
 </script>
 

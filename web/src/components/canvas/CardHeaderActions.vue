@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import type { HeaderOrder } from '../../utils/header-capacity'
 import { useHeaderCapacity } from '../../composables/header-capacity'
 import { useI18n } from 'vue-i18n'
@@ -43,35 +43,46 @@ export interface CardActions {
 // something (attention) marks its menu and its menu item while it is there: something unseen with
 // a dot at the top, something going on, such as a recording, with a red dot at the bottom,
 // which breathes while it is live.
-const props = defineProps<
+const {
+  priority,
+  shortcuts,
+  mobile,
+  attention: attentionMap,
+  pip,
+  disabled,
+  canvases,
+  remove,
+  expanded,
+  items,
+} = defineProps<
   CardActions & { remove?: string; expanded: boolean; mobile?: boolean; pip?: boolean }
 >()
 const emit = defineEmits<{ canvases: []; detach: []; toggle: []; remove: [] }>()
 const { t } = useI18n()
-const root = ref<HTMLElement>()
+const root = useTemplateRef<HTMLElement>('root')
 /** The order the shortcuts fold in. */
-const order = computed<HeaderOrder>(() => props.priority ?? props.shortcuts ?? [])
+const order = computed<HeaderOrder>(() => priority ?? shortcuts ?? [])
 const visible = useHeaderCapacity(root, {
-  touch: () => !!props.mobile,
-  shortcuts: () => props.shortcuts ?? [],
+  touch: () => !!mobile,
+  shortcuts: () => shortcuts ?? [],
   order: () => order.value,
 })
 /** A shortcut that is in the menu, not on the header. */
-const folded = (key: string) => !!props.shortcuts?.includes(key) && !visible(key)
-const attention = (key: string | undefined) => (key ? props.attention?.[key] : undefined)
+const folded = (key: string) => !!shortcuts?.includes(key) && !visible(key)
+const attention = (key: string | undefined) => (key ? attentionMap?.[key] : undefined)
 const menuAttention = (...tones: HeaderAttention[]) =>
-  Object.entries(props.attention ?? {}).some(
+  Object.entries(attentionMap ?? {}).some(
     ([key, value]) => !!value && tones.includes(value) && folded(key),
   )
 // A menu item marks it with its dot alone: only the dot of a live one breathes.
 const attentionClass = { unseen: 'has-unseen', live: 'has-on has-live', on: 'has-on' } as const
 const detach = computed<DropdownMenuItem[]>(() =>
-  props.pip
+  pip
     ? [
         {
           label: t('app.pictureInPicture'),
           icon: 'i-lucide-picture-in-picture-2',
-          disabled: props.disabled,
+          disabled: disabled,
           onSelect: () => emit('detach'),
         },
       ]
@@ -83,7 +94,7 @@ const menu = computed<DropdownMenuItem[][]>(() =>
       // The canvases this card is on are a label of it, not an action of the moment: they sit in
       // the menu, labelled, as rename and close do. Picture-in-picture belongs to the card itself,
       // whichever kind it is, so it comes first.
-      ...(props.canvases
+      ...(canvases
         ? [
             {
               label: t('app.canvases'),
@@ -93,18 +104,18 @@ const menu = computed<DropdownMenuItem[][]>(() =>
           ]
         : []),
       ...detach.value,
-      ...(props.remove && props.expanded
+      ...(remove && expanded
         ? [
             {
-              label: props.remove,
+              label: remove,
               icon: 'i-lucide-x',
               onSelect: () => emit('remove'),
             },
           ]
         : []),
     ],
-    props.items
-      .filter((item) => !item.slot || !props.shortcuts?.includes(item.slot) || folded(item.slot))
+    items
+      .filter((item) => !item.slot || !shortcuts?.includes(item.slot) || folded(item.slot))
       .map((item) => {
         const tone = attention(item.slot)
         return tone ? { ...item, class: [item.class, attentionClass[tone]] } : item
@@ -114,7 +125,7 @@ const menu = computed<DropdownMenuItem[][]>(() =>
 const triggerButton = useTemplateRef('triggerButton')
 const { open, surface } = useCardSurface({
   trigger: triggerButton,
-  mobile: () => !!props.mobile,
+  mobile: () => !!mobile,
   items: () => menu.value,
   content: { side: 'bottom', align: 'end' },
   ui: { content: 'card-action-menu min-w-40' },

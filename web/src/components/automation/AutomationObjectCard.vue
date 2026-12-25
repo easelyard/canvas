@@ -20,7 +20,7 @@ import PlaceLink from '../PlaceLink.vue'
 import AutomationBanner from './AutomationBanner.vue'
 import AutomationPermissions from './AutomationPermissions.vue'
 
-const props = defineProps<{
+const { item, session } = defineProps<{
   session: AutomationSessionView
   item: AutomationObject
   detail?: boolean
@@ -33,7 +33,7 @@ const place = useAutomationPlace()
 const changing = ref(false)
 const permissionsOpen = ref(false)
 const label = computed(() => {
-  const { id, kind, name, terminal } = props.item
+  const { id, kind, name, terminal } = item
   if (terminal) return place(terminal)
   let go
   if (kind === 'canvas' && scene.workspace.canvases.some((c) => c.id === id))
@@ -45,18 +45,17 @@ const label = computed(() => {
   return { label: name, icon: objectIcons[kind], go }
 })
 const editable = computed(
-  () =>
-    !props.session.ended && (!props.item.terminal || !!scene.workspace.terminalFor(props.item.id)),
+  () => !session.ended && (!item.terminal || !!scene.workspace.terminalFor(item.id)),
 )
-const level = computed(() => selectedLevel(props.session, props.item))
+const level = computed(() => selectedLevel(session, item))
 const choices = computed(() => [
-  ...levels(props.session, props.item.kind),
+  ...levels(session, item.kind),
   ...(level.value === 'custom'
     ? [{ value: 'custom', label: t('automation.customAccess'), disabled: true }]
     : []),
 ])
 const summary = computed(() => {
-  const { terminal, lastAt } = props.item
+  const { terminal, lastAt } = item
   return [
     terminal?.reads && t('automation.reads', terminal.reads),
     terminal?.writes && t('automation.writes', terminal.writes),
@@ -65,14 +64,11 @@ const summary = computed(() => {
     .filter(Boolean)
     .join(' · ')
 })
-const held = computed(() => props.item.terminal?.taken || props.item.edit?.active)
+const held = computed(() => item.terminal?.taken || item.edit?.active)
 const holdHint = computed(() =>
-  held.value && (props.item.terminal?.once || props.item.edit?.once)
-    ? t('automation.heldOnce')
-    : undefined,
+  held.value && (item.terminal?.once || item.edit?.once) ? t('automation.heldOnce') : undefined,
 )
 async function change(value: string) {
-  const { session, item } = props
   changing.value = true
   try {
     await saveLevel(session.id, item.kind, item.id, value)

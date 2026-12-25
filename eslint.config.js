@@ -21,6 +21,12 @@ export default defineConfigWithVueTs(
       'prefer-const': ['error', { ignoreReadBeforeAssign: true }],
       // Optional props are typed; `undefined` is their default.
       'vue/require-default-prop': 'off',
+      // Use the current Vue shorthands: template refs, boolean props and v-model.
+      'vue/prefer-use-template-ref': 'error',
+      'vue/prefer-true-attribute-shorthand': 'error',
+      'vue/prefer-v-model': 'error',
+      'vue/prefer-define-options': 'error',
+      'vue/require-typed-ref': 'error',
     },
   },
   {

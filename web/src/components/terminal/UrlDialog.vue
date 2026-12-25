@@ -10,7 +10,7 @@ const { t } = useI18n()
   <UModal
     v-if="urlRequest"
     :key="urlRequest.id"
-    :open="true"
+    open
     :title="t('urls.title')"
     :ui="{
       content: 'directory-modal overflow-auto [--dialog-width:28rem]',

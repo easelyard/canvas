@@ -9,7 +9,7 @@ import type { TerminalStatus } from '../../composables/terminal/terminal-session
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
 
 // The tools above the built-in keys: files, the composer, text selection, and what a touch does.
-const props = defineProps<{
+const { terminal, disabled } = defineProps<{
   terminal?: TerminalHandle
   status: TerminalStatus
   disabled: boolean
@@ -17,12 +17,12 @@ const props = defineProps<{
 const emit = defineEmits<{ files: []; composer: []; selectText: [] }>()
 const { t } = useI18n()
 const buttons = usePointerButtons(
-  (action) => props.terminal?.touchpadControl(action),
-  () => props.disabled,
+  (action) => terminal?.touchpadControl(action),
+  () => disabled,
 )
 function chooseTouch(mode: TerminalTouchMode) {
   buttons.cancel()
-  props.terminal?.setTouchMode(mode)
+  terminal?.setTouchMode(mode)
 }
 </script>
 

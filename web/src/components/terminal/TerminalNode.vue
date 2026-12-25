@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, ref, watch, watchEffect } from 'vue'
+import { computed, h, ref, useTemplateRef, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
@@ -47,10 +47,10 @@ import TerminalSettingsDialog from './TerminalSettingsDialog.vue'
 import TerminalState from './TerminalState.vue'
 import '../../assets/css/terminal-grid.css'
 
-const props = defineProps<{ id: string; data: TerminalData }>()
+const { data, id } = defineProps<{ id: string; data: TerminalData }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
-const editing = computed(() => !props.data.focus && scene.layout.editing.value)
+const editing = computed(() => !data.focus && scene.layout.editing.value)
 
 // The editor stays out of the terminal bundle until it is opened, and loads with the shape its
 // surface shows meanwhile: a slow chunk never holds it blank.
@@ -62,7 +62,7 @@ const TerminalComposer = lazySurface(loadComposer, () =>
     {
       storage: 'canvas:composer-height',
       label: t('terminal.composer.title'),
-      mobile: props.data.mobile,
+      mobile: data.mobile,
     },
     () =>
       h(
@@ -73,28 +73,28 @@ const TerminalComposer = lazySurface(loadComposer, () =>
   ),
 )
 
-const hostContent = ref<InstanceType<typeof CardContent>>()
+const hostContent = useTemplateRef<InstanceType<typeof CardContent>>('hostContent')
 const host = computed(() => hostContent.value?.element)
 const {
   effective: settings,
   overrides,
   zoom,
   resetZoom,
-} = useTerminalSettings(() => props.data.preferenceKey)
+} = useTerminalSettings(() => data.preferenceKey)
 const settingsOpen = ref(false)
-const mounted = useMountedTerminal(host, () => props.data, settings)
+const mounted = useMountedTerminal(host, () => data, settings)
 const { status, terminal, connected, closed, kept, elsewhere, app, appShowing } = mounted
-const { covered, firstFrame, state } = useTerminalCover(mounted, props.data)
-const paneShown = useRequestedPane(props.id, mounted)
-const captured = useCapturedApp(props.data.terminalId, mounted)
-const panels = useTerminalPanels(() => props.data, mounted)
+const { covered, firstFrame, state } = useTerminalCover(mounted, data)
+const paneShown = useRequestedPane(id, mounted)
+const captured = useCapturedApp(data.terminalId, mounted)
+const panels = useTerminalPanels(() => data, mounted)
 const { draft, unseen } = panels
-const { jumps, jump } = useCanvasJumps(props.id, () => !props.data.focus && !props.data.mobile)
+const { jumps, jump } = useCanvasJumps(id, () => !data.focus && !data.mobile)
 // Recording and streaming are built in, for every viewer: any card of a window that is there can
 // record or stream it, and one control says which of the two, if either, runs now.
 const recording = useRecordingControl(
-  () => props.data,
-  () => connected.value && props.data.available,
+  () => data,
+  () => connected.value && data.available,
 )
 const { live } = recording
 // The live dialog asks the control's one stop dialog to stop the stream, as every mode stops.
@@ -103,11 +103,11 @@ function stopLive() {
   recording.stopOpen.value = true
 }
 
-const takeover = computed(() => windowAutomation(props.data.terminalId)?.takeover)
+const takeover = computed(() => windowAutomation(data.terminalId)?.takeover)
 const takenOver = computed(() => !!takeover.value)
 watchEffect((cleanup) => {
-  if (!elsewhere.value || props.data.focus) return
-  const id = props.data.terminalId
+  if (!elsewhere.value || data.focus) return
+  const id = data.terminalId
   scene.graph.elsewhere.add(id)
   cleanup(() => scene.graph.elsewhere.delete(id))
 })
@@ -116,24 +116,24 @@ watchEffect((cleanup) => {
 const reclaim = ref(false)
 function openPreview() {
   if (takenOver.value || elsewhere.value) reclaim.value = true
-  else scene.cards.maximize(props.id)
+  else scene.cards.maximize(id)
 }
 watch([takeover, () => status.value.presentation?.lease], () => (reclaim.value = false))
 function takeBack() {
   reclaim.value = false
-  if (takenOver.value) void keepWindow(props.data, true)
+  if (takenOver.value) void keepWindow(data, true)
   else if (elsewhere.value) terminal.value?.cancelMaximized()
 }
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
-const muted = computed(() => dnd.windowMuted(props.data.terminalId))
-const mobilePreview = computed(() => props.data.mobile && !props.data.focus && !closed.value)
-const mobileFocus = computed(() => props.data.mobile && props.data.focus)
+const muted = computed(() => dnd.windowMuted(data.terminalId))
+const mobilePreview = computed(() => data.mobile && !data.focus && !closed.value)
+const mobileFocus = computed(() => data.mobile && data.focus)
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
 
-const composer = ref<InstanceType<typeof TerminalComposer>>()
-const assetsPanel = ref<InstanceType<typeof TerminalAssets>>()
-const appView = ref<InstanceType<typeof CapturedAppView>>()
+const composer = useTemplateRef<InstanceType<typeof TerminalComposer>>('composer')
+const assetsPanel = useTemplateRef<InstanceType<typeof TerminalAssets>>('assetsPanel')
+const appView = useTemplateRef<InstanceType<typeof CapturedAppView>>('appView')
 const contentReady = computed(
   () =>
     !!terminal.value && !closed.value && paneShown.value && (!appShowing.value || !!appView.value),
@@ -160,16 +160,16 @@ const inputFocused = computed(
     !!host.value?.contains(activeElement.value),
 )
 const frameStatus = computed(() =>
-  muted.value || closed.value || props.data.runtimeOffline ? 'unknown' : props.data.status,
+  muted.value || closed.value || data.runtimeOffline ? 'unknown' : data.status,
 )
-const transitionSurface = ref<HTMLElement>()
+const transitionSurface = useTemplateRef<HTMLElement>('transitionSurface')
 useMicaCover(transitionSurface, () => covered.value)
 const resizeState = computed(() => {
   const { focusResize } = status.value
-  if (props.data.focus && !focusResize) return 'pending'
-  return props.data.focus && focusResize?.owned ? 'owned' : 'passive'
+  if (data.focus && !focusResize) return 'pending'
+  return data.focus && focusResize?.owned ? 'owned' : 'passive'
 })
-const label = computed(() => windowLabel(props.data, status.value.focusedPaneId))
+const label = computed(() => windowLabel(data, status.value.focusedPaneId))
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
   if (panels.shown.value === 'composer') {
@@ -179,14 +179,14 @@ function contentPointerDown(event: PointerEvent) {
     return
   }
   panels.close()
-  if (event.button === 2 || (props.data.mobile && event.pointerType === 'touch')) return
+  if (event.button === 2 || (data.mobile && event.pointerType === 'touch')) return
   terminal.value?.focus()
 }
 // If the runtime and channel both went down, a released takeover cannot reach this card.
 watch(
-  () => props.data.runtimeOffline && !connected.value,
+  () => data.runtimeOffline && !connected.value,
   (offline) => {
-    const id = props.data.terminalId
+    const id = data.terminalId
     if (offline && windowAutomation(id)?.takeover) automations.remove(id)
   },
   { immediate: true },
@@ -196,8 +196,8 @@ const composerLabel = computed(() =>
 )
 const terminalMode = computed(() => scene.workspace.settings?.terminalTheme ?? 'dark')
 const { shortcuts, attention, menu, keyboardLabel, toggleKeyboard } = useTerminalMenu(
-  props.id,
-  () => props.data,
+  id,
+  () => data,
   {
     mounted,
     panels,
@@ -213,7 +213,7 @@ const { shortcuts, attention, menu, keyboardLabel, toggleKeyboard } = useTermina
 )
 // A touch on a header toggle leaves the on-screen keyboard as it is.
 function keepKeyboard(event: PointerEvent) {
-  if (props.data.mobile) event.preventDefault()
+  if (data.mobile) event.preventDefault()
 }
 </script>
 

@@ -5,7 +5,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import { zoomIn, zoomOut, type ZoomRange } from '../utils/zoom-steps'
 
 // The one control that sets a scale: − [value] +, the value resetting to its default.
-const props = defineProps<{
+const { mobile } = defineProps<{
   range: ZoomRange
   label: string
   /** What the value button restores, and the name it gives that action. */
@@ -20,7 +20,7 @@ const percentage = computed(() => n(zoom.value / 100, { style: 'percent' }))
 const button = computed(() => ({
   color: 'neutral' as const,
   variant: 'ghost' as const,
-  class: props.mobile ? 'touch-target' : '',
+  class: mobile ? 'touch-target' : '',
 }))
 </script>
 

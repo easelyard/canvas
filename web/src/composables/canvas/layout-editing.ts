@@ -2,7 +2,7 @@ import { onBeforeUnmount, onUpdated, watch, type Ref } from 'vue'
 import { useCanvasScene } from './scene/scene.ts'
 
 /** Hides and freezes a card's content while the layout is edited. */
-export function useLayoutCard(root: Ref<HTMLElement | undefined>) {
+export function useLayoutCard(root: Readonly<Ref<HTMLElement | null | undefined>>) {
   const { editing } = useCanvasScene().layout
   const properties = [
     'position',

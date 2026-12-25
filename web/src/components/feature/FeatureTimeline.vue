@@ -1,11 +1,11 @@
 <script setup lang="ts" generic="T extends { id: number; from: number; to: number }">
 import { useTimeFormat } from '../../composables/time-format'
 
-const props = defineProps<{ dots: T[]; compact?: boolean }>()
+const { compact } = defineProps<{ dots: T[]; compact?: boolean }>()
 const time = useTimeFormat()
 
 function span(dot: T) {
-  const said = props.compact ? time.clock : time.when
+  const said = compact ? time.clock : time.when
   return dot.to - dot.from < 60_000 ? said(dot.from) : `${said(dot.from)} – ${said(dot.to)}`
 }
 </script>

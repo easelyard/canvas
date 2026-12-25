@@ -13,15 +13,14 @@ import { formatBytes } from '../../utils/files/bytes'
 // ask whether to keep what they hold or discard it, told how long they have run and how large
 // they are; a live stream is only stopped, told how long it has run. It runs the stop itself, so
 // a failure stays in the dialog.
-const props = defineProps<{ control: ReturnType<typeof useRecordingControl> }>()
-const control = props.control
+const { control } = defineProps<{ control: ReturnType<typeof useRecordingControl> }>()
 const { t, n } = useI18n()
 const { busy, error, run } = useSubmit()
 // What it last showed: the state it reads is gone once the stop begins.
 const shown = ref(control.view.value)
 watch(control.view, (value) => {
   if (value) shown.value = value
-  else if (!busy.value) control.stopOpen.value = false
+  else if (!busy.value) control.close()
 })
 const live = computed(() => shown.value?.mode === 'live')
 const title = computed(() =>
@@ -43,16 +42,16 @@ const detail = computed(() =>
 const choice = ref<'stop' | 'discard' | 'save'>('save')
 async function stop(discard: boolean) {
   choice.value = live.value ? 'stop' : discard ? 'discard' : 'save'
-  if (await run(() => control.stop(discard))) control.stopOpen.value = false
+  if (await run(() => control.stop(discard))) control.close()
 }
 function close() {
-  if (!busy.value) control.stopOpen.value = false
+  if (!busy.value) control.close()
 }
 </script>
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="title"
     :description="detail"
     :dismissible="!busy"

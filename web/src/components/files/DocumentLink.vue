@@ -3,10 +3,10 @@ import ProseA from '@nuxt/ui/components/prose/A.vue'
 import { requestTrustedPreview } from '../../composables/files/trusted-preview'
 import { documentLinkNeedsTrust } from '../../utils/files/document-link'
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ href?: string }>()
+const { href } = defineProps<{ href?: string }>()
 function follow(event: MouseEvent) {
-  if (!props.href) return
-  const url = new URL(props.href, location.href)
+  if (!href) return
+  const url = new URL(href, location.href)
   if (!documentLinkNeedsTrust(url.href, location.href)) return
   event.preventDefault()
   requestTrustedPreview(url.pathname.split('/').at(-1) || url.hostname, () => {

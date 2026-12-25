@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { segment, write } from '../../api/api'
 import type { NoteCanvasNode } from '../../api/types'
@@ -16,13 +16,13 @@ import EditorActions from './EditorActions.vue'
 
 // One note on the Notes page. It keeps its note while it is mounted: an editor that is left may
 // still give its last word.
-const props = defineProps<{ note: NoteCanvasNode }>()
+const { note } = defineProps<{ note: NoteCanvasNode }>()
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'))
 const { t } = useI18n()
 const { edits, workspace, shell, route } = useCanvasScene()
-const editor = ref<InstanceType<typeof NoteEditor>>()
-const owner = noteOwner(props.note.id)
-const agent = useAutomationEdit('note', () => props.note.id)
+const editor = useTemplateRef<InstanceType<typeof NoteEditor>>('editor')
+const owner = noteOwner(note.id)
+const agent = useAutomationEdit('note', () => note.id)
 const held = computed(() => !!agent.value?.active)
 
 function erase() {
@@ -32,7 +32,7 @@ function erase() {
     button: t('common.delete'),
     danger: true,
     submit: async () => {
-      await write('/api/notes/' + segment(props.note.id), 'DELETE')
+      await write('/api/notes/' + segment(note.id), 'DELETE')
       await workspace.sync().catch(notify.error)
     },
   })
@@ -41,19 +41,19 @@ function rename() {
   void confirmAction({
     title: t('panels.note.rename'),
     label: t('panels.note.title'),
-    value: props.note.title,
+    value: note.title,
     optional: true,
     maxlength: 200,
     button: t('common.save'),
     submit: async (title) => {
       if (held.value) return
-      edits.editNote(props.note.id, { title })
+      edits.editNote(note.id, { title })
       await edits.flushNotes()
     },
   })
 }
 useFeatureHeader(() => ({
-  title: props.note.title || t('panels.note.name'),
+  title: note.title || t('panels.note.name'),
   back: {
     label: t('panels.note.library'),
     onClick: () => route.parent(),
@@ -62,7 +62,7 @@ useFeatureHeader(() => ({
     kind: 'button',
     label: t('app.canvases'),
     icon: 'i-lucide-layout-grid',
-    onClick: () => void chooseCanvases({ kind: 'note', nodeId: props.note.id }),
+    onClick: () => void chooseCanvases({ kind: 'note', nodeId: note.id }),
   },
   more: [
     [

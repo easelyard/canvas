@@ -122,7 +122,7 @@ const sessions = shallowReactive(new Map<string, ShallowRef<SiteSession<AssetVie
  * page it was left on.
  */
 export function useSitePreview(
-  host: Ref<HTMLElement | undefined>,
+  host: Readonly<Ref<HTMLElement | null | undefined>>,
   view: () => { key: string; asset: AssetView; entry?: string },
 ) {
   const siteId = computed(() => `${activeInstance.value.base}\n${view().asset.id}`)

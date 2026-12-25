@@ -23,14 +23,19 @@ import PreviewStatus from './PreviewStatus.vue'
 // content font, with the app's own type around it. This module, and the player with it, loads only
 // when a recording is first shown. Read, it says its own size (`loaded`): its terminal at the size
 // terminal text has, with the controls under it, which a preview takes as an image's.
-const props = defineProps<{ path: string; title: string; size: number; readOnly?: boolean }>()
+const { readOnly, path, size } = defineProps<{
+  path: string
+  title: string
+  size: number
+  readOnly?: boolean
+}>()
 const emit = defineEmits<{
   download: []
   loaded: [width: number, height: number]
   failed: []
 }>()
 const { t, n } = useI18n()
-const host = ref<HTMLElement>()
+const host = useTemplateRef<HTMLElement>('host')
 /** Waiting to be played (`idle`), being read, playable, or not a recording this player can play. */
 const status = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 /** Recordings without a palette use Canvas's default. */
@@ -89,7 +94,7 @@ function frameSize(root: HTMLElement, cols: number, rows: number) {
   const width = term.offsetWidth,
     height = term.offsetHeight
   probe.remove()
-  return { width, height: height + (props.readOnly ? 0 : castControlBar) }
+  return { width, height: height + (readOnly ? 0 : castControlBar) }
 }
 async function load(play: boolean) {
   player?.dispose()
@@ -98,7 +103,7 @@ async function load(play: boolean) {
   const current = (request = new AbortController())
   status.value = 'loading'
   try {
-    const response = await apiFetch(props.path, { signal: current.signal })
+    const response = await apiFetch(path, { signal: current.signal })
     if (!response.ok) throw new Error(String(response.status))
     const text = await response.text()
     if (current !== request || !host.value) return
@@ -131,7 +136,7 @@ function mount(play: boolean, at?: number) {
     theme: 'auto/canvas',
     fit: 'both',
     terminalFontFamily: 'var(--content-font-family)',
-    controls: !props.readOnly,
+    controls: !readOnly,
     speed: speed.value,
     ...(at ? { startAt: at } : {}),
     ...(play ? { autoPlay: true } : { preload: true, poster: 'npt:0:01' }),
@@ -156,9 +161,9 @@ function show() {
   request?.abort()
   listed = ''
   status.value = 'idle'
-  if (props.size <= castPreloadBytes) void load(false)
+  if (size <= castPreloadBytes) void load(false)
 }
-watch([host, () => props.path], ([element]) => element && show(), { flush: 'post' })
+watch([host, () => path], ([element]) => element && show(), { flush: 'post' })
 onBeforeUnmount(() => {
   request?.abort()
   player?.dispose()

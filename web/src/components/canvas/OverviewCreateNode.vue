@@ -7,7 +7,7 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 const { t } = useI18n()
 
-const props = defineProps<{
+const { id, data } = defineProps<{
   id: string
   data: {
     runtimeId: string
@@ -17,9 +17,9 @@ const props = defineProps<{
   }
 }>()
 const { windows } = useCanvasScene()
-const pending = computed(() => windows.creating.has(props.id))
+const pending = computed(() => windows.creating.has(id))
 function create() {
-  const { runtimeId, nativeSpaceId } = props.data
+  const { runtimeId, nativeSpaceId } = data
   if (nativeSpaceId) windows.createWindow(runtimeId, nativeSpaceId)
   else windows.createSpace(runtimeId)
 }

@@ -11,9 +11,9 @@ import SettingNumber from './SettingNumber.vue'
 import SettingRow from './SettingRow.vue'
 
 // How many versions each Asset file keeps, for the whole instance; off keeps every version.
-const props = defineProps<{ settings: GlobalSettings }>()
+const { settings } = defineProps<{ settings: GlobalSettings }>()
 const { t, n } = useI18n()
-const saved = computed(() => props.settings.assetVersionLimit)
+const saved = computed(() => settings.assetVersionLimit)
 // Switching the limit off keeps the last number; a new saved limit replaces the draft.
 const draft = ref<number>()
 function restore() {

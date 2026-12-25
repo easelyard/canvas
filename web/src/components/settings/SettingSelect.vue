@@ -5,10 +5,14 @@ import { settingsSelect } from '../../utils/settings/settings-field'
 import SettingRow from './SettingRow.vue'
 
 // A settings row that chooses one of a few values.
-const props = defineProps<{ label: string; items: { value: T; label: string }[]; code?: boolean }>()
+const { items } = defineProps<{
+  label: string
+  items: { value: T; label: string }[]
+  code?: boolean
+}>()
 const value = defineModel<T>({ required: true })
 // USelect cannot infer its value from a type parameter.
-const options = computed<{ value: string; label: string }[]>(() => props.items)
+const options = computed<{ value: string; label: string }[]>(() => items)
 </script>
 
 <template>

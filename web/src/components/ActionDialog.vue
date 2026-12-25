@@ -13,25 +13,31 @@ import type { ActionRequest } from '../composables/dialogs'
 
 // A confirmation, optionally with one name field, and optionally a second way to go on. It runs
 // the request's actions itself.
-const props = defineProps<ActionRequest>()
+const {
+  value: initialValue,
+  submit: submitAction,
+  remember,
+  alternative,
+  label,
+} = defineProps<ActionRequest>()
 const emit = defineEmits<{ close: [done: boolean] }>()
 const { t } = useI18n()
 const checked = ref(false)
 const formId = useId()
-const value = ref(props.value || '')
+const value = ref(initialValue || '')
 const { busy, error, run } = useSubmit()
 async function submit() {
-  if (await run(() => props.submit(value.value.trim()))) {
-    if (checked.value) props.remember?.save()
+  if (await run(() => submitAction(value.value.trim()))) {
+    if (checked.value) remember?.save()
     emit('close', true)
   }
 }
 async function alternate() {
-  if (props.alternative && (await run(() => props.alternative!.submit()))) emit('close', true)
+  if (alternative && (await run(() => alternative!.submit()))) emit('close', true)
 }
 /** With a name field the form submits; a plain confirmation acts on the button itself. */
 function confirm() {
-  if (!props.label) void submit()
+  if (!label) void submit()
 }
 </script>
 

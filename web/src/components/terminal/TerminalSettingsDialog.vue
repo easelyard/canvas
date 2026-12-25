@@ -10,14 +10,14 @@ import {
 } from '../../composables/terminal/terminal-settings'
 
 // One dialog edits either one window's overrides (inheriting defaults) or the browser defaults.
-const props = defineProps<{ open: boolean; defaultsMode?: boolean }>()
+const { defaultsMode } = defineProps<{ open: boolean; defaultsMode?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const settings = defineModel<TerminalOverrides>({ default: () => ({}) })
 const defaults = useTerminalDefaults()
 const { t } = useI18n()
 provideSegmentedFit()
 function update(value: TerminalOverrides) {
-  if (props.defaultsMode) defaults.value = { ...defaults.value, ...value }
+  if (defaultsMode) defaults.value = { ...defaults.value, ...value }
   else settings.value = value
 }
 </script>
@@ -25,7 +25,7 @@ function update(value: TerminalOverrides) {
 <template>
   <UModal
     v-if="open"
-    :open="true"
+    open
     :title="t(defaultsMode ? 'terminal.settings.defaults' : 'terminal.settings.title')"
     :ui="{ content: 'terminal-settings-dialog [--dialog-width:28rem]' }"
     @update:open="

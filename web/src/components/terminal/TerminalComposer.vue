@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TerminalRef } from '../../../../shared/ids'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { sectionAt } from '../../../../shared/sections'
 import { useI18n } from 'vue-i18n'
 import NoteEditor from '../notes/NoteEditor.vue'
@@ -20,7 +20,7 @@ import type { TerminalStatus } from '../../composables/terminal/terminal-session
 import { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
 import { notify } from '../../composables/notify'
 
-const props = defineProps<{
+const { target, status, canSend, readOnly, mobile, terminal } = defineProps<{
   target: TerminalRef
   terminal?: TerminalHandle
   status: TerminalStatus
@@ -30,30 +30,27 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
-const composer = useComposer(() => props.target)
-const owner = computed(() => composerOwner(props.target))
-const editor = ref<InstanceType<typeof NoteEditor>>()
-const dropDown = ref<InstanceType<typeof TerminalDropDown>>()
+const composer = useComposer(() => target)
+const owner = computed(() => composerOwner(target))
+const editor = useTemplateRef<InstanceType<typeof NoteEditor>>('editor')
+const dropDown = useTemplateRef<InstanceType<typeof TerminalDropDown>>('dropDown')
 const storing = ref(false)
 /** This draft is being stored or sent. */
-const busy = computed(() => storing.value || props.status.composerSending)
-const ready = computed(
-  () => props.canSend && !props.readOnly && !busy.value && !editor.value?.pending,
-)
+const busy = computed(() => storing.value || status.composerSending)
+const ready = computed(() => canSend && !readOnly && !busy.value && !editor.value?.pending)
 // On mobile the terminal keyboard controller moves the system IME into the editor in place;
 // a tap on the editor asks for it again after it was refused.
 function claimKeyboard() {
   const element = editor.value?.element()
-  if (!props.readOnly && props.mobile && element)
-    props.terminal?.composerKeyboard(element, () => emit('close'))
+  if (!readOnly && mobile && element) terminal?.composerKeyboard(element, () => emit('close'))
 }
 /** The file picker borrows the foreground, not the open keyboard. */
-const holdKeyboard = () => props.terminal?.holdKeyboardForPicker()
+const holdKeyboard = () => terminal?.holdKeyboardForPicker()
 function change(content: string, base: string) {
   // The word an editor still composes when its window closes has nowhere to go.
-  if (props.terminal?.closed()) return
-  editComposer(props.target, content, base)
-  props.terminal?.composerEdited()
+  if (terminal?.closed()) return
+  editComposer(target, content, base)
+  terminal?.composerEdited()
 }
 async function send(offset: number) {
   if (!ready.value) return
@@ -62,17 +59,17 @@ async function send(offset: number) {
   const content = composer.value.content,
     selected = sectionAt(content, offset)
   if (!composerHasContent(selected.text)) return
-  const release = props.terminal?.holdInput()
+  const release = terminal?.holdInput()
   storing.value = true
   try {
-    const view = await flushComposer(props.target)
-    if (!editor.value || props.readOnly || !props.canSend) return
+    const view = await flushComposer(target)
+    if (!editor.value || readOnly || !canSend) return
     if (!view?.id || view.content !== content || composer.value.content !== content) {
       notify.error(t('terminal.upload.errors.draftChanged'))
       return
     }
     editor.value.expectClear(selected)
-    props.terminal?.sendComposer(
+    terminal?.sendComposer(
       view.id,
       view.version,
       selected.start,
@@ -87,15 +84,15 @@ async function send(offset: number) {
   }
 }
 watch(
-  () => props.status.composerError,
+  () => status.composerError,
   (error) => {
     if (error) editor.value?.expectClear()
   },
 )
 watch(
-  () => props.readOnly,
+  () => readOnly,
   (held) => {
-    if (held && props.mobile) props.terminal?.composerKeyboard()
+    if (held && mobile) terminal?.composerKeyboard()
   },
 )
 function keydown(event: KeyboardEvent) {
@@ -109,10 +106,8 @@ function keydown(event: KeyboardEvent) {
 onMounted(() => {
   void nextTick(() => {
     if (
-      props.readOnly ||
-      (props.mobile &&
-        !props.status.keyboardRequested &&
-        composerHasContent(composer.value.content))
+      readOnly ||
+      (mobile && !status.keyboardRequested && composerHasContent(composer.value.content))
     )
       return
     claimKeyboard()
@@ -120,7 +115,7 @@ onMounted(() => {
   })
 })
 // By now the editor has given its last word.
-onUnmounted(() => saveComposer(props.target))
+onUnmounted(() => saveComposer(target))
 defineExpose({
   claimKeyboard,
   focus: () => editor.value?.resume(),

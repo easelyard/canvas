@@ -15,7 +15,7 @@ import SegmentedControl from '../SegmentedControl.vue'
 import DraftField from './DraftField.vue'
 
 // One runtime of the connection being edited.
-const props = defineProps<{
+const { disabled, autofocus } = defineProps<{
   health?: RuntimeHealth
   /** Start in the name, with its text selected. */
   autofocus?: boolean
@@ -31,7 +31,7 @@ const kinds = computed(() =>
   (['hc', 'herdr'] as const).map((value) => ({
     value,
     label: runtimeKind(value),
-    disabled: props.disabled,
+    disabled: disabled,
   })),
 )
 /** A runtime that still has its kind's default name takes the new kind's. */
@@ -44,7 +44,7 @@ const kind = computed({
   },
 })
 function selectText({ target }: FocusEvent) {
-  if (props.autofocus && target instanceof HTMLInputElement) target.select()
+  if (autofocus && target instanceof HTMLInputElement) target.select()
 }
 </script>
 

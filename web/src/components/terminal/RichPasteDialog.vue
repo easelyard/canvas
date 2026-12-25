@@ -16,7 +16,7 @@ import { sectionBreaks, splitRules } from '../../../../shared/sections'
 import { MAX_PASTE_PARTS, MAX_UPLOAD_BEGIN_BYTES } from '../../../../shared/paste'
 
 const NoteRenderer = defineAsyncComponent(() => import('../notes/NoteRenderer.vue'))
-const props = defineProps<{
+const { room, paste } = defineProps<{
   paste: RichPaste
   /** How much text a note has room for; without it, the paste goes to a terminal. */
   room?: number
@@ -27,11 +27,11 @@ const markdown = ref(true)
 const keep = ref(true)
 const split = ref(false)
 const attachments = ref<RichPasteOptions['attachments']>('markdown')
-const inNote = props.room !== undefined
-const canConvert = JSON.stringify(props.paste.markdown) !== JSON.stringify(props.paste.plain)
+const inNote = room !== undefined
+const canConvert = JSON.stringify(paste.markdown) !== JSON.stringify(paste.plain)
 // These ids are for the preview alone: files upload once the paste is confirmed.
 const chips = inNote
-  ? props.paste.attachments.map(({ name }) => ({ id: uuid(), filename: name }))
+  ? paste.attachments.map(({ name }) => ({ id: uuid(), filename: name }))
   : undefined
 function setMarkdown(value: boolean | 'indeterminate') {
   const enabled = value === true
@@ -45,7 +45,7 @@ const attachmentItems = computed(() => [
 ])
 const result = computed(() =>
   buildRichPaste(
-    props.paste,
+    paste,
     {
       text: markdown.value ? 'markdown' : 'plain',
       attachments: inNote ? (keep.value ? 'path' : 'skip') : attachments.value,
@@ -62,8 +62,7 @@ const error = computed(() => {
   const value = result.value
   if (value.missing)
     return t(inNote ? 'terminal.richPaste.missingEditor' : 'terminal.richPaste.missing')
-  if (props.room !== undefined)
-    return preview.value.length > props.room ? t('panels.note.tooLong') : ''
+  if (room !== undefined) return preview.value.length > room ? t('panels.note.tooLong') : ''
   const message = {
     type: 'upload-begin',
     id: '00000000-0000-0000-0000-000000000000',

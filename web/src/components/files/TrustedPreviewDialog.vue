@@ -8,7 +8,7 @@ const { t } = useI18n()
 <template>
   <CanvasModal
     v-if="trustedPreviewRequest"
-    :open="true"
+    open
     :title="t('panels.preview.trustTitle')"
     :description="t('panels.preview.trustDescription')"
     @update:open="

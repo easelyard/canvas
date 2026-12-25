@@ -8,7 +8,9 @@ import { useCardSurface } from '../../composables/canvas/card-surface'
 import ZoomStepper from '../ZoomStepper.vue'
 import type { ZoomReset } from '../../composables/canvas/content-zoom-menu'
 
-const props = defineProps<{ label: string; mobile?: boolean; disabled?: boolean } & ZoomReset>()
+const { mobile } = defineProps<
+  { label: string; mobile?: boolean; disabled?: boolean } & ZoomReset
+>()
 const zoom = defineModel<number>({ required: true })
 const { n } = useI18n()
 const trigger = useTemplateRef('trigger'),
@@ -17,7 +19,7 @@ const percentage = computed(() => n(zoom.value / 100, { style: 'percent' }))
 // A zoom opened by pointer never moves focus: the terminal keeps it, and so does the IME.
 const { open, surface } = useCardSurface({
   trigger,
-  mobile: () => !!props.mobile,
+  mobile: () => !!mobile,
   content: { side: 'bottom', align: 'end', sideOffset: 6, collisionPadding: 8 },
   keepFocus: () => pointer.value,
 })

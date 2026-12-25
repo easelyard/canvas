@@ -12,8 +12,8 @@ import {
   notificationSurface,
 } from '../../composables/notifications/notification-surface'
 
-const props = defineProps<{ portal?: HTMLElement }>()
-const target = computed(() => notificationSurface.value || props.portal || document.body)
+const { portal } = defineProps<{ portal?: HTMLElement }>()
+const target = computed(() => notificationSurface.value || portal || document.body)
 let host: HTMLElement | undefined
 let placed = false
 let movement: Animation | undefined

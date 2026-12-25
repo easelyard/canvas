@@ -17,7 +17,7 @@ import FeatureFailure from '../feature/FeatureFailure.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import WindowPickerTree from '../workspace/WindowPickerTree.vue'
 
-const props = defineProps<{ session: AutomationSessionView }>()
+const { session } = defineProps<{ session: AutomationSessionView }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
@@ -36,15 +36,13 @@ const searchLabel = computed(() =>
   ),
 )
 const level = ref('read')
-const options = computed(() =>
-  levels(props.session, kind.value).filter((v) => v.value !== 'default'),
-)
+const options = computed(() => levels(session, kind.value).filter((v) => v.value !== 'default'))
 const page = ref(1)
 const size = 15
 const { result, pending, failure, refresh } = useAssetPage(() =>
   kind.value === 'asset' ? { page: page.value, size, order: 'updated' } : undefined,
 )
-watch([kind, () => props.session.preset], () => {
+watch([kind, () => session.preset], () => {
   selected.value = []
   page.value = 1
   search.value = ''
@@ -65,15 +63,14 @@ const choices = computed(() => {
     .map((item) => ({ label: item.name, value: item.id }))
 })
 const existing = computed(
-  () =>
-    new Set(props.session.terminals.filter((item) => item.access).map((item) => item.terminalId)),
+  () => new Set(session.terminals.filter((item) => item.access).map((item) => item.terminalId)),
 )
 async function add() {
   if (!selected.value.length) return
   const type = kind.value
   const access = level.value
   const saved = await run(async () => {
-    for (const id of selected.value) await saveLevel(props.session.id, type, id, access)
+    for (const id of selected.value) await saveLevel(session.id, type, id, access)
   })
   if (saved) emit('close')
 }
@@ -81,7 +78,7 @@ async function add() {
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t('automation.grantDialog.title')"
     :dismissible="!busy"
     :close="{ disabled: busy }"

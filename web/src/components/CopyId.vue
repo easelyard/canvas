@@ -7,13 +7,13 @@ import { copyText } from '../composables/clipboard'
 
 // A record's id, shown as it is and copied by a click: quiet until hovered, and a check says the
 // copy landed before it fades back. The click never reaches a row that leads somewhere else.
-const props = defineProps<{ id: string; label?: string }>()
+const { id, label: providedLabel } = defineProps<{ id: string; label?: string }>()
 const { t } = useI18n()
 const { isPending: copied, start } = useTimeout(1200, { controls: true, immediate: false })
 async function copy() {
-  if (await copyText(props.id, {}, { quiet: true })) start()
+  if (await copyText(id, {}, { quiet: true })) start()
 }
-const label = computed(() => props.label ?? t('common.copyId'))
+const label = computed(() => providedLabel ?? t('common.copyId'))
 </script>
 
 <template>

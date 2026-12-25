@@ -3,14 +3,14 @@ import { computed } from 'vue'
 import type { TerminalSnapshot } from '../../api/types'
 import { windowTerminalTitle } from '../../utils/workspace/window-title'
 
-const props = defineProps<{
+const { window, paneId, description } = defineProps<{
   window: Pick<TerminalSnapshot, 'name' | 'panes'>
   paneId?: string
   description?: string
 }>()
-const terminalTitle = computed(() => windowTerminalTitle(props.window, props.paneId))
+const terminalTitle = computed(() => windowTerminalTitle(window, paneId))
 const title = computed(() =>
-  [props.window.name, terminalTitle.value, props.description].filter(Boolean).join('\n'),
+  [window.name, terminalTitle.value, description].filter(Boolean).join('\n'),
 )
 </script>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends { id: string; name: string }">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import {
   useSortable,
   insertNodeAt,
@@ -11,15 +11,15 @@ import { orderedItems } from '../../composables/workspace/sidebar-order'
 import { useI18n } from 'vue-i18n'
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ items: T[]; handle?: string }>()
+const { items, handle } = defineProps<{ items: T[]; handle?: string }>()
 const emit = defineEmits<{ reorder: [ids: string[]] }>()
 const { t } = useI18n()
-const root = ref<HTMLElement>(),
+const root = useTemplateRef<HTMLElement>('root'),
   announcement = ref('')
 function changed(proposed: string[], moved: string) {
-  const ids = orderedItems(props.items, proposed).map((item) => item.id)
+  const ids = orderedItems(items, proposed).map((item) => item.id)
   emit('reorder', ids)
-  const item = props.items.find((item) => item.id === moved)
+  const item = items.find((item) => item.id === moved)
   if (item)
     announcement.value = t('app.itemReordered', {
       name: item.name,
@@ -31,7 +31,7 @@ const reducedMotion = useReducedMotion()
 const sortableOptions: UseSortableOptions & { supportPointer: boolean } = {
   animation: reducedMotion.value ? 0 : 150,
   direction: 'vertical',
-  handle: props.handle,
+  handle: handle,
   delay: 200,
   delayOnTouchOnly: true,
   // Native touchmove keeps scrolling available until the long press starts a drag.
@@ -50,7 +50,7 @@ const sortableOptions: UseSortableOptions & { supportPointer: boolean } = {
       .filter(Boolean)
     // Restore Sortable's temporary DOM move; Vue applies the keyed order.
     const id = event.item.dataset.orderId!,
-      index = props.items.findIndex((item) => item.id === id)
+      index = items.findIndex((item) => item.id === id)
     removeNode(event.item)
     if (index < 0) return
     insertNodeAt(event.from, event.item, index)
@@ -59,7 +59,7 @@ const sortableOptions: UseSortableOptions & { supportPointer: boolean } = {
 }
 const sortable = useSortable(
   root,
-  computed(() => props.items),
+  computed(() => items),
   sortableOptions,
 )
 watch(reducedMotion, (value) => sortable.option('animation', value ? 0 : 150))
@@ -74,7 +74,7 @@ function keydown(event: KeyboardEvent) {
   )
     return
   const element = (event.target as HTMLElement).closest<HTMLElement>('[data-order-id]')
-  const ids = props.items.map((item) => item.id),
+  const ids = items.map((item) => item.id),
     from = ids.indexOf(element?.dataset.orderId || '')
   if (from < 0) return
   event.preventDefault()

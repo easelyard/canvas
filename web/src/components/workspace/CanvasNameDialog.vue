@@ -14,18 +14,18 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import type { Canvas } from '../../api/types'
 
 // Names a new canvas or renames one. Closes with the id of a canvas it created.
-const props = defineProps<{ canvas?: Canvas }>()
+const { canvas } = defineProps<{ canvas?: Canvas }>()
 const emit = defineEmits<{ close: [created?: string] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const formId = useId()
-const name = ref(props.canvas?.name || '')
+const name = ref(canvas?.name || '')
 const { busy, error, run } = useSubmit()
 async function submit() {
   let created: string | undefined
   const saved = await run(async () => {
     const body = { name: name.value.trim() }
-    if (props.canvas) await write(`/api/canvases/${segment(props.canvas.id)}`, 'PATCH', body)
+    if (canvas) await write(`/api/canvases/${segment(canvas.id)}`, 'PATCH', body)
     else created = (await write<Canvas>('/api/canvases', 'POST', { ...body, nodes: [] })).id
     await workspace.sync().catch(notify.error)
   })

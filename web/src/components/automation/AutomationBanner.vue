@@ -11,7 +11,7 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 import type { TerminalRef } from '../../../../shared/ids'
 import type { Edit } from '../../../../shared/operations'
 
-const props = defineProps<{
+const { compact, terminal, edit } = defineProps<{
   terminal?: TerminalRef
   edit?: Edit
   readOnly?: boolean
@@ -20,9 +20,8 @@ const props = defineProps<{
 const { t } = useI18n()
 const automation = useAutomation()
 const touch = useMobileLayout()
-const buttonSize = computed(() => (touch.value && !props.compact ? 'md' : 'xs'))
+const buttonSize = computed(() => (touch.value && !compact ? 'md' : 'xs'))
 const banner = computed(() => {
-  const { terminal, edit, compact } = props
   // A session card supplies only its own held terminal, even when no window is mounted.
   if (compact && terminal)
     return {

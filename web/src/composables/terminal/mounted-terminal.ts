@@ -15,7 +15,7 @@ export type MountedTerminal = ReturnType<typeof useMountedTerminal>
 
 /** The terminal a card shows in `host`: whether it may be there, its handle and its status. */
 export function useMountedTerminal(
-  host: Readonly<Ref<HTMLElement | undefined>>,
+  host: Readonly<Ref<HTMLElement | null | undefined>>,
   data: () => TerminalData,
   settings: Readonly<Ref<TerminalSettings>>,
 ) {

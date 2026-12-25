@@ -8,7 +8,7 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import { noteColor } from '../../utils/status'
 
-const props = defineProps<{
+const { mobile } = defineProps<{
   color: NoteColor
   disabled: boolean
   mobile: boolean
@@ -21,7 +21,7 @@ const trigger = useTemplateRef('trigger')
 // Below the header's start, so the open picker never covers the title.
 const { open, surface } = useCardSurface({
   trigger,
-  mobile: () => props.mobile,
+  mobile: () => mobile,
   content: { side: 'bottom', align: 'start', sideOffset: 6 },
 })
 function pick(color: NoteColor) {

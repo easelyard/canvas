@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { watchOnce } from '@vueuse/core'
 import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import { useI18n } from 'vue-i18n'
@@ -8,7 +8,7 @@ import { officeBytes, officeLimit } from '../../utils/files/office'
 import PreviewStatus from './PreviewStatus.vue'
 import frame from './office-frame.html?raw'
 
-const props = defineProps<{
+const { filename, size, path } = defineProps<{
   path: string
   filename: string
   size: number
@@ -17,10 +17,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ download: []; escape: []; step: [offset: -1 | 1] }>()
 const { t } = useI18n()
-const format = props.filename.split('.').pop()!.toLowerCase()
-const host = ref<HTMLElement>()
+const format = filename.split('.').pop()!.toLowerCase()
+const host = useTemplateRef<HTMLElement>('host')
 const source = ref('')
-const tooLarge = props.size > officeLimit
+const tooLarge = size > officeLimit
 const state = ref<'loading' | 'ready' | 'failed'>(tooLarge ? 'failed' : 'loading')
 const controller = new AbortController()
 const channel = new MessageChannel()
@@ -40,7 +40,7 @@ async function load() {
     import('vue-demi/lib/index.iife.js?raw'),
     renderer,
     format.startsWith('xls') ? import('@vue-office/excel/lib/index.css?raw') : undefined,
-    apiFetch(props.path, { signal: controller.signal }),
+    apiFetch(path, { signal: controller.signal }),
   ])
   if (!response.ok || Number(response.headers.get('content-length')) > officeLimit)
     throw new Error()

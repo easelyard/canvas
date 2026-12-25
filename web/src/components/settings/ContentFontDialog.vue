@@ -26,7 +26,7 @@ const sample =
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="t('settings.contentFont')"
     :ui="{ content: '[--dialog-width:28rem]' }"
     @update:open="(open) => open || emit('close')"

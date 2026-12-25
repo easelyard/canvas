@@ -28,15 +28,22 @@ import RuntimeFields from './RuntimeFields.vue'
 
 // A connection is a machine; its runtimes are the terminal services on it. Once saved, a machine
 // that has to pair is shown its link.
-const props = defineProps<{ connection?: Connection; newRuntime?: boolean; runtimeId?: string }>()
+const {
+  connection: initialConnection,
+  runtimeId,
+  newRuntime,
+} = defineProps<{
+  connection?: Connection
+  newRuntime?: boolean
+  runtimeId?: string
+}>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const formId = useId()
-const { connection, runtimes, addRuntime, valid, sameEndpoints, save } = useConnectionDraft(
-  props.connection,
-)
-const { health, status, retry } = useConnectionProbe(props.connection, () => sameEndpoints.value)
+const { connection, runtimes, addRuntime, valid, sameEndpoints, save } =
+  useConnectionDraft(initialConnection)
+const { health, status, retry } = useConnectionProbe(initialConnection, () => sameEndpoints.value)
 const { busy, error, run } = useSubmit()
 provideSegmentedFit()
 const problems = computed(() => connectionProblems(connection))
@@ -56,11 +63,11 @@ const transports = computed(() =>
 )
 
 /** The runtime whose name is edited first. */
-const focused = ref(props.runtimeId)
+const focused = ref(runtimeId)
 function add() {
   focused.value = addRuntime()
 }
-if (props.newRuntime) add()
+if (newRuntime) add()
 function remove(runtime: RuntimeDraft) {
   const drop = () => {
     runtimes.value = runtimes.value.filter(({ key }) => key !== runtime.key)
@@ -84,7 +91,7 @@ async function submit() {
   <PairingDialog v-if="pairingUrl" :url="pairingUrl" @close="emit('close')" />
   <UModal
     v-else
-    :title="t(props.connection ? 'app.editConnection' : 'app.addConnection')"
+    :title="t(initialConnection ? 'app.editConnection' : 'app.addConnection')"
     :dismissible="!busy"
     :close="{ disabled: busy }"
     :ui="{ content: 'connection-modal [--dialog-width:30rem]' }"

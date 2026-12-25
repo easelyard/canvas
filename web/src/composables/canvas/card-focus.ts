@@ -147,7 +147,7 @@ export function useCardViews() {
  * control that opened it (useDocumentFocus), while this page has focus. A frame in the card (a
  * captured app, a site) holds focus for this page: the page's window is blurred meanwhile.
  */
-export function useCardActive(root: Ref<HTMLElement | undefined>) {
+export function useCardActive(root: Readonly<Ref<HTMLElement | null | undefined>>) {
   const { focusedElement, contentFocused } = useDocumentFocus()
   return computed(
     () =>

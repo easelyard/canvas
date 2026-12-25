@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FileMode, ReadingPosition } from '../../composables/files/file-view'
 import { useReadingPosition } from '../../composables/files/reading-position'
@@ -8,16 +8,20 @@ import { processCodePreview } from '../../utils/files/code-preview'
 import type { CodePreviewResult } from '../../utils/files/code-preview-language'
 
 // A text file as it is written, formatted and highlighted in a worker when the view asks for it.
-const props = defineProps<{ text: string; filename: string; reading?: ReadingPosition }>()
+const { reading, text, filename } = defineProps<{
+  text: string
+  filename: string
+  reading?: ReadingPosition
+}>()
 const view = defineModel<FileMode>('view', { required: true })
 const emit = defineEmits<{ reading: [position: ReadingPosition] }>()
 const { t } = useI18n()
-const element = ref<HTMLElement>()
-const content = ref<HTMLElement>()
+const element = useTemplateRef<HTMLElement>('element')
+const content = useTemplateRef<HTMLElement>('content')
 useReadingPosition(
   element,
   content,
-  () => props.reading,
+  () => reading,
   (position) => emit('reading', position),
 )
 const code = shallowRef<CodePreviewResult>()
@@ -25,12 +29,7 @@ const processing = ref(false)
 const warn = (format: boolean) =>
   notify.warning(t(format ? 'panels.preview.formatFailed' : 'panels.preview.highlightFailed'))
 watch(
-  [
-    () => props.text,
-    () => props.filename,
-    () => view.value.formatted,
-    () => view.value.highlighted,
-  ],
+  [() => text, () => filename, () => view.value.formatted, () => view.value.highlighted],
   async ([text, filename, format, highlight], [previousText], onCleanup) => {
     const controller = new AbortController()
     const { signal } = controller

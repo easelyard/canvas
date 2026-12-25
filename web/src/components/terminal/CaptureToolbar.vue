@@ -9,7 +9,7 @@ import { useSubmit } from '../../composables/submit'
 import type { CapturedApp } from '../../composables/terminal/capture'
 
 // Names the app a window's program serves, switches between the two, opens it apart or stops it.
-const props = defineProps<{
+const { app, showing, locked } = defineProps<{
   app: CapturedApp
   /** The app is what the card shows now. */
   showing: boolean
@@ -22,20 +22,20 @@ const emit = defineEmits<{ show: []; hide: []; open: []; stopped: [] }>()
 const { t } = useI18n()
 const { busy, error, run } = useSubmit()
 async function stop() {
-  if (await run(() => write(`/api/captured-apps/${props.app.id}/stop`, 'POST', {}))) emit('stopped')
+  if (await run(() => write(`/api/captured-apps/${app.id}/stop`, 'POST', {}))) emit('stopped')
 }
 const actions = computed(() => [
-  props.showing
+  showing
     ? {
         label: t('terminal.capture.terminal'),
         icon: 'i-lucide-terminal',
-        disabled: props.locked,
+        disabled: locked,
         onClick: () => emit('hide'),
       }
     : {
         label: t('terminal.capture.app'),
         icon: 'i-lucide-globe',
-        disabled: props.locked,
+        disabled: locked,
         onClick: () => emit('show'),
       },
   {

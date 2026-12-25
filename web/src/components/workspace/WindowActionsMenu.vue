@@ -16,23 +16,23 @@ import TerminalSettingsDialog from '../terminal/TerminalSettingsDialog.vue'
 
 // A window's row in Connections: the same actions its card's … menu offers, from one definition
 // (useWindowActions), so a window reads and behaves the same wherever it is listed.
-const props = defineProps<{ window: TerminalRef }>()
+const { window } = defineProps<{ window: TerminalRef }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace } = scene
 const open = ref(false)
-const terminal = computed(() => workspace.terminalFor(props.window.terminalId))
+const terminal = computed(() => workspace.terminalFor(window.terminalId))
 const { overrides } = useTerminalSettings(() =>
-  terminalIdentityKey(activeInstance.value.id, props.window.terminalId),
+  terminalIdentityKey(activeInstance.value.id, window.terminalId),
 )
 const settingsOpen = ref(false)
 const actions = useWindowActions(
   scene,
-  () => props.window,
+  () => window,
   () => ({
     available: isReachable(terminal.value?.listing),
     closed: !terminal.value,
-    scannable: open.value && hasLiveTerminal(props.window.terminalId),
+    scannable: open.value && hasLiveTerminal(window.terminalId),
   }),
   () => {
     settingsOpen.value = true

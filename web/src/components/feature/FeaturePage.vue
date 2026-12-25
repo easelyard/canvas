@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 
 // A Feature's list: one scrolling column, with an optional compact bar (a terminal's Assets list)
 // and a footer when it pages. Global Assets and Automation pages merge their bar into the
@@ -13,7 +13,7 @@ defineProps<{
   title?: string
   compact?: boolean
 }>()
-const scroller = ref<HTMLElement>()
+const scroller = useTemplateRef<HTMLElement>('scroller')
 defineExpose({ scroller })
 </script>
 

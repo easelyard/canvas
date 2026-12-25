@@ -6,9 +6,9 @@ import { useAutomationSessions } from '../composables/automation/automation'
 
 // The sessions, or one of them. The list stays read while one is open: it opens with what its card
 // showed, and leaving it comes back to the same page of the list.
-const props = defineProps<{ focus?: string; objectId?: string }>()
+const { focus } = defineProps<{ focus?: string; objectId?: string }>()
 const { page, size, result, pending, failure, refresh } = useAutomationSessions()
-const listed = computed(() => result.value?.items.find((session) => session.id === props.focus))
+const listed = computed(() => result.value?.items.find((session) => session.id === focus))
 </script>
 
 <template>

@@ -4,9 +4,9 @@ import { NodeViewWrapper, type NodeViewProps } from '@tiptap/vue-3'
 import NoteFileChip from './NoteFileChip.vue'
 import type { Attachment } from '../../api/types'
 
-const props = defineProps<NodeViewProps>()
+const { extension, node } = defineProps<NodeViewProps>()
 const attachment = computed<Pick<Attachment, 'id' | 'filename'> | undefined>(() =>
-  props.extension.options.attachments().find((item: Attachment) => item.id === props.node.attrs.id),
+  extension.options.attachments().find((item: Attachment) => item.id === node.attrs.id),
 )
 </script>
 

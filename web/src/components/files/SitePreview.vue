@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { AssetView } from '../../../../shared/assets'
@@ -9,7 +9,7 @@ import PreviewStatus from './PreviewStatus.vue'
 // An Asset's site, running on its own origin, with a path bar and its own history. Its new tab is
 // the site itself, served by that origin's worker, which no longer holds a reference to Canvas once
 // it has the site. While the browser refuses the preview, it says why and offers the files instead.
-const props = defineProps<{
+const { frameKey, asset, entry } = defineProps<{
   asset: AssetView
   /** The page to open, else the one the site opens at. */
   entry?: string
@@ -17,13 +17,13 @@ const props = defineProps<{
   frameKey: string
 }>()
 const { t } = useI18n()
-const host = ref<HTMLElement>()
+const host = useTemplateRef<HTMLElement>('host')
 const { state, location, retry, back, forward, reload, newTab } = useSitePreview(host, () => ({
-  key: props.frameKey,
-  asset: props.asset,
-  entry: props.entry,
+  key: frameKey,
+  asset: asset,
+  entry: entry,
 }))
-const single = computed(() => props.asset.files.length === 1)
+const single = computed(() => asset.files.length === 1)
 </script>
 
 <template>

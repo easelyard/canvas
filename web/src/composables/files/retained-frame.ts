@@ -49,7 +49,7 @@ function destroy(key: string) {
 }
 
 export function useRetainedFrame(
-  host: Ref<HTMLElement | undefined>,
+  host: Readonly<Ref<HTMLElement | null | undefined>>,
   spec: () => RetainedFrame | undefined,
 ) {
   const owner = Symbol('frame owner')

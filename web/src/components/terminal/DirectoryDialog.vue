@@ -16,7 +16,7 @@ function openChanged(open: boolean) {
   <UModal
     v-if="directoryRequest"
     :key="directoryRequest.id"
-    :open="true"
+    open
     :title="t(directoryRequest.uri ? 'panels.directory.title' : 'panels.directory.working')"
     :ui="{
       content: 'directory-modal overflow-auto [--dialog-width:28rem]',

@@ -22,7 +22,7 @@ import { provenanceIcons } from '../../utils/files/provenance'
 
 // Every Asset as one timeline, newest first, a page at a time. A terminal's list shows the same
 // rows for one window. Each Asset is one row that folds, as a tree or as icons.
-const props = defineProps<{
+const { since, window, focus, compact } = defineProps<{
   /** Only this terminal's Assets; uploads here belong to it. */
   window?: Required<AssetAssociation>
   /** Each request reveals the row, including another visit to the same Asset. */
@@ -36,18 +36,18 @@ const props = defineProps<{
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const folders = useAssetFolders()
-const frame = ref<InstanceType<typeof FeaturePage>>()
+const frame = useTemplateRef<InstanceType<typeof FeaturePage>>('frame')
 // The skeleton shows once the surface has waited long enough, counting from when it opened: a
 // chunk that took part of the wait leaves only the rest, and a quick answer never flashes one.
-const skeletonDelay = Math.max(0, 150 - (props.since ? Date.now() - props.since : 0))
+const skeletonDelay = Math.max(0, 150 - (since ? Date.now() - since : 0))
 
 const timeline = useAssetTimeline({
-  window: () => props.window,
-  focus: () => props.focus,
+  window: () => window,
+  focus: () => focus,
   scroller: () => frame.value?.scroller,
 })
 const { order, size, display, result, list, roots, pending, failure, page, filter } = timeline
-const uploads = useAssetUploads(() => props.window)
+const uploads = useAssetUploads(() => window)
 const { progress, failure: uploadFailure } = uploads
 
 const anyOpen = computed(() => roots.value.some(({ asset, root }) => folders.isOpen(asset, root)))
@@ -104,7 +104,7 @@ const { open: filterOpen, surface: filterSurface } = useCardSurface({
 })
 
 useFeatureHeader(() =>
-  props.compact
+  compact
     ? undefined
     : {
         title: t('assets.title'),

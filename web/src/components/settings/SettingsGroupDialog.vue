@@ -11,7 +11,7 @@ const { t } = useI18n()
 
 <template>
   <UModal
-    :open="true"
+    open
     :title="title"
     :ui="{ content: '[--dialog-width:28rem]' }"
     @update:open="(open) => open || emit('close')"

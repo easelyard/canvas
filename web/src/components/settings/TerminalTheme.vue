@@ -9,7 +9,7 @@ import SegmentedControl from '../SegmentedControl.vue'
 import SettingRow from './SettingRow.vue'
 
 // The background every terminal is drawn on, whatever theme the page has.
-const props = defineProps<{ settings: GlobalSettings }>()
+const { settings } = defineProps<{ settings: GlobalSettings }>()
 const { t } = useI18n()
 const themes = computed(() =>
   (['light', 'dark'] as const).map((value) => ({
@@ -18,7 +18,7 @@ const themes = computed(() =>
   })),
 )
 function save(terminalTheme: GlobalSettings['terminalTheme']) {
-  if (terminalTheme !== props.settings.terminalTheme)
+  if (terminalTheme !== settings.terminalTheme)
     void write('/api/settings', 'PATCH', { terminalTheme }).catch(notify.error)
 }
 </script>

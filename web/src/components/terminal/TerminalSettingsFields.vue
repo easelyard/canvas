@@ -11,7 +11,7 @@ import {
 } from '../../composables/terminal/terminal-settings'
 import { contentZoomLimits } from '../../composables/canvas/content-zoom'
 
-const props = defineProps<{
+const { modelValue, defaults } = defineProps<{
   modelValue: TerminalOverrides
   defaults?: TerminalSettings
   showZoom?: boolean
@@ -55,16 +55,15 @@ const rows = computed(() =>
   ].map((row) => ({
     ...row,
     // "Default" has no value of its own: the option it stands for is marked faintly.
-    value:
-      props.modelValue[row.key] === undefined ? '__default' : String(props.modelValue[row.key]),
-    inherited: props.defaults ? String(props.defaults[row.key]) : undefined,
-    items: props.defaults
+    value: modelValue[row.key] === undefined ? '__default' : String(modelValue[row.key]),
+    inherited: defaults ? String(defaults[row.key]) : undefined,
+    items: defaults
       ? [{ value: '__default', label: t('terminal.settings.inherit') }, ...row.items]
       : row.items,
   })),
 )
 function update(key: 'rightClick' | 'shiftPaste' | 'mouseHover' | 'programCopy', value: string) {
-  const next = { ...props.modelValue }
+  const next = { ...modelValue }
   if (value === '__default') delete next[key]
   else Object.assign(next, { [key]: key === 'mouseHover' ? value === 'true' : value })
   emit('update:modelValue', next)

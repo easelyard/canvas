@@ -8,7 +8,7 @@ import { headerShortcuts, type HeaderOrder } from '../utils/header-capacity.ts'
  * with a menu decides by this one rule.
  */
 export function useHeaderCapacity(
-  actions: Ref<HTMLElement | undefined>,
+  actions: Readonly<Ref<HTMLElement | null | undefined>>,
   options: {
     touch: () => boolean
     shortcuts: () => readonly string[]

@@ -10,7 +10,10 @@ import SettingRow from './SettingRow.vue'
 // What a connection's terminals may do through the Canvas CLI: the instance's defaults, or with
 // `defaults`, one connection's own answers, each of which may follow its default. Assets and
 // Automation show only while this browser has those Features.
-const props = defineProps<{ modelValue: Partial<CliSettings>; defaults?: CliSettings }>()
+const { modelValue, defaults } = defineProps<{
+  modelValue: Partial<CliSettings>
+  defaults?: CliSettings
+}>()
 const emit = defineEmits<{ 'update:modelValue': [value: Partial<CliSettings>] }>()
 const { t } = useI18n()
 const view = useViewStore()
@@ -44,16 +47,16 @@ const rows = computed(() => {
   ).map((row) => ({
     ...row,
     // As for terminals: "Default" has no value of its own; the option it stands for is marked.
-    value: props.modelValue[row.key] === undefined ? DEFAULT : String(props.modelValue[row.key]),
-    inherited: props.defaults ? String(props.defaults[row.key]) : undefined,
+    value: modelValue[row.key] === undefined ? DEFAULT : String(modelValue[row.key]),
+    inherited: defaults ? String(defaults[row.key]) : undefined,
     items: [
-      ...(props.defaults ? [{ value: DEFAULT, label: t('terminal.settings.inherit') }] : []),
+      ...(defaults ? [{ value: DEFAULT, label: t('terminal.settings.inherit') }] : []),
       ...(row.items ?? switches),
     ],
   }))
 })
 function update(key: Key, value: string | boolean) {
-  const next = { ...props.modelValue }
+  const next = { ...modelValue }
   if (value === DEFAULT) delete next[key]
   else Object.assign(next, { [key]: key === 'assets' ? value : value === true || value === 'true' })
   emit('update:modelValue', next)

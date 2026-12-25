@@ -126,7 +126,10 @@ export function useMica(
 }
 
 /** Keeps a cover in the material where it lies while `shown`. Outside a canvas it stays plain. */
-export function useMicaCover(cover: Ref<HTMLElement | undefined>, shown: () => boolean) {
+export function useMicaCover(
+  cover: Readonly<Ref<HTMLElement | null | undefined>>,
+  shown: () => boolean,
+) {
   const mica = inject(micaKey, undefined)
   if (!mica) return
   watch(

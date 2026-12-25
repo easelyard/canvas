@@ -6,15 +6,15 @@ import UploadProgress from '../UploadProgress.vue'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
 
 // What a terminal says about files and text on their way into it.
-const props = defineProps<{ status: TerminalStatus; preview: boolean }>()
+const { status } = defineProps<{ status: TerminalStatus; preview: boolean }>()
 const emit = defineEmits<{ cancelUpload: [] }>()
 const { t } = useI18n()
 const uploadName = computed(() => {
-  const { name = '', fileCount = 1 } = props.status.upload ?? {}
+  const { name = '', fileCount = 1 } = status.upload ?? {}
   return fileCount > 1 ? t('terminal.upload.files', { count: fileCount }) : name
 })
 const uploadLabel = computed(() => {
-  const { upload } = props.status
+  const { upload } = status
   if (!upload) return ''
   if (upload.cancelling) return t('terminal.upload.cancelling')
   switch (upload.state) {

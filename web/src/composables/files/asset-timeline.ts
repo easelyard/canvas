@@ -31,7 +31,7 @@ interface Shown {
 export function useAssetTimeline(options: {
   window: () => Required<AssetAssociation> | undefined
   focus: () => { assetId: string } | undefined
-  scroller: () => HTMLElement | undefined
+  scroller: () => HTMLElement | null | undefined
 }) {
   const order = useAssetOrder()
   const size = useAssetPageSize()

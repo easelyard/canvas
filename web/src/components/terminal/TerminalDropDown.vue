@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import CardContent from '../canvas/CardContent.vue'
 import {
@@ -11,7 +11,7 @@ import {
 // What drops down over a terminal (the composer, the window's Assets): it covers the top of the
 // terminal without resizing its grid, its bottom edge drags its height (near the bottom it covers
 // the terminal, near the top it collapses), and that height is remembered per device and kind.
-const props = defineProps<{
+const { storage } = defineProps<{
   /** Storage key of the remembered height. */
   storage: string
   label: string
@@ -19,9 +19,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
-const content = ref<InstanceType<typeof CardContent>>()
+const content = useTemplateRef<InstanceType<typeof CardContent>>('content')
 const root = computed(() => content.value?.element)
-const fraction = ref(readStoredHeight(props.storage))
+const fraction = ref(readStoredHeight(storage))
 
 let drag: { pointer: number; top: number; height: number } | undefined
 function resizeStart(event: PointerEvent) {
@@ -45,7 +45,7 @@ function resizeEnd(event: PointerEvent) {
     return
   }
   fraction.value = bounds.value
-  storeHeight(props.storage, bounds.value)
+  storeHeight(storage, bounds.value)
 }
 function resizeKey(event: KeyboardEvent) {
   const step = event.key === 'ArrowUp' ? -0.05 : event.key === 'ArrowDown' ? 0.05 : 0
@@ -53,7 +53,7 @@ function resizeKey(event: KeyboardEvent) {
   event.preventDefault()
   const height = root.value?.parentElement?.clientHeight || 400
   fraction.value = dropDownHeightBounds(fraction.value + step, height).value
-  storeHeight(props.storage, fraction.value)
+  storeHeight(storage, fraction.value)
 }
 function keydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.isComposing) return

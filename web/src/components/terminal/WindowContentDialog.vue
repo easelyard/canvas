@@ -15,11 +15,11 @@ import { useWindowScan } from '../../composables/terminal/window-scan'
 import UModal from '../CanvasModal.vue'
 import ScanItem from './ScanItem.vue'
 
-const props = defineProps<{ target: { terminalId: string; name: string } }>()
+const { target } = defineProps<{ target: { terminalId: string; name: string } }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, n } = useI18n()
 const { scanned, panes, loading, opening, failure, fail, scan, openFile, openLink } = useWindowScan(
-  props.target,
+  target,
   () => emit('close'),
 )
 const assets = useAssets()
@@ -36,7 +36,7 @@ const { result: windowAssets } = useAssetPage(() =>
         order: order.value,
         size: 100,
         page: 1,
-        window: { terminalId: props.target.terminalId },
+        window: { terminalId: target.terminalId },
       }
     : undefined,
 )
@@ -60,7 +60,7 @@ async function save(to?: AssetView, replace = false): Promise<void> {
   failure.value = undefined
   let conflicts: string[] | undefined
   try {
-    const kept = await api<AssetView>(`${windowPath(props.target)}/files/save`, {
+    const kept = await api<AssetView>(`${windowPath(target)}/files/save`, {
       method: 'POST',
       body: JSON.stringify({ paths: chosen.value, to: to?.id, replace: replace || undefined }),
     })

@@ -11,8 +11,8 @@ const layoutOf = (element: HTMLElement) =>
  * layout ends before the position; that says nothing about the reader and is not saved.
  */
 export function useReadingPosition(
-  element: Ref<HTMLElement | undefined>,
-  content: Ref<HTMLElement | undefined>,
+  element: Readonly<Ref<HTMLElement | null | undefined>>,
+  content: Readonly<Ref<HTMLElement | null | undefined>>,
   reading: () => ReadingPosition | undefined,
   save: (position: ReadingPosition) => void,
 ) {

@@ -9,13 +9,13 @@ import { thumbnailUrl } from '../../composables/files/thumbnails'
 // An image's tile shows the image: its type icon until the image, asked for once the tile has
 // come into view, has loaded; an image that does not load leaves the icon. It fills the tile's
 // icon box.
-const props = defineProps<{ file: AssetFileView }>()
+const { file } = defineProps<{ file: AssetFileView }>()
 const root = useTemplateRef('root')
-const filename = computed(() => assetFileName(props.file.path))
+const filename = computed(() => assetFileName(file.path))
 const url = ref('')
 const loaded = ref(false)
 watchOnce(usePreviewVisibility(root, { once: true }), async () => {
-  url.value = await thumbnailUrl({ hash: props.file.current.hash, filename: filename.value }).catch(
+  url.value = await thumbnailUrl({ hash: file.current.hash, filename: filename.value }).catch(
     () => '',
   )
 })

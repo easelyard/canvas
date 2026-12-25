@@ -4,7 +4,7 @@ import { computed, useId } from 'vue'
 import type { WindowProgress } from '../../../../shared/window-metadata'
 import { SWEEP_BAND, progressLayers } from '../../utils/canvas/progress-fill'
 
-const props = defineProps<{
+const { progress, x, width } = defineProps<{
   progress: WindowProgress
   x: number
   y: number
@@ -12,7 +12,7 @@ const props = defineProps<{
   height: number
 }>()
 const id = useId()
-const layers = computed(() => progressLayers(props.progress, { x: props.x, width: props.width }))
+const layers = computed(() => progressLayers(progress, { x: x, width: width }))
 </script>
 
 <template>

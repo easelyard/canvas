@@ -18,7 +18,7 @@ import { isTerminalNode } from '../../api/types'
 
 // Picks windows for the canvas being shown: the membership direction is the card's own ("Canvases"),
 // so this picker never asks where they go.
-const props = defineProps<{ canvasId: string }>()
+const { canvasId } = defineProps<{ canvasId: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
@@ -26,7 +26,7 @@ const workspace = useWorkspaceStore()
 if (!workspace.topologyLoaded) void workspace.refresh()
 const formId = useId()
 const { busy, error, run } = useSubmit()
-const canvas = computed(() => workspace.canvases.find((canvas) => canvas.id === props.canvasId))
+const canvas = computed(() => workspace.canvases.find((canvas) => canvas.id === canvasId))
 // A peer deleted the canvas.
 watch(canvas, (current) => {
   if (!current) emit('close')

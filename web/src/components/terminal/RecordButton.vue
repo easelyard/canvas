@@ -9,17 +9,16 @@ import type { useRecordingControl } from '../../composables/terminal/recording-c
 // the menu that changes it. One control, four states: its icon alone says which — idle, a
 // recording, a dashcam, a live stream — every active one red, its icon blinking like a camera's
 // record lamp. Its label names the state, as a menu button's does.
-const props = defineProps<{
+const { control, mobile } = defineProps<{
   control: ReturnType<typeof useRecordingControl>
   mobile?: boolean
 }>()
-const control = props.control
 const active = computed(() => control.kind.value !== 'idle')
 const trigger = useTemplateRef('trigger')
 // The card's own menu surface: one open at a time, dismissed on any card press.
 const { open, surface } = useCardSurface({
   trigger,
-  mobile: () => !!props.mobile,
+  mobile: () => !!mobile,
   items: () => control.items.value,
 })
 </script>

@@ -66,6 +66,7 @@ export function useRecordingControl(
   const busy = computed(() => record.busy.value || live.busy.value)
   /** Whether the stop dialog, which asks every mode the same way, is open. */
   const stopOpen = ref(false)
+  const close = () => (stopOpen.value = false)
   /** Stops the running mode; a recording asks whether to keep it, a stream is only stopped. */
   const stop = (discard: boolean) => (kind.value === 'live' ? live.stop() : record.stop(discard))
   const items = computed<DropdownMenuItem[][]>(() => {
@@ -171,6 +172,7 @@ export function useRecordingControl(
     busy,
     items,
     stopOpen,
+    close,
     stop,
     unlimited: record.unlimited,
   }

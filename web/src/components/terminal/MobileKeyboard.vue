@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { useKeyPresses } from '../../composables/terminal/key-presses'
@@ -11,7 +11,7 @@ import MobileKeyActions from './MobileKeyActions.vue'
 import MobileKeyDeck from './MobileKeyDeck.vue'
 import TerminalTextSheet from './TerminalTextSheet.vue'
 
-const props = defineProps<{
+const { status, disabled, terminal } = defineProps<{
   /** Absent while it starts: the keyboard is there before, so the terminal opens at its size. */
   terminal?: TerminalHandle
   status: TerminalStatus
@@ -23,25 +23,25 @@ const { t } = useI18n()
 void import('./TerminalComposer.vue')
 
 /** The composer owns input: helper keys and the keyboard switch stay in place, disabled. */
-const composing = computed(() => props.status.keyboardComposer)
-const inactive = computed(() => props.disabled || composing.value)
+const composing = computed(() => status.keyboardComposer)
+const inactive = computed(() => disabled || composing.value)
 const keys = computed(helperKeys)
 const presses = useKeyPresses({
   enabled: () => !inactive.value,
-  modifiers: () => props.status.modifiers,
-  setModifiers: (value) => props.terminal?.setModifiers(value),
-  send: (key, modifiers) => props.terminal?.sendKey(key, modifiers),
+  modifiers: () => status.modifiers,
+  setModifiers: (value) => terminal?.setModifiers(value),
+  send: (key, modifiers) => terminal?.sendKey(key, modifiers),
 })
 const switchLabel = computed(() =>
   t(
-    props.status.keyboardMode === 'system'
+    status.keyboardMode === 'system'
       ? 'terminal.keyboard.switchToBuiltin'
       : 'terminal.keyboard.switchToSystem',
   ),
 )
 function switchKeyboard() {
   presses.cancel()
-  props.terminal?.switchKeyboard()
+  terminal?.switchKeyboard()
 }
 
 const selectingText = ref(false)
@@ -51,11 +51,11 @@ function selectText() {
 }
 
 // The picker outlives the keys: the keyboard may close while the system shows it.
-const fileInput = ref<HTMLInputElement>()
+const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 let picked: ReturnType<TerminalHandle['prepareFiles']>
 function pickFiles() {
   picked?.dispose()
-  picked = props.terminal?.prepareFiles()
+  picked = terminal?.prepareFiles()
   if (picked) fileInput.value?.click()
 }
 function filesPicked() {
@@ -67,17 +67,17 @@ function filesPicked() {
 onBeforeUnmount(() => picked?.dispose())
 
 watch(
-  () => props.disabled,
+  () => disabled,
   (disabled) => {
     if (!disabled) return
     presses.reset()
     selectingText.value = false
-    props.terminal?.setModifiers({})
+    terminal?.setModifiers({})
   },
 )
-watch([() => props.status.keyboardRequested, () => props.status.keyboardMode], () => {
+watch([() => status.keyboardRequested, () => status.keyboardMode], () => {
   presses.cancel()
-  if (!props.status.keyboardRequested) selectingText.value = false
+  if (!status.keyboardRequested) selectingText.value = false
 })
 </script>
 
