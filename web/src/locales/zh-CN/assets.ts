@@ -32,7 +32,6 @@ export default {
     restored: '恢复自 v{version}',
   },
   files: '{count} 个文件',
-  addToCanvas: '加入画布',
   addToAssets: '加入资源',
   addFiles: '添加文件',
   downloadAll: '全部下载',

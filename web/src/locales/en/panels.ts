@@ -117,10 +117,7 @@ export default {
     colors: { yellow: 'Yellow', blue: 'Blue', green: 'Green', pink: 'Pink', neutral: 'Gray' },
   },
   overview: {
-    newWindow: 'New terminal',
-    newSpace: 'New space',
     createIn: '{action} · {context}',
     unavailable: 'Connection unavailable',
   },
-  windows: '{count} terminal | {count} terminals',
 }

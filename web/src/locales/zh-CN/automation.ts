@@ -122,7 +122,6 @@ export default {
   takeBack: '收回',
   exclusive: '人工独占',
   exclusiveEnd: '结束',
-  keepExclusive: '人工独占',
   reads: '读 {count} 次',
   writes: '写 {count} 次',
   summary: {

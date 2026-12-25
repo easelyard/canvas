@@ -30,7 +30,7 @@ function chooseTouch(mode: TerminalTouchMode) {
   <div
     class="mobile-key-actions"
     role="toolbar"
-    :aria-label="t('terminal.keyboard.actions')"
+    :aria-label="t('app.windowActions')"
     @contextmenu.prevent
   >
     <ToolTransition>

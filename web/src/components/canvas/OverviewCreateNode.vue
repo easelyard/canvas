@@ -38,13 +38,13 @@ function create() {
     "
     :size="data.nativeSpaceId ? 'md' : 'xs'"
     :icon="data.nativeSpaceId ? 'i-lucide-square-plus' : 'i-lucide-layers'"
-    :label="t(data.nativeSpaceId ? 'panels.overview.newWindow' : 'panels.overview.newSpace')"
+    :label="t(data.nativeSpaceId ? 'app.newWindow' : 'app.newSpace')"
     :ui="{ label: 'flex-none', leadingIcon: data.nativeSpaceId ? 'size-6' : undefined }"
     :data-runtime-id="data.runtimeId"
     :data-native-space-id="data.nativeSpaceId"
     :aria-label="
       t('panels.overview.createIn', {
-        action: t(data.nativeSpaceId ? 'panels.overview.newWindow' : 'panels.overview.newSpace'),
+        action: t(data.nativeSpaceId ? 'app.newWindow' : 'app.newSpace'),
         context: data.context,
       })
     "

@@ -110,7 +110,6 @@ export default {
   finishFont: 'Finish font settings first',
   cli: 'CLI',
   cliOn: 'On',
-  cliOff: 'Off',
   cliFilePreview: 'File preview',
   cliWebPreview: 'Web preview',
   cliAssets: {

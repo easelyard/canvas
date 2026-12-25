@@ -40,7 +40,7 @@ const { t } = useI18n()
     </template>
     <template #footer>
       <InstallCommand :pairing-url="url" />
-      <UButton @click="emit('close')">{{ t('app.pairingDone') }}</UButton>
+      <UButton @click="emit('close')">{{ t('common.done') }}</UButton>
     </template>
   </UModal>
 </template>

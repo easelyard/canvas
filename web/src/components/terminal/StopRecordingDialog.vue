@@ -88,7 +88,7 @@ function close() {
           {{ t('terminal.recording.discard') }}
         </UButton>
         <UButton :loading="busy && choice === 'save'" :disabled="busy" @click="stop(false)">
-          {{ t('terminal.recording.save') }}
+          {{ t('common.save') }}
         </UButton>
       </template>
     </template>

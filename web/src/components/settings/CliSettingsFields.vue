@@ -19,7 +19,7 @@ const DEFAULT = '__default'
 const rows = computed(() => {
   const switches = [
     { value: 'true', label: t('settings.cliOn') },
-    { value: 'false', label: t('settings.cliOff') },
+    { value: 'false', label: t('settings.off') },
   ]
   return (
     [

@@ -124,7 +124,6 @@ export default {
   takeBack: 'Take back',
   exclusive: 'Human only',
   exclusiveEnd: 'End',
-  keepExclusive: 'Human only',
   reads: '{count} read | {count} reads',
   writes: '{count} write | {count} writes',
   summary: {

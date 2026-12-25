@@ -82,7 +82,7 @@ export function useWindowActions(
         ? [
             {
               type: 'checkbox' as const,
-              label: t('automation.keepExclusive'),
+              label: t('automation.exclusive'),
               icon: 'i-lucide-lock',
               checked: automation.exclusive(ref.terminalId),
               disabled: closed,
@@ -93,7 +93,7 @@ export function useWindowActions(
         : []),
       {
         type: 'checkbox' as const,
-        label: t('terminal.action.doNotDisturb'),
+        label: t('app.doNotDisturb'),
         icon: 'i-lucide-bell-off',
         checked: dnd.windowMuted(ref.terminalId),
         disabled: closed,

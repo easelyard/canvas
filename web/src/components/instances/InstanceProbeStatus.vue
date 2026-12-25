@@ -21,7 +21,7 @@ const { t } = useI18n()
       class="p-0"
       @click="emit('retry')"
     >
-      {{ t('instances.probeFailed') }} · {{ t('instances.retry') }}
+      {{ t('instances.probeFailed') }} · {{ t('common.retry') }}
     </UButton>
     <span v-else-if="build" :title="buildTitle(build)">{{ buildLabel(build) }}</span>
   </span>

@@ -24,7 +24,7 @@ defineProps<{
       <span class="runtime-symbol"><UIcon name="i-lucide-server" class="size-4" /></span>
       <strong class="min-w-0 truncate">{{ data.name }}</strong>
       <span class="runtime-count shrink-0">
-        {{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}
+        {{ t('app.windowCount', { count: n(data.count ?? 0) }, data.count ?? 0) }}
       </span>
       <span class="runtime-type">{{ data.subtitle }}</span>
     </header>
@@ -33,7 +33,7 @@ defineProps<{
     <UIcon name="i-lucide-layers" class="size-4" />
     <strong class="min-w-0 truncate">{{ data.name }}</strong>
     <i />
-    <span>{{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>
+    <span>{{ t('app.windowCount', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>
   </div>
 </template>
 

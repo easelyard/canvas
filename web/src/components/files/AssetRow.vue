@@ -50,7 +50,7 @@ const menu = computed<DropdownMenuItem[][]>(() => {
     [
       ...(sitePreviewAvailable ? [items.site] : []),
       ...(canvases.length
-        ? [{ label: t('assets.addToCanvas'), icon: 'i-lucide-layers', children: canvases }]
+        ? [{ label: t('app.addToCanvas'), icon: 'i-lucide-layers', children: canvases }]
         : []),
       {
         label: t('assets.addFiles'),

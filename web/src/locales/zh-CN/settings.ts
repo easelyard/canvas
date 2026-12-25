@@ -110,7 +110,6 @@ export default {
   finishFont: '先完成字体设置',
   cli: 'CLI',
   cliOn: '开启',
-  cliOff: '关闭',
   cliFilePreview: '文件预览',
   cliWebPreview: '网页预览',
   cliAssets: {

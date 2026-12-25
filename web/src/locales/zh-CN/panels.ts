@@ -116,10 +116,7 @@ export default {
     colors: { yellow: '黄色', blue: '蓝色', green: '绿色', pink: '粉色', neutral: '灰色' },
   },
   overview: {
-    newWindow: '新建终端',
-    newSpace: '新建空间',
     createIn: '{action} · {context}',
     unavailable: '连接不可用',
   },
-  windows: '{count} 个终端',
 }

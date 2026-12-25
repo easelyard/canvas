@@ -15,7 +15,6 @@ export default {
   duplicate: 'This server is already in your list.',
   invalidUrl: 'Enter an HTTP or HTTPS server URL without a query or fragment.',
   connect: 'Connect',
-  retry: 'Retry',
   readOnly: 'The default instance’s server URL cannot be changed.',
   serverVersion: 'Canvas Server',
   revision: 'Revision',

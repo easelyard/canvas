@@ -47,7 +47,7 @@ export const removeConnection = (connection: Connection) =>
 export const confirmRuntimeRemoval = (name: string, remove: () => unknown) =>
   confirmAction({
     title: t('app.removeNamed', { name }),
-    description: t('app.removeRuntimeDescription'),
+    description: t('app.removeConnectionDescription'),
     danger: true,
     button: t('app.removeRuntime'),
     submit: async () => remove(),

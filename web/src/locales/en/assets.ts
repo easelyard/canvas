@@ -32,7 +32,6 @@ export default {
     restored: 'Restored from v{version}',
   },
   files: '{count} file | {count} files',
-  addToCanvas: 'Add to canvas',
   addToAssets: 'Add to Assets',
   addFiles: 'Add files',
   downloadAll: 'Download all',

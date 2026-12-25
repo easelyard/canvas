@@ -286,7 +286,7 @@ const start = () =>
           <div v-if="streamsFailed" class="live-stream-failed">
             <span>{{ t('terminal.live.streamFailed') }}</span>
             <UButton color="neutral" variant="link" size="xs" class="p-0" @click="streams.load()">
-              {{ t('terminal.live.retry') }}
+              {{ t('common.retry') }}
             </UButton>
           </div>
         </div>

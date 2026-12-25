@@ -243,7 +243,7 @@ function keepKeyboard(event: PointerEvent) {
       trailing: terminalHeaderTrailing,
       attention,
       disabled: !data.focus && (closed || takenOver || elsewhere),
-      moreLabel: t('terminal.action.windowActions'),
+      moreLabel: t('app.windowActions'),
       lazy: !closed && recording.kind.value === 'idle',
     }"
     :progress="data.progress"

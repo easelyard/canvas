@@ -73,7 +73,7 @@ onBeforeUnmount(fileDrop.cancel)
     <div v-if="dragging" class="canvas-file-drop-mask">
       <UIcon name="i-lucide-package-plus" class="size-6" />
       <span>
-        {{ t(isSystemCanvas(route.canvasId.value) ? 'assets.addToAssets' : 'assets.addToCanvas') }}
+        {{ t(isSystemCanvas(route.canvasId.value) ? 'assets.addToAssets' : 'app.addToCanvas') }}
       </span>
     </div>
     <UploadProgress

@@ -66,7 +66,7 @@ export function useCardRemovalUndo(options: {
       actions: [
         {
           ...toastAction,
-          label: t('app.undoRemoval'),
+          label: t('common.undo'),
           loading: true,
           disabled: true,
           closeOnClick: false,
@@ -164,7 +164,7 @@ export function useCardRemovalUndo(options: {
         actions: [
           {
             ...toastAction,
-            label: t('app.undoRemoval'),
+            label: t('common.undo'),
             closeOnClick: false,
             onClick: () => {
               void restore(entry, undo)

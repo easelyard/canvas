@@ -122,7 +122,7 @@ export async function deleteAsset(asset: AssetView) {
     actions: [
       {
         ...toastAction,
-        label: t('app.undoRemoval'),
+        label: t('common.undo'),
         onClick: () =>
           void api(
             `/api/asset-undo/${segment(token)}`,
