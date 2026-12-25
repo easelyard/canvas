@@ -44,6 +44,7 @@ const conflicts: Record<string, string> = {
   ambiguous: 'text matches more than once. Include enough context to match exactly once',
   undo: 'no change is available to undo for this session and object',
   rename: 'canvas name changed during this edit. Coordinate before renaming it',
+  held: 'a terminal under automation control cannot be resized; release it first',
 }
 const reasons: Record<string, string> = {
   'automation-conflict': 'object changed; read its current version before retrying',

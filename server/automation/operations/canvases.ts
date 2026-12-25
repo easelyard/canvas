@@ -135,6 +135,7 @@ export const canvases = {
         if (type !== 'terminal' || (width === undefined && height === undefined)) continue
         const window = targets.names(id)
         if (!window) throw missing()
+        if (records.takeover({ terminalId: id })) throw conflict('held')
         resizing.set(id, await allow('terminals.resize', id, windowLabel(window), window))
       }
       if (!change.edit.active) throw new Refused('automation-not-taken')

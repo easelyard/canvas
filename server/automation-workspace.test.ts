@@ -57,6 +57,60 @@ test('workspace: explicit management covers only the new canvas, and undo preser
   })
 })
 
+test('workspace: undo counts a held terminal resize as skipped and leaves its size', async (t) => {
+  const f = await automationFixture(t)
+  const session = await f.start({ preset: 'unsafe' })
+  const { id } = f.store.canvases.save({ name: 'Review', nodes: [] })
+  const card = f.terminalId('build')
+  f.store.canvases.save({
+    ...f.store.canvases.get(id)!,
+    nodes: [{ id: card, type: 'terminal', ...f.store.canvases.windowSize(card), x: 0, y: 0 }],
+  })
+  await f.run(['canvases', 'take', id])
+  const before = f.store.canvases.windowSize(card)
+  const resized = await f.run([
+    'canvases',
+    'layout',
+    id,
+    '--cards',
+    JSON.stringify([{ id: card, width: before.width + 40 }]),
+  ])
+  assert.equal(resized.code, 0, resized.stderr)
+  assert.equal(f.store.canvases.windowSize(card).width, before.width + 40)
+  await f.take('build')
+  assert.deepEqual(f.automation.stopEdit({ kind: 'canvas', id, sessionId: session, undo: true }), {
+    restored: 0,
+    skipped: 1,
+  })
+  assert.equal(f.store.canvases.windowSize(card).width, before.width + 40)
+})
+
+test('workspace: resizing a held terminal is refused before a person is asked', async (t) => {
+  const f = await automationFixture(t)
+  const session = await f.start({ preset: 'unsafe' })
+  const { id } = f.store.canvases.save({ name: 'Review', nodes: [] })
+  const card = f.terminalId('build')
+  f.store.canvases.save({
+    ...f.store.canvases.get(id)!,
+    nodes: [{ id: card, type: 'terminal', ...f.store.canvases.windowSize(card), x: 0, y: 0 }],
+  })
+  await f.run(['canvases', 'take', id])
+  await f.take('build')
+  f.store.automation.setRule(session, 'terminals.resize', card, 'ask')
+  const before = f.store.canvases.windowSize(card)
+  const refused = await f.run([
+    'canvases',
+    'layout',
+    id,
+    '--cards',
+    JSON.stringify([{ id: card, width: before.width + 40 }]),
+  ])
+  assert.equal(refused.code, 1)
+  assert.match(refused.stderr, /under automation control cannot be resized/u)
+  assert.deepEqual(f.store.snapshot().automation.prompts, [])
+  assert.equal(f.store.canvases.windowSize(card).width, before.width)
+})
+
 test('workspace: undoing an edit of a deleted canvas restores nothing and forgets the edit', async (t) => {
   const f = await automationFixture(t)
   const sessionId = await f.start({ preset: 'unsafe' })

@@ -227,6 +227,15 @@ export class Edits {
         continue
       }
       if (before && after) {
+        if (
+          before.type === 'terminal' &&
+          after.type === 'terminal' &&
+          (before.width !== after.width || before.height !== after.height) &&
+          this.store.automation.takeover({ terminalId: nodeId })
+        ) {
+          skipped++
+          continue
+        }
         const patch: LayoutUpdate = { id: nodeId }
         for (const field of layoutFields)
           if (
@@ -248,10 +257,7 @@ export class Edits {
     let resized = false
     for (const { before, after } of change.resized.values()) {
       if (change.replaced.has(before.id) || !directory.find(before.id)) continue
-      if (this.store.automation.takeover({ terminalId: before.id })) {
-        skipped++
-        continue
-      }
+      if (this.store.automation.takeover({ terminalId: before.id })) continue
       const size = canvases.windowSize(before.id)
       for (const field of ['width', 'height'] as const) {
         if (before[field] === after[field] || size[field] !== after[field]) continue
