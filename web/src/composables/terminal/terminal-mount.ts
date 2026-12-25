@@ -31,7 +31,7 @@ import {
   setTerminalZoom,
   updateFocusSize,
 } from './terminal-presentation.ts'
-import { syncViewVisibility } from './terminal-read-focus.ts'
+import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus.ts'
 import {
   claimFocus,
   contentFocusable,
@@ -88,6 +88,7 @@ export function mountTerminal(
   }
   session.host = host
   session.viewVisible = true
+  session.onScreen = false
   session.mobile = mobile
   session.magnified = magnified
   session.resizing = false
@@ -174,6 +175,13 @@ export function mountTerminal(
     { rootMargin: '96px' },
   )
   intersection.observe(host)
+  const onScreen = new window.IntersectionObserver((entries) => {
+    const entry = entries.at(-1)
+    if (session.host !== host || !entry) return
+    session.onScreen = entry.isIntersecting
+    refreshReadFocus()
+  })
+  onScreen.observe(host)
   session.releaseHost = () => {
     session.releaseHost = undefined
     session.cancelPresentation?.()
@@ -188,6 +196,8 @@ export function mountTerminal(
     removeFileInput()
     observer.disconnect()
     intersection.disconnect()
+    onScreen.disconnect()
+    session.onScreen = false
     session.listeners.delete(listener)
   }
   syncViewVisibility(session)

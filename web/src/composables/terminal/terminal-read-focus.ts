@@ -14,9 +14,6 @@ import { interactive, online, paused, sessions, shown, type Session } from './te
 
 let logicalFocus: WindowTarget | undefined
 let reported: CompletionToken | undefined
-let readObserver: IntersectionObserver | undefined,
-  readHost: HTMLElement | undefined,
-  readVisible = false
 export const terminalReadFocus = shallowRef<PaneFocus>()
 watch(
   terminalReadFocus,
@@ -55,31 +52,14 @@ export function setTerminalReadFocus(focus?: WindowTarget) {
 }
 export function refreshReadFocus() {
   const session = logicalFocus && sessions.get(logicalFocus.terminalId)
-  const host = session?.host
-  if (host !== readHost) {
-    readObserver?.disconnect()
-    readHost = host
-    readVisible = false
-    if (host) {
-      readObserver = new host.ownerDocument.defaultView!.IntersectionObserver((entries) => {
-        const entry = entries.find((entry) => entry.target === readHost)
-        if (entry) {
-          readVisible = entry.isIntersecting
-          refreshReadFocus()
-        }
-      })
-      readObserver.observe(host)
-    }
-  }
   const paneId = session?.state.focusedPaneId
   if (
     !session ||
     !paneId ||
     (logicalFocus?.paneId && logicalFocus.paneId !== paneId) ||
-    !readVisible ||
+    !session.onScreen ||
     session.surface.ownerDocument.hidden ||
     !session.surface.ownerDocument.hasFocus() ||
-    session.viewVisible === false ||
     !interactive(session) ||
     !online(session) ||
     paused(session)
@@ -110,9 +90,6 @@ export function refreshReadFocus() {
 export function clearReadFocus() {
   logicalFocus = undefined
   terminalReadFocus.value = undefined
-  readObserver?.disconnect()
-  readHost = undefined
-  readVisible = false
 }
 
 /** Tells the server whether this view shows the window, and whether the user is reading it. */

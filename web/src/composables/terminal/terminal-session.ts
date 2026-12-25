@@ -105,6 +105,8 @@ export interface Session {
   /** The host's content box from its ResizeObserver; reading it never forces layout. */
   available?: { width: number; height: number }
   viewVisible?: boolean
+  /** The host's whole box is in the viewport. */
+  onScreen?: boolean
   reportedVisible?: boolean
   reportedFocused?: boolean
   magnified: boolean
