@@ -357,6 +357,7 @@ export class Store extends EventEmitter {
   close() {
     this.emit('close')
     this.presence.close()
+    this.assets.close()
     this.removeAllListeners()
     this.db.close()
   }

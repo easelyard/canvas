@@ -453,6 +453,29 @@ test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => 
   assert.equal(f.store.canvases.get(f.canvas.id)!.nodes.length, MAX_CANVAS_ITEMS)
 })
 
+test('closing the store clears a deleted Asset undo timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const root = await mkdtemp(join(tmpdir(), 'canvas-asset-records-'))
+  const store = new Store(join(root, 'canvas.db'))
+  const files = new AssetStore(root, store)
+  try {
+    const bytes = Buffer.from('x')
+    const { hash } = await files.receive(
+      (async function* () {
+        yield bytes
+      })(),
+      bytes.length,
+    )
+    const asset = store.assets.create({ provenance: upload, files: [{ path: 'x', hash }] })
+    store.assets.delete(asset.id)
+    await files.close()
+    store.close()
+    t.mock.timers.tick(UNDO_MS)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('timelines come a page at a time, newest first, for everything or one terminal', async (t) => {
   const f = await fixture(t)
   const hash = await f.blob('page')

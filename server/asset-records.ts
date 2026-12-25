@@ -150,6 +150,12 @@ export class AssetRecords {
     this.store.db.exec('DELETE FROM assets WHERE deleted_at IS NOT NULL')
   }
 
+  /** Stops the undo timers of deleted Assets; the next start removes them from the database. */
+  close() {
+    for (const { timer } of this.deleted.values()) clearTimeout(timer)
+    this.deleted.clear()
+  }
+
   private get db() {
     return this.store.db
   }
