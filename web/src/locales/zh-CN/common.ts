@@ -25,7 +25,6 @@ export default {
   undo: '撤销',
   redo: '重做',
   paste: '粘贴',
-  back: '返回',
   openCard: '打开{name}',
   returnToCanvas: '返回画布',
   language: '语言',

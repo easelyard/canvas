@@ -1,6 +1,8 @@
-// Who may use this Canvas: browser sessions, and the tokens and pairing codes of its machines.
+// Who may use this Canvas: browser sessions, the tokens and pairing codes of its machines, and the
+// personal access tokens that only read.
 import { hash, randomBytes } from 'node:crypto'
-import { newId } from '../shared/ids.ts'
+import type { AccessToken, AccessTokenDays } from '../shared/access-tokens.ts'
+import { newId, randomDigits } from '../shared/ids.ts'
 import type { Connection } from './model.ts'
 import type { Store } from './state.ts'
 
@@ -9,12 +11,18 @@ export const ACCESS_SCHEMA = [
   'CREATE TABLE sessions (id TEXT PRIMARY KEY, device_id TEXT NOT NULL UNIQUE, expires INTEGER)',
   'CREATE TABLE connection_tokens (connection_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE)',
   'CREATE TABLE pairing_codes (connection_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL)',
+  'CREATE TABLE access_tokens (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, expires_at INTEGER, used_at INTEGER)',
 ]
 
-const SESSION_MS = 7 * 86_400_000
+const DAY_MS = 86_400_000
+const SESSION_MS = 7 * DAY_MS
 const PAIRING_MS = 10 * 60_000
 const newCredential = () => randomBytes(32).toString('base64url')
 const credentialHash = (value: string) => hash('sha256', value)
+/** A secret has two letters after `cv` where an id has one; 32 digits are 160 bits. */
+const newAccessToken = () => 'cvpt_' + randomDigits(randomBytes(32))
+/** How often a token in use is written down as used. */
+const USED_MS = 60_000
 
 export class AccessRecords {
   private readonly store
@@ -61,6 +69,59 @@ export class AccessRecords {
 
   removeOtherSessions(token: string) {
     this.db.prepare('DELETE FROM sessions WHERE id != ?').run(credentialHash(token))
+    this.store.emit('sessions')
+  }
+
+  /** Whether a credential may read: a session, or a personal access token, which does no more. */
+  mayRead(credential: string) {
+    return this.hasSession(credential) || this.useAccessToken(credential)
+  }
+
+  private useAccessToken(token: string) {
+    const now = Date.now()
+    const row = this.db
+      .prepare(
+        'SELECT id, used_at FROM access_tokens WHERE token_hash=? AND (expires_at IS NULL OR expires_at>?)',
+      )
+      .get(credentialHash(token), now)
+    if (!row) return false
+    if (now - Number(row.used_at) >= USED_MS)
+      this.db.prepare('UPDATE access_tokens SET used_at=? WHERE id=?').run(now, row.id!)
+    return true
+  }
+
+  /** Every token, newest first: an expired one stays until its owner deletes it. */
+  accessTokens(): AccessToken[] {
+    return this.db
+      .prepare('SELECT * FROM access_tokens ORDER BY created_at DESC, rowid DESC')
+      .all()
+      .map((row) => ({
+        id: String(row.id),
+        name: String(row.name),
+        createdAt: Number(row.created_at),
+        expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+        usedAt: row.used_at === null ? null : Number(row.used_at),
+      }))
+  }
+
+  /** Makes a token and returns it: only its hash is kept. */
+  addAccessToken(name: string, days: AccessTokenDays) {
+    const token = newAccessToken()
+    const now = Date.now()
+    this.db
+      .prepare('INSERT INTO access_tokens VALUES(?,?,?,?,?,NULL)')
+      .run(
+        newId('accessToken', randomBytes(12)),
+        name,
+        credentialHash(token),
+        now,
+        days === null ? null : now + days * DAY_MS,
+      )
+    return token
+  }
+
+  removeAccessToken(id: string) {
+    this.db.prepare('DELETE FROM access_tokens WHERE id=?').run(id)
     this.store.emit('sessions')
   }
 

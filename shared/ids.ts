@@ -12,6 +12,7 @@ export const idKinds = {
   canvas: 'c',
   connection: 'r',
   runtime: 'u',
+  accessToken: 'p',
 } as const
 export type IdKind = keyof typeof idKinds
 
@@ -44,16 +45,17 @@ export const isId = (kind: IdKind, value: string) => idPattern(kind).test(value)
 /** A kind's id without anchors, for embedding inside a larger pattern. */
 export const idSource = (kind: IdKind) => `${idPrefix(kind)}${digits}{${idDigits}}`
 
-/** Twelve Crockford digits from random bytes, shared by the record and browser-local families. */
+/** One Crockford digit for each random byte, shared by ids and the secrets people copy. */
 export const randomDigits = (random: Uint8Array) =>
-  Array.from(random.subarray(0, idDigits), (byte) => alphabet[byte & 31]).join('')
+  Array.from(random, (byte) => alphabet[byte & 31]).join('')
 
 /**
  * A new id of this kind, from twelve random bytes. Each byte's low five bits are one digit, so
  * every digit is equally likely (256 is a multiple of 32); a caller passes fresh bytes and draws
  * again on a collision.
  */
-export const newId = (kind: IdKind, random: Uint8Array) => idPrefix(kind) + randomDigits(random)
+export const newId = (kind: IdKind, random: Uint8Array) =>
+  idPrefix(kind) + randomDigits(random.subarray(0, idDigits))
 
 /**
  * An id as a person or a program may write it: any case, I and L for 1, O for 0, as Crockford

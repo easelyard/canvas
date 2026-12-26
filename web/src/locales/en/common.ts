@@ -25,7 +25,6 @@ export default {
   undo: 'Undo',
   redo: 'Redo',
   paste: 'Paste',
-  back: 'Back',
   openCard: 'Open {name}',
   returnToCanvas: 'Return to canvas',
   language: 'Language',

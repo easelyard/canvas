@@ -5,7 +5,16 @@ import { useReducedMotion } from '../composables/reduced-motion'
 
 // Pin leaving tools to the stationary edge while the remaining tools slide into place.
 // Header actions align right and the floating canvas toolbar aligns left.
-const { still, anchor = 'right' } = defineProps<{ still?: boolean; anchor?: 'left' | 'right' }>()
+const {
+  still,
+  fade,
+  anchor = 'right',
+} = defineProps<{
+  still?: boolean
+  /** Tools only fade: one that changes its width, as a loading button does, moves nothing. */
+  fade?: boolean
+  anchor?: 'left' | 'right'
+}>()
 const reduced = useReducedMotion()
 // Vue advances transitions on the main window's frames, which stop while its tab is hidden.
 const detached = useCardWindow() !== window
@@ -36,7 +45,12 @@ function pin(element: Element) {
 </script>
 
 <template>
-  <TransitionGroup :name="instant ? '' : 'tool'" :css="!instant" @before-leave="pin">
+  <TransitionGroup
+    :name="instant ? '' : 'tool'"
+    :move-class="fade ? 'tool-still' : undefined"
+    :css="!instant"
+    @before-leave="pin"
+  >
     <slot />
   </TransitionGroup>
 </template>

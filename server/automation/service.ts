@@ -320,6 +320,12 @@ export class AutomationService implements Disposable {
     return this.prompts.answer(id, answer)
   }
 
+  /** A terminal's text for the API, which reads without a session. */
+  async terminalText(terminalId: string, lines: number | undefined, signal: AbortSignal) {
+    const { connection, address } = await this.targets.resolve(terminalId)
+    return this.options.control(connection).read(connection, address, lines, signal)
+  }
+
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
   sweep() {
     const settings = this.store.settings().automation

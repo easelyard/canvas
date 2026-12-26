@@ -1,7 +1,8 @@
-// Session, sign-in and the account.
+// Session, sign-in, the account and its personal access tokens.
 import { randomBytes } from 'node:crypto'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { accessTokenDays, accessTokenNameMax } from '../../shared/access-tokens.ts'
 import { verifyPassword, bearerToken } from '../auth.ts'
 import { accountUsername, accountPassword } from '../account.ts'
 import { buildInfo } from '../build-info.ts'
@@ -76,4 +77,19 @@ export const authApi = new Hono<AppEnv>()
     const { username } = accounts.account
     store.emit('account', username)
     return c.json({ username })
+  })
+  .get('/api/access-tokens', (c) => c.json(c.var.app.store.access.accessTokens()))
+  .post('/api/access-tokens', async (c) => {
+    const { name, days } = z
+      .object({
+        name: z.string().trim().min(1).max(accessTokenNameMax),
+        days: z.literal(accessTokenDays),
+      })
+      .strict()
+      .parse(await c.req.json())
+    return c.json({ token: c.var.app.store.access.addAccessToken(name, days) }, 201)
+  })
+  .delete('/api/access-tokens/:id', (c) => {
+    c.var.app.store.access.removeAccessToken(c.req.param('id'))
+    return c.json({ ok: true })
   })

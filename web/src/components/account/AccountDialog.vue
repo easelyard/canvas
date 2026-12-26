@@ -1,32 +1,30 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
-import { ApiError, write } from '../../api/api'
-import { activeInstance } from '../../composables/instances/instances'
+import { isExpired, type AccessToken } from '../../../../shared/access-tokens'
+import { api, ApiError, write } from '../../api/api'
 import { useSubmit } from '../../composables/submit'
 import { useSessionStore } from '../../stores/session'
-import { formatInstanceLink } from '../../utils/instances/instance-url'
-import InstanceQrShare from './InstanceQrShare.vue'
+import ErrorAlert from '../ErrorAlert.vue'
+import TabbedModal from '../TabbedModal.vue'
+import AccessTokens from './AccessTokens.vue'
 
-const emit = defineEmits<{ close: [] }>()
+// How this account signs in, and what reads it from outside a browser.
+const { initialTab = 'login' } = defineProps<{ initialTab?: 'login' | 'integrations' }>()
+/** Closes with `review-tokens` when a new password leaves access tokens that still work. */
+const emit = defineEmits<{ close: [outcome?: 'review-tokens'] }>()
 const session = useSessionStore()
 const { busy, error, run } = useSubmit()
 const { t } = useI18n()
 const formId = useId()
-const sharing = ref(false)
-const shareButton = useTemplateRef('shareButton'),
-  backButton = useTemplateRef('backButton')
-const shareLink = computed(() =>
-  formatInstanceLink(new URL(import.meta.env.BASE_URL, location.href).href, {
-    base: activeInstance.value.base,
-    name: activeInstance.value.name,
-    username: session.username,
-  }),
-)
+const tab = ref<string>(initialTab)
+const tabs = computed(() => [
+  { label: t('account.login'), value: 'login', disabled: busy.value },
+  { label: t('account.integrations'), value: 'integrations', disabled: busy.value },
+])
 const name = ref(session.username),
   currentPassword = ref(''),
   password = ref(''),
@@ -39,13 +37,9 @@ const ready = computed(
     (!password.value || (password.value.length >= 8 && password.value === confirmation.value)) &&
     (name.value.trim() !== session.username || !!password.value),
 )
-async function showShare(value: boolean) {
-  sharing.value = value
-  await nextTick()
-  ;(value ? backButton.value : shareButton.value)?.$el?.focus({ preventScroll: true })
-}
 async function save() {
   if (!ready.value) return
+  let outcome: 'review-tokens' | undefined
   const saved = await run(async () => {
     try {
       const { username } = await write<{ username: string }>('/api/account', 'PATCH', {
@@ -65,30 +59,27 @@ async function save() {
         { cause: reason },
       )
     }
+    if (!password.value) return
+    // The account is saved by now: not knowing its tokens only leaves out the reminder.
+    const remaining = await api<AccessToken[]>('/api/access-tokens').catch(() => [])
+    if (remaining.some((token) => !isExpired(token))) outcome = 'review-tokens'
   })
-  if (saved) emit('close')
+  if (saved) emit('close', outcome)
 }
 </script>
 
 <template>
-  <UModal
-    :title="t(sharing ? 'account.shareQr' : 'account.title')"
+  <TabbedModal
+    v-model="tab"
+    :title="t('account.title')"
+    :tabs="tabs"
     :dismissible="!busy"
     :close="{ disabled: busy }"
-    :ui="{ content: 'account-dialog [--dialog-width:26.25rem]' }"
   >
-    <template #body>
-      <InstanceQrShare
-        v-if="sharing"
-        :link="shareLink"
-        :name="activeInstance.name"
-        :base="activeInstance.base"
-        :username="session.username"
-      />
+    <template #login>
       <form
-        v-else
         :id="formId"
-        class="account-form flex flex-col gap-4 [&_input]:text-(length:--text-base)"
+        class="flex flex-col gap-4 [&_input]:text-(length:--text-base)"
         @submit.prevent="save"
       >
         <UFormField :label="t('app.username')" required>
@@ -143,44 +134,34 @@ async function save() {
         <p v-if="password" class="text-xs leading-normal text-muted">
           {{ t('account.otherSessions') }}
         </p>
-        <p v-if="error" class="text-(length:--text-sm) text-error" role="alert">{{ error }}</p>
+        <ErrorAlert :message="error" />
       </form>
     </template>
+    <template #integrations><AccessTokens /></template>
     <template #footer>
-      <div class="flex w-full items-center justify-end gap-2">
+      <UButton
+        v-if="tab === 'integrations'"
+        key="done"
+        color="neutral"
+        variant="outline"
+        @click="emit('close')"
+      >
+        {{ t('common.done') }}
+      </UButton>
+      <template v-else>
         <UButton
-          v-if="sharing"
-          ref="backButton"
-          type="button"
-          icon="i-lucide-arrow-left"
+          key="cancel"
           color="neutral"
-          variant="ghost"
-          class="me-auto min-w-8 justify-center self-stretch"
-          :aria-label="t('common.back')"
-          :title="t('common.back')"
-          @click="showShare(false)"
-        />
-        <template v-else>
-          <UButton
-            ref="shareButton"
-            type="button"
-            icon="i-lucide-qr-code"
-            color="neutral"
-            variant="ghost"
-            class="me-auto min-w-8 justify-center self-stretch"
-            :aria-label="t('account.shareQr')"
-            :title="t('account.shareQr')"
-            :disabled="busy"
-            @click="showShare(true)"
-          />
-          <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close')">
-            {{ t('common.cancel') }}
-          </UButton>
-          <UButton type="submit" :form="formId" :loading="busy" :disabled="!ready">
-            {{ t('common.save') }}
-          </UButton>
-        </template>
-      </div>
+          variant="outline"
+          :disabled="busy"
+          @click="emit('close')"
+        >
+          {{ t('common.cancel') }}
+        </UButton>
+        <UButton key="save" type="submit" :form="formId" :loading="busy" :disabled="!ready">
+          {{ t('common.save') }}
+        </UButton>
+      </template>
     </template>
-  </UModal>
+  </TabbedModal>
 </template>

@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
 import { AssetConflict } from '../asset-records.ts'
+import { Refused } from '../automation/refused.ts'
 import { BackgroundError } from '../backgrounds.ts'
 import { LiveApiError } from '../live-api.ts'
 import { LiveError } from '../live.ts'
@@ -23,6 +24,10 @@ export function answerError(error: Error, c: Context) {
     return answer(409, { error: 'Layout changed on another device', code: 'layout-conflict' })
   if (error instanceof RecordingError || error instanceof LiveError)
     return answer(409, { code: error.reason })
+  if (error instanceof Refused)
+    return answer(error.reason === 'automation-target-not-found' ? 404 : 409, {
+      code: error.reason,
+    })
   if (error instanceof LiveApiError)
     return answer(502, { code: 'live-refused', status: error.status })
   if (error instanceof OriginPreviewError)

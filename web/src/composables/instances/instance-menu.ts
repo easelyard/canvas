@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import InstanceDialog from '../../components/instances/InstanceDialog.vue'
+import InstanceShareDialog from '../../components/instances/InstanceShareDialog.vue'
 import { t } from '../../plugins/i18n.ts'
 import { useSessionStore } from '../../stores/session.ts'
 import { ask, confirmAction } from '../dialogs.ts'
@@ -47,6 +48,10 @@ export function useInstanceMenu() {
     })),
     [
       { label: t('instances.add'), onSelect: () => void ask(InstanceDialog) },
+      // What it shares names the account, which is known once signed in.
+      ...(session.authenticated
+        ? [{ label: t('instances.share'), onSelect: () => void ask(InstanceShareDialog) }]
+        : []),
       {
         label: t('instances.edit'),
         onSelect: () => void ask(InstanceDialog, { instance: activeInstance.value }),

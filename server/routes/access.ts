@@ -7,9 +7,13 @@ import { backgroundContentType } from '../backgrounds.ts'
 import { zValidator } from '@hono/zod-validator'
 import type { AppEnv } from './context.ts'
 
+/** A session does anything; a personal access token only reads. */
 export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   const session = bearerToken(c.req.header('authorization'))
-  if (!c.var.app.store.access.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
+  const { access } = c.var.app.store
+  if (!access.mayRead(session)) return c.json({ error: 'Please sign in' }, 401)
+  if (!['GET', 'HEAD'].includes(c.req.method) && !access.hasSession(session))
+    return c.json({ error: 'This token is read-only' }, 403)
   c.set('session', session)
   return next()
 }

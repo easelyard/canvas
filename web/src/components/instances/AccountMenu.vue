@@ -5,16 +5,17 @@ import { useI18n } from 'vue-i18n'
 import UAvatar from '@nuxt/ui/components/Avatar.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import { apiContext, isCurrentApi } from '../../api/api'
 import { device } from '../../composables/devices/device'
 import { ask } from '../../composables/dialogs'
 import { instanceMenuClass, useInstanceMenu } from '../../composables/instances/instance-menu'
 import { activeInstance } from '../../composables/instances/instances'
-import { notify } from '../../composables/notify'
+import { notify, noticeDuration, toastAction } from '../../composables/notify'
 import { onlyOnCanvas, usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useSessionStore } from '../../stores/session'
 import { useShellStore } from '../../stores/shell'
+import AccountDialog from '../account/AccountDialog.vue'
 import DeviceSettings from '../devices/DeviceSettings.vue'
-import AccountDialog from './AccountDialog.vue'
 import InstanceMenuLabel from './InstanceMenuLabel.vue'
 
 // Who works here: this device, the account and the instance it is signed in to.
@@ -23,6 +24,22 @@ const session = useSessionStore()
 const { accountMenuOpen: open } = storeToRefs(useShellStore())
 const { items: instanceItems, switching } = useInstanceMenu()
 const dismiss = usePointerDismiss(open, useTemplateRef('trigger'), onlyOnCanvas)
+async function openAccount(initialTab?: 'integrations') {
+  if ((await ask(AccountDialog, { initialTab })) !== 'review-tokens') return
+  const context = apiContext()
+  notify.success(t('account.passwordChanged'), {
+    description: t('account.token.stillValid'),
+    duration: noticeDuration.warning,
+    actions: [
+      {
+        ...toastAction,
+        label: t('account.token.review'),
+        // Another sign-in may have taken over while the notice stood.
+        onClick: () => void (isCurrentApi(context) && openAccount('integrations')),
+      },
+    ],
+  })
+}
 const items = computed<DropdownMenuItem[][]>(() => [
   [
     {
@@ -33,7 +50,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
     {
       label: t('account.settings'),
       icon: 'i-lucide-user-round',
-      onSelect: () => void ask(AccountDialog),
+      onSelect: () => void openAccount(),
     },
     {
       label: activeInstance.value.name,

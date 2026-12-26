@@ -35,6 +35,7 @@ const reference = (store: Store, runtimeId: string, id?: string) => {
   return tab
 }
 const taken = { error: 'Terminal under automation control' }
+const textQuery = z.object({ lines: z.coerce.number().int().min(0).max(100_000).optional() })
 const composerWriteSchema = composerSchema.extend({ base: composerSchema.shape.content })
 
 export const windowsApi = new Hono<AppEnv>()
@@ -70,8 +71,15 @@ export const windowsApi = new Hono<AppEnv>()
     const session = c.var.session
     store.directory.require(c.req.param('terminalId'))
     const result = await terminals.paneMap(c.req.param('terminalId'))
-    if (!store.access.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
+    if (!store.access.mayRead(session)) return c.json({ error: 'Please sign in' }, 401)
     return result ? c.json(result) : c.json({ error: 'Open this window first' }, 409)
+  })
+  /** What its active pane shows, with this many lines above the screen, as plain text. */
+  .get(`${terminalPath}/text`, validateTerminalParams, async (c) => {
+    const { automation } = c.var.app
+    const { lines } = textQuery.parse(c.req.query())
+    const { terminalId } = c.req.valid('param')
+    return c.json(await automation.terminalText(terminalId, lines, c.req.raw.signal))
   })
   .post(`${terminalPath}/working-directory`, validateTerminalParams, async (c) => {
     const { store, terminals } = c.var.app
