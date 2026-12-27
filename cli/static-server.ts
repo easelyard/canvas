@@ -3,8 +3,9 @@ import { once } from 'node:events'
 import { createReadStream } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
-import { join, relative, sep } from 'node:path'
+import { join } from 'node:path'
 import { getMimeType } from 'hono/utils/mime'
+import { within } from './paths.ts'
 
 /** One URL path segment with every reserved character escaped, as Python's quote(safe=''). */
 export const quoteSegment = (value: string) =>
@@ -50,10 +51,7 @@ function listing(path: string, names: Array<{ name: string; directory: boolean }
 /** Serves `root` on 127.0.0.1; `port` 0 picks one. Paths resolving outside the root are 404. */
 export async function serveStatic(root: string, port: number): Promise<Server> {
   const base = await realpath(root)
-  const inside = (path: string) => {
-    const rel = relative(base, path)
-    return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !rel.startsWith(sep))
-  }
+  const inside = (path: string) => within(base, path) !== undefined
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store')
     const fail = (status: number) => {

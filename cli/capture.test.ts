@@ -189,18 +189,6 @@ s.serve_forever()
   },
 )
 
-test('capture finds its shell command on PATH alone', posix, async (t) => {
-  const f = await fixture(t),
-    tools = join(f.root, 'python-only')
-  await mkdir(tools)
-  await symlink('/usr/bin/python3', join(tools, 'python3'))
-  const run = f.run(['--timeout', '5', '-c', httpServer], { PATH: tools })
-  const port = await run.ready()
-  assert.deepEqual(f.messages[1], { action: 'ready' })
-  await run.stop()
-  await closed(port)
-})
-
 test(
   '--env values expand names only, and the command line is never evaluated',
   posix,
@@ -237,7 +225,7 @@ test('invalid options fail before the command starts', async (t) => {
     [['--env', 'APP_PORT=${UNDEFINED}'], 1, /undefined child environment variable/u],
     [['--env', 'PORT=1'], 1, /use --port/u],
     [['--port', '0'], 2, /port/u],
-    [['-c', 'exit 0'], 2, /cannot be combined/u],
+    [['--ready', 'tcp', '--probe', '/'], 2, /choose one/u],
   ] as const) {
     const run = f.run([...options, ...f.traced])
     assert.equal(await run.exit, code)
@@ -283,50 +271,20 @@ http.createServer((req, res) => {
   },
 )
 
-test(
-  'TCP and custom probes use the assigned port, silently and within the deadline',
-  posix,
-  async (t) => {
-    const f = await fixture(t),
-      ready = join(f.root, 'probe-ready')
-    const program = await f.write(
-      'tcp.py',
-      `import os,socket,time,threading
+test('a TCP probe is ready once the assigned port accepts', posix, async (t) => {
+  const f = await fixture(t)
+  const program = await f.write(
+    'tcp.py',
+    `import os,socket
 s=socket.socket();s.bind(('127.0.0.1',int(os.environ['PORT'])));s.listen()
-def publish():
- time.sleep(.25)
- open(${JSON.stringify(ready)},'w').write(str(s.getsockname()[1]))
-threading.Thread(target=publish,daemon=True).start()
 while True:
  c,_=s.accept();c.close()
 `,
-    )
-    const probe = await f.write(
-      'probe.py',
-      `import os,sys
-print('PRIVATE_PROBE_OUTPUT')
-try:ready=open(${JSON.stringify(ready)}).read()
-except FileNotFoundError:sys.exit(1)
-sys.exit(0 if ready==os.environ['PORT']==os.environ['CANVAS_CAPTURE_PORT'] else 1)
-`,
-    )
-    const custom = f.run([
-      ...['--probe-command', `python3 ${probe}`, '--timeout', '5', 'python3', program],
-    ])
-    assert.equal(String(await custom.ready()), await readFile(ready, 'utf8'))
-    assert.doesNotMatch(custom.stdout() + custom.stderr(), /PRIVATE_PROBE_OUTPUT/u)
-    await custom.stop()
-
-    const tcp = f.run(['--ready', 'tcp', '--timeout', '5', 'python3', program])
-    await tcp.ready()
-    await tcp.stop()
-
-    const started = Date.now()
-    const hung = f.run(['--probe-command', 'sleep 30', '--timeout', '0.3', 'python3', program])
-    assert.equal(await hung.exit, 1)
-    assert(Date.now() - started < 4000)
-  },
-)
+  )
+  const tcp = f.run(['--ready', 'tcp', '--timeout', '5', 'python3', program])
+  await tcp.ready()
+  await tcp.stop()
+})
 
 // Each waits out the time a program has to exit before it is killed.
 test(
@@ -346,6 +304,7 @@ http.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),http.server.SimpleH
     const wrapped = f.run([
       '--timeout',
       '5',
+      'sh',
       '-c',
       `trap 'exit 0' TERM; python3 '${program}' & wait`,
     ])
@@ -360,6 +319,27 @@ http.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),http.server.SimpleH
     await Promise.all([closed(port), closed(second)])
   },
 )
+
+test('a server outlives neither its capture nor the command that started it', posix, async (t) => {
+  const f = await fixture(t),
+    release = join(f.root, 'release')
+  const run = f.run([
+    ...['--timeout', '5', 'sh', '-c'],
+    `python3 -m http.server "$PORT" --bind 127.0.0.1 & until [ -e '${release}' ]; do sleep .05; done; exit 7`,
+  ])
+  const port = await run.ready()
+  await writeFile(release, '')
+  assert.equal(await run.exit, 7)
+  await closed(port)
+})
+
+test('a command that cannot start is named without its arguments', posix, async (t) => {
+  const f = await fixture(t)
+  const run = f.run(['no-such-program', 'PRIVATE_ARGUMENT'])
+  assert.equal(await run.exit, 1)
+  assert.match(run.stderr(), /could not start no-such-program \(ENOENT\)/u)
+  assert.doesNotMatch(run.stderr(), /PRIVATE_ARGUMENT/u)
+})
 
 test('capture never adopts another port when its own is not served', posix, async (t) => {
   const f = await fixture(t),
@@ -439,7 +419,7 @@ test('a refused capture starts nothing and prints no server text', async (t) => 
 
 test('a capture refused when ready stops the command it owns', posix, async (t) => {
   const f = await fixture(t, { reject: { stage: 'ready', reason: 'capture-expired' } })
-  const run = f.run(['--timeout', '5', '-c', httpServer])
+  const run = f.run(['--timeout', '5', 'sh', '-c', httpServer])
   assert.equal(await run.exit, 1)
   assert.match(run.stderr(), /session ended before the application was ready/u)
   assert.doesNotMatch(run.stderr(), /PRIVATE_SERVER_ERROR|\x1b/u)

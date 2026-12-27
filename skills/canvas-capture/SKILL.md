@@ -32,6 +32,6 @@ canvas capture --port 8000 -- python3 -m http.server 8000 --bind 127.0.0.1
 
 - Listen on `127.0.0.1` at `PORT`, which Canvas sets. For a program that ignores it, pass its port with `--port`.
 - The browser loads the page below a path, while the application receives requests without it. Use relative URLs for scripts, styles, links, requests and WebSockets, or start them with `CANVAS_CAPTURE_PUBLIC_URL`. A development server that writes absolute paths does not work this way; build the site with a relative base and use `canvas preview` on the output.
-- Canvas waits for `/` to answer. If it takes longer than two minutes, raise `--timeout`; if `/` is not the right check, use `--probe PATH`, `--probe-command COMMAND` or `--ready tcp`.
+- Canvas waits for `/` to answer. If it takes longer than two minutes, raise `--timeout`; if `/` is not the right check, use `--probe PATH` or `--ready tcp`.
 
 A captured application runs with the user's access to Canvas. Capture only code you wrote or the user trusts, never a site or package you have not checked.

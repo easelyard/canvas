@@ -1,5 +1,4 @@
 // `canvas capture` and `canvas preview`: run a loopback web app and show it in this terminal's card.
-import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { constants } from 'node:fs'
@@ -7,7 +6,8 @@ import { open, realpath, stat } from 'node:fs/promises'
 import { request } from 'node:http'
 import { createConnection, createServer } from 'node:net'
 import { constants as os } from 'node:os'
-import { basename, dirname, relative, sep } from 'node:path'
+import { basename, dirname, sep } from 'node:path'
+import { execa } from 'execa'
 import { commandConnection } from './connect.ts'
 import { CanvasError, UsageError } from './errors.ts'
 import {
@@ -20,18 +20,17 @@ import {
   type TerminalIdentity,
 } from './terminal.ts'
 import { owned, sealed } from './internal/ownership.ts'
+import { within } from './paths.ts'
 import { refusalMessage } from './refusals.ts'
 import { quoteSegment } from './static-server.ts'
 
 interface CaptureOptions extends OriginOptions {
   command: string[]
-  shell?: string
   port?: number
   title?: string
   bootstrapFile?: string
   ready: 'http' | 'tcp'
   probe?: string
-  probeCommand?: string
   env: string[]
   timeout: number
 }
@@ -134,45 +133,6 @@ function probeHttp(port: number, path: string, publicUrl: URL, deadline: number)
   })
 }
 
-/** A probe is temporary, including any children of its explicit shell. */
-function probeCommand(
-  command: string,
-  environment: NodeJS.ProcessEnv,
-  port: number,
-  deadline: number,
-) {
-  return new Promise<boolean>((resolve, reject) => {
-    const probe = spawn('/bin/sh', ['-c', command], {
-      env: { ...environment, PORT: String(port), CANVAS_CAPTURE_PORT: String(port) },
-      stdio: 'ignore',
-      detached: true,
-    })
-    let ready = false
-    const timer = setTimeout(stop, Math.max(10, Math.min(1000, deadline - Date.now())))
-    function stop() {
-      try {
-        process.kill(-probe.pid!, 'SIGKILL')
-      } catch {
-        /* Already gone. */
-      }
-    }
-    const reaped = setTimeout(() => reject(new CanvasError('readiness probe did not stop')), 2000)
-    reaped.unref()
-    probe.once('error', () => {
-      clearTimeout(timer)
-      clearTimeout(reaped)
-      resolve(false)
-    })
-    probe.once('exit', (code) => {
-      ready = code === 0
-      clearTimeout(timer)
-      stop()
-      clearTimeout(reaped)
-      resolve(ready)
-    })
-  })
-}
-
 /** A private auth/bootstrap file's launch URL; `false` while the app has not written it yet. */
 async function bootstrapUrl(
   filename: string | undefined,
@@ -222,51 +182,25 @@ async function bootstrapUrl(
   return url
 }
 
-const groupAlive = (pid: number) => {
-  try {
-    process.kill(-pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
+const startApplication = ([file, ...args]: string[], env: NodeJS.ProcessEnv) =>
+  execa(file!, args, { env, stdio: 'inherit', killDescendants: true, reject: false })
 
-/** The process group, not the launcher PID, owns wrapper descendants. */
-async function terminate(child: ChildProcess & { terminated?: boolean }) {
-  if (child.terminated || child.pid === undefined) return
-  child.terminated = true
-  const pid = child.pid
-  try {
-    process.kill(-pid, 'SIGTERM')
-  } catch {
-    return
-  }
+/**
+ * Ends everything the command started; on POSIX even after the command itself has exited. A command
+ * that runs as another user cannot be signalled, and ends by itself.
+ */
+async function terminate(application: ReturnType<typeof startApplication>) {
+  if (!application.kill()) return
   const deadline = Date.now() + 5000
-  while (groupAlive(pid) && Date.now() < deadline) await sleep(50)
-  if (groupAlive(pid))
-    try {
-      process.kill(-pid, 'SIGKILL')
-    } catch {
-      /* Already gone. */
-    }
-}
-
-/** What capture runs: an explicit command, or `--shell`'s script under /bin/sh. */
-function captureCommand({ command, shell }: CaptureOptions) {
-  if (shell !== undefined) {
-    if (command.length || !shell.trim())
-      throw new UsageError('--shell requires a script and cannot be combined with a command')
-    return ['/bin/sh', '-c', shell]
-  }
-  if (!command.length) throw new UsageError('a command is required')
-  return command
+  while (application.kill(0) && Date.now() < deadline) await sleep(50)
+  application.kill('SIGKILL')
 }
 
 export async function captureApplication(
   options: CaptureOptions,
   launchPath?: string,
 ): Promise<number> {
-  const command = captureCommand(options)
+  const { command } = options
   if (
     (options.port !== undefined && !(options.port >= 1 && options.port <= 65535)) ||
     !(options.timeout > 0 && options.timeout <= 600)
@@ -274,12 +208,8 @@ export async function captureApplication(
     throw new UsageError('port must be 1–65535 and timeout must be 0–600 seconds')
   if (options.probe && (!options.probe.startsWith('/') || /[\x00-\x20\x7f]/u.test(options.probe)))
     throw new UsageError('--probe requires an HTTP path without whitespace, e.g. /health')
-  if (
-    (options.ready === 'tcp' &&
-      (options.probe !== undefined || options.probeCommand !== undefined)) ||
-    (options.probe !== undefined && options.probeCommand !== undefined)
-  )
-    throw new UsageError('choose one of --ready tcp, --probe or --probe-command')
+  if (options.ready === 'tcp' && options.probe !== undefined)
+    throw new UsageError('choose one of --ready tcp and --probe')
   const overrides = options.env.map((value) => {
     const at = value.indexOf('=')
     const name = value.slice(0, at)
@@ -291,22 +221,17 @@ export async function captureApplication(
   const port = options.port ?? (await availablePort())
 
   const identity = await terminalIdentity(options)
-  let child: (ChildProcess & { terminated?: boolean }) | undefined
+  let application: ReturnType<typeof startApplication> | undefined
   let requested: NodeJS.Signals | undefined
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
   const interrupted = (name: NodeJS.Signals) => {
     requested = name
-    if (child?.pid !== undefined && child.exitCode === null)
-      try {
-        process.kill(-child.pid, name)
-      } catch {
-        /* Already gone. */
-      }
+    application?.kill(name)
   }
   const signalled = () => 128 + signalNumber(requested!)
   const connection = await commandConnection()
   const lines = new Lines(connection)
-  let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined
+  let exit: Awaited<typeof application>
   try {
     await send(
       connection,
@@ -345,17 +270,10 @@ export async function captureApplication(
       throw new CanvasError('use --port to change the capture port')
     // Until the command runs, a signal ends this process as it ends any other.
     for (const name of signals) process.on(name, interrupted)
-    const started = spawn(command[0]!, command.slice(1), {
-      env: environment,
-      stdio: 'inherit',
-      detached: true,
-    })
-    await new Promise<void>((resolve, reject) => {
-      started.once('spawn', resolve)
-      started.once('error', () => reject(new CanvasError('capture failed')))
-    })
-    child = started
-    started.once('exit', (code, signal) => (exit = { code, signal }))
+    application = startApplication(command, environment)
+    if (application.pid === undefined)
+      throw new CanvasError(`could not start ${command[0]} (${(await application).code})`)
+    void application.then((result) => (exit = result))
     /** The stream has a message, or closed: either way the next read decides. */
     const heard = () => lines.ready || connectionClosed(connection)
     const deadline = Date.now() + options.timeout * 1000
@@ -363,16 +281,11 @@ export async function captureApplication(
     while (!exit && !requested) {
       if (heard()) {
         const value = await lines.next(1000, lineMessages)
-        if (value.action === 'stop') {
-          await terminate(started)
-          return 0
-        }
+        if (value.action === 'stop') return 0
         throw captureRejected(identity, value, 'startup')
       }
       let up: boolean
-      if (options.probeCommand)
-        up = await probeCommand(options.probeCommand, environment, port, deadline)
-      else if (options.ready === 'tcp') up = await portOpen(port)
+      if (options.ready === 'tcp') up = await portOpen(port)
       else {
         const status = await probeHttp(port, options.probe || '/', published, deadline)
         up =
@@ -407,18 +320,15 @@ export async function captureApplication(
     while (!exit && !requested) {
       if (heard()) {
         response = await lines.next(1000, lineMessages)
-        if (response.action === 'stop') {
-          await terminate(started)
-          return 0
-        }
+        if (response.action === 'stop') return 0
         throw captureRejected(identity, response, 'continuation')
       }
       await sleep(200)
     }
     return requested ? signalled() : exitStatus(exit!)
   } finally {
+    if (application) await terminate(application)
     for (const name of signals) process.off(name, interrupted)
-    if (child) await terminate(child)
     connection.destroy()
   }
 }
@@ -427,8 +337,8 @@ const connectionClosed = (socket: { readableEnded: boolean; destroyed: boolean }
   socket.readableEnded || socket.destroyed
 
 const signalNumber = (name: NodeJS.Signals) => os.signals[name] ?? 0
-const exitStatus = ({ code, signal }: { code: number | null; signal: NodeJS.Signals | null }) =>
-  code ?? 128 + (signal ? signalNumber(signal) : 0)
+const exitStatus = ({ exitCode, signal }: { exitCode?: number; signal?: NodeJS.Signals }) =>
+  exitCode ?? 128 + (signal ? signalNumber(signal) : 0)
 
 /** `canvas preview` and `canvas open --preview`: serve a site through capture. */
 export async function previewApplication(
@@ -450,12 +360,12 @@ export async function previewApplication(
     [root, launchPath] = [dirname(target), '/' + quoteSegment(basename(target))]
   else throw new UsageError('preview requires a directory; use canvas open --preview for a file')
   if (options.previewRoot) {
-    let rel: string
+    let rel: string | undefined
     try {
       root = await realpath(options.previewRoot)
       if (!(await stat(root)).isDirectory()) throw new Error()
-      rel = relative(root, target)
-      if (rel === '..' || rel.startsWith('..' + sep) || rel.startsWith(sep)) throw new Error()
+      rel = within(root, target)
+      if (rel === undefined) throw new Error()
     } catch {
       throw new CanvasError('preview path must be inside the selected preview root')
     }

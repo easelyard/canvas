@@ -141,7 +141,7 @@ fromTerminal(program.command('preview [path]'))
   })
 
 // Only options before the executable belong to Canvas. Even --help after it belongs to the child.
-fromTerminal(program.command('capture [command...]'))
+fromTerminal(program.command('capture <command...>'))
   .description('Run a command and display its loopback web UI in this terminal')
   .passThroughOptions()
   .option('--port <n>', 'loopback port (default: assigned PORT)', index)
@@ -151,14 +151,12 @@ fromTerminal(program.command('capture [command...]'))
     new Option('--ready <mode>', 'readiness check').choices(['http', 'tcp']).default('http'),
   )
   .option('--probe <path>', 'HTTP path that must return 2xx')
-  .option('--probe-command <command>', 'shell readiness check that exits with 0')
   .option(
     '--env <name=value>',
     'child variable, repeatable with $PORT expansion',
     (next, all: string[]) => [...all, next],
     [],
   )
-  .option('-c, --shell <script>', 'run a shell script instead of an executable')
   .option('--timeout <seconds>', 'startup deadline in seconds', number, 120)
   .addHelpText(
     'after',

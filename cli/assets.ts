@@ -2,13 +2,14 @@
 import { randomBytes } from 'node:crypto'
 import { link, lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { MAX_ASSET_DESCRIPTION, MAX_ASSET_FILES } from '../shared/assets.ts'
 import { formatBytes } from './open.ts'
 import { commandConnection } from './connect.ts'
 import { commandRefusal } from './refusals.ts'
 import { CanvasError, UsageError } from './errors.ts'
+import { within } from './paths.ts'
 import {
   commandHeader,
   json,
@@ -267,9 +268,8 @@ export async function pull(
         ? resolve(options.output)
         : await inboxFolder(typeof reply.name === 'string' && reply.name ? reply.name : id)
       const targets = files.map((file) => {
-        const target = resolve(root, ...file.path.split('/')),
-          inside = relative(root, target)
-        if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+        const target = resolve(root, ...file.path.split('/'))
+        if (!within(root, target))
           throw new CanvasError(`refusing a path outside the destination: ${json(file.path)}`)
         return target
       })

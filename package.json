@@ -65,6 +65,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-vue": "^10.14.0",
+    "execa": "^10.2.1",
     "fflate": "^0.8.4",
     "hono": "^5.0.6",
     "katex": "^0.19.3",
