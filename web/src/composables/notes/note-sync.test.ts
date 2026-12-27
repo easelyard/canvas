@@ -2,20 +2,27 @@ import { mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { effectScope, nextTick, ref } from 'vue'
 import { Editor, Node } from '@tiptap/core'
+import { Selection } from '@tiptap/pm/state'
 import { reconcileText } from '../../../../server/write-order.ts'
+import { sectionAt } from '../../../../shared/sections.ts'
 import { noteDocument, serializeNote } from '../../utils/notes/note-document.ts'
 import { useNoteSync } from './note-sync.ts'
 
 const extensions = [
-  Node.create({ name: 'doc', topNode: true, content: 'paragraph+' }),
-  Node.create({ name: 'paragraph', content: 'inline*' }),
+  Node.create({ name: 'doc', topNode: true, content: 'block+' }),
+  Node.create({ name: 'paragraph', content: 'inline*', group: 'block' }),
+  Node.create({ name: 'noteDivider', group: 'block' }),
   Node.create({ name: 'text', group: 'inline' }),
 ]
 
 /** An editor of a note, the owner's text, and what the owner was told. */
 function fixture(t: TestContext, stored: string) {
   const document = new Editor({ element: null, extensions, content: noteDocument(stored) })
-  const view = { composing: false, dispatch: document.view.dispatch }
+  const view = { composing: false, dispatch: document.view.dispatch, dom: new EventTarget() }
+  view.dom.addEventListener('compositionend', () => {
+    view.composing = false
+    sync.compositionEnded()
+  })
   let editable = true
   const editor = {
     view,
@@ -52,6 +59,8 @@ function fixture(t: TestContext, stored: string) {
       document.view.dispatch(
         document.state.tr.insertText(text, document.state.doc.firstChild!.nodeSize - 1),
       ),
+    caretToEnd: () =>
+      document.view.dispatch(document.state.tr.setSelection(Selection.atEnd(document.state.doc))),
     compose(active: boolean) {
       view.composing = active
     },
@@ -137,6 +146,51 @@ test('a composition left open with nothing new yields to a peer edit when it end
   mock.timers.tick(100)
   assert.equal(f.text(), 'A\npeer')
   assert.deepEqual(f.changes, [])
+})
+
+test('a sent text leaves at once, also while its last word is composed', async (t) => {
+  const f = fixture(t, 'A')
+  f.compose(true)
+  f.type('ni')
+  f.sync.publish()
+  f.sync.expectClear(sectionAt('Ani', 0))
+  f.content.value = ''
+  await nextTick()
+  assert.equal(f.text(), '')
+  f.type('hao')
+  assert.deepEqual(f.changes, [
+    { text: 'Ani', base: 'A' },
+    { text: 'hao', base: '' },
+  ])
+})
+
+test('a word composed in one section stays while another is sent', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const draft = 'A\n\uFFFC---\uFFFC\nB'
+  const f = fixture(t, draft)
+  f.caretToEnd()
+  f.compose(true)
+  f.sync.expectClear(sectionAt(draft, 0))
+  f.content.value = 'B'
+  await nextTick()
+  assert.equal(f.text(), draft, 'the composition is left alone')
+  f.compose(false)
+  f.sync.compositionEnded()
+  mock.timers.tick(30)
+  assert.equal(f.text(), 'B')
+})
+
+test('a word composed on after its text was sent is kept', async (t) => {
+  const f = fixture(t, 'A')
+  f.compose(true)
+  f.type('ni')
+  f.sync.publish()
+  f.sync.expectClear(sectionAt('Ani', 0))
+  f.type('hao')
+  f.content.value = ''
+  await nextTick()
+  assert.equal(f.text(), 'Anihao')
 })
 
 test('an editor that is left gives the word it still composes, once', (t) => {

@@ -1,8 +1,8 @@
 import { onScopeDispose, watch } from 'vue'
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
-import { withoutSection, type sectionAt } from '../../../../shared/sections.ts'
-import { serializeNote } from '../../utils/notes/note-document.ts'
+import { sectionAt, withoutSection } from '../../../../shared/sections.ts'
+import { noteOffset, serializeNote } from '../../utils/notes/note-document.ts'
 import { replaceNoteDocument } from '../../utils/notes/note-editing.ts'
 import { sectionSent } from '../../utils/notes/section-motion.ts'
 
@@ -19,13 +19,15 @@ export function useNoteSync(
   change: (content: string, base: string) => void,
 ) {
   const textOf = (current: Editor) => serializeNote(current.getJSON())
+  const caretSection = ({ state }: Editor, text: string) =>
+    sectionAt(text, noteOffset(state.doc, state.selection.head)).index
   /**
    * The owner's text that the document was last made equal to. While a composition runs, the
    * owner's text may already hold a peer's edit that the document does not have.
    */
   let base = content()
-  /** The composer's text before and after its section is sent. */
-  let clearing: { before: string; after: string } | undefined
+  /** The composer's text before and after its section at `index` is sent. */
+  let clearing: { index: number; before: string; after: string } | undefined
   let compositionTimer: ReturnType<typeof setTimeout> | undefined
   onScopeDispose(() => clearTimeout(compositionTimer))
 
@@ -37,13 +39,18 @@ export function useNoteSync(
     if (text !== base && text !== content()) change(text, base)
     base = text
   }
-  function takeStored() {
+  /** Give the owner the document's text, or take the stored one when the document has none new. */
+  function reconcile() {
     const current = editor()
-    // Applying a peer's edit replaces the DOM; never do so under an active composition.
-    if (!current || current.view.composing) return
+    if (!current) return
     const stored = content(),
       local = textOf(current)
     const sent = clearing?.before === local && clearing.after === stored
+    // A stored text replaces the DOM, which would break off an active composition. Only the
+    // removal of a sent section may do that, when the word being composed is in it.
+    if (current.view.composing && !(sent && caretSection(current, local) === clearing!.index))
+      return
+    if (current.isEditable && local !== base) return publish()
     clearing = undefined
     base = stored
     if (stored === local) return
@@ -51,14 +58,9 @@ export function useNoteSync(
     if (sent) {
       current.view.dispatch(closeHistory(tr).setMeta(sectionSent, true))
       current.view.dispatch(closeHistory(current.state.tr))
+      // The browser reports no end of a composition whose text was removed.
+      if (current.view.composing) current.view.dom.dispatchEvent(new Event('compositionend'))
     } else current.view.dispatch(tr.setMeta('addToHistory', false))
-  }
-  /** Give the owner the document's text, or take the stored one when the document has none new. */
-  function reconcile() {
-    const current = editor()
-    if (!current || current.view.composing) return
-    if (current.isEditable && textOf(current) !== base) publish()
-    else takeStored()
   }
   watch(content, reconcile)
 
@@ -83,7 +85,11 @@ export function useNoteSync(
      * exact one belongs to this editor's undo history. Without a section, expect none.
      */
     expectClear(section?: ReturnType<typeof sectionAt>) {
-      clearing = section && { before: content(), after: withoutSection(content(), section) }
+      clearing = section && {
+        index: section.index,
+        before: content(),
+        after: withoutSection(content(), section),
+      }
     },
   }
 }
