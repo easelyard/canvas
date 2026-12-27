@@ -190,7 +190,6 @@ export function bindTerminalTouchpad(
       return
     }
     stopEvent(event)
-    if (event.type === 'touchstart') options.focus()
     // A finger holding a virtual button is outside the terminal touch surface.
     gesture.update(fingers(event), performance.now())
   }

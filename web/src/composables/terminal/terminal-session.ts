@@ -188,7 +188,7 @@ export function paused(session: Session) {
 }
 /** The input this view's keyboard goes through. */
 export function inputElement(session: Session) {
-  return session.mobile ? session.mobileInput?.element : session.desktopInput?.element
+  return (session.mobileInput ?? session.desktopInput)?.element
 }
 /** A host shows the window, and the window that host is in is shown. */
 export function isShown(session: Session) {

@@ -70,7 +70,7 @@ test('scrolling reports one wheel step per crossed row, however the travel is ch
     f.drag(deltas)
     assert.deepEqual(f.wheels(), Array(7).fill(1), '120 CSS pixels cross seven 17px rows')
   }
-  assert.equal(f.focused(), 3, 'one focus per gesture, not per wheel report')
+  assert.equal(f.focused(), 0, 'scrolling leaves the system keyboard closed')
 })
 
 test('fractional row heights keep their remainder and reverse without inventing steps', (t) => {
@@ -106,6 +106,21 @@ test('a press in mouse mode is released when the gesture is cancelled, and only 
   f.touch('touchstart')
   f.control.dispose()
   assert.equal(f.sent.length, 4, 'disposing releases the press too')
+})
+
+test('a tap focuses the terminal when the finger lifts, a drag does not', (t) => {
+  for (const mode of ['scroll', 'mouse'] as const) {
+    const f = fixture(t, 17, mode)
+    f.touch('touchstart')
+    f.move(4)
+    assert.equal(f.focused(), 0)
+    f.touch('touchend')
+    assert.equal(f.focused(), 1, mode)
+    f.drag([20, -20])
+    f.touch('touchstart')
+    f.touch('touchcancel')
+    assert.equal(f.focused(), 1, mode)
+  }
 })
 
 test('mouse mode presses, drags once per cell and releases where the finger left', (t) => {

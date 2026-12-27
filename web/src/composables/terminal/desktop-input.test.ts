@@ -214,6 +214,19 @@ test('an inactive terminal takes no input', (t) => {
   assert.deepEqual(sent, [])
 })
 
+test('a cancelled composition leaves no text behind and frees the keys', (t) => {
+  const { control, dispatch, keydown, edit, sent, preedits, tick } = fixture(t)
+  dispatch('compositionstart')
+  dispatch('compositionupdate', { data: 'ni' })
+  edit('ni', { isComposing: true })
+  control.cancel()
+  tick()
+  assert.deepEqual(preedits, ['ni', ''])
+  assert.deepEqual(sent, [])
+  keydown('a', 'KeyA')
+  assert.deepEqual(sent, ['a'])
+})
+
 test('the field follows the cursor and is removed on dispose', (t) => {
   const { control, element } = fixture(t)
   control.moveTo({ left: 42.5, top: 36, height: 18 })

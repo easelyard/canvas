@@ -5,6 +5,7 @@ import { normalTerminalGrid } from '../../../../shared/window-size.ts'
 import type { TerminalData } from '../../api/types.ts'
 import { terminalStarts } from '../../utils/terminal/terminal-starts.ts'
 import { useCanvasScene } from '../canvas/scene/scene.ts'
+import { useCardWindow } from '../document-focus.ts'
 import { capturedApp } from './capture.ts'
 import { mountTerminal, type CardView, type TerminalHandle } from './terminal-mount.ts'
 import { initialStatus, type TerminalStatus } from './terminal-session.ts'
@@ -45,6 +46,9 @@ export function useMountedTerminal(
     const { presentation } = status.value
     return !!presentation?.maximized && (!presentation.owned || !data().focus)
   })
+  const detached = useCardWindow() !== window
+  /** The view types with Canvas's touch keyboard; a picture-in-picture window with the system's. */
+  const touchKeyboard = computed(() => data().mobile && data().focus && !detached)
   const app = computed(() => capturedApp(data().terminalId))
   const appShowing = computed(
     () => !!app.value?.visible && !closed.value && !elsewhere.value && connected.value,
@@ -108,7 +112,7 @@ export function useMountedTerminal(
   onMounted(() => (returning = !host.value))
   watch(
     [host, () => data().mobile],
-    ([element, mobile], _previous, onCleanup) => {
+    ([element], _previous, onCleanup) => {
       if (!element) return
       const place = start(element)
       onCleanup(() => {
@@ -117,12 +121,23 @@ export function useMountedTerminal(
         terminal.value = undefined
       })
       // A touch terminal is all there is to use on its screen, so it takes focus back with its view.
-      if (returning && mobile && data().focus)
+      if (returning && touchKeyboard.value)
         scene.focus.requestFocus({ kind: 'terminal', id: data().terminalId }, 'maximized')
       returning = true
     },
     { flush: 'post' },
   )
 
-  return { status, terminal, adopted, connected, closed, kept, elsewhere, app, appShowing }
+  return {
+    status,
+    terminal,
+    adopted,
+    connected,
+    closed,
+    kept,
+    elsewhere,
+    touchKeyboard,
+    app,
+    appShowing,
+  }
 }

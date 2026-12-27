@@ -84,7 +84,8 @@ const {
 } = useTerminalSettings(() => data.preferenceKey)
 const settingsOpen = ref(false)
 const mounted = useMountedTerminal(host, () => data, settings)
-const { status, terminal, connected, closed, kept, elsewhere, app, appShowing } = mounted
+const { status, terminal, connected, closed, kept, elsewhere, touchKeyboard, app, appShowing } =
+  mounted
 const { covered, firstFrame, state } = useTerminalCover(mounted, data)
 const paneShown = useRequestedPane(id, mounted)
 const captured = useCapturedApp(data.terminalId, mounted)
@@ -129,7 +130,6 @@ const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
 const muted = computed(() => dnd.windowMuted(data.terminalId))
 const mobilePreview = computed(() => data.mobile && !data.focus && !closed.value)
-const mobileFocus = computed(() => data.mobile && data.focus)
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
 
 const composer = useTemplateRef<InstanceType<typeof TerminalComposer>>('composer')
@@ -373,7 +373,7 @@ function keepKeyboard(event: PointerEvent) {
       :app="app"
       :showing="appShowing"
       :locked="!connected || closed || elsewhere"
-      :touch="mobileFocus"
+      :touch="data.mobile && data.focus"
       :inert="mobilePreview || editing || undefined"
       @show="captured.show"
       @hide="captured.hide"
@@ -426,6 +426,7 @@ function keepKeyboard(event: PointerEvent) {
           :status="status"
           :can-send="connected && !status.readOnly && data.available"
           :mobile="data.mobile"
+          :touch-keyboard="touchKeyboard"
           :read-only="takenOver"
           @close="panels.close(true)"
         />
@@ -474,7 +475,7 @@ function keepKeyboard(event: PointerEvent) {
       />
     </div>
     <MobileKeyboard
-      v-if="mobileFocus && !appShowing"
+      v-if="touchKeyboard && !appShowing"
       v-model:touch-mode="touchMode"
       :terminal="terminal"
       :status="status"

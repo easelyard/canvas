@@ -192,6 +192,7 @@ export function mountTerminal(
     session.touchpad.cancel()
     session.touch.cancel()
     session.clipboard.reset()
+    session.desktopInput?.cancel()
     session.painter.detach()
     mouseDefaults.dispose()
     session.keyboardLock?.dispose()
@@ -426,7 +427,7 @@ export function mountTerminal(
       session.uploadUnverified = false
       session.pasteChoice?.abort()
       endFocusSize(session)
-      if (session.mobile) session.keyboard?.blur()
+      session.keyboard?.blur()
       session.host = undefined
       // A cached terminal must never keep a dismissed window alive.
       if (session.surface.ownerDocument !== document) {

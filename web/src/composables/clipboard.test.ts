@@ -122,11 +122,12 @@ function terminalClipboard(
   })
   const surface = Object.assign(new EventTarget(), { ownerDocument: document })
   Object.assign(document, { hasFocus: () => true, visibilityState: 'visible' })
-  let selected = ''
+  let selected = '',
+    focused = true
   clipboard = new TerminalClipboard(surface as unknown as HTMLElement, {
     visible: () => true,
     controlsInput: () => controlsInput,
-    focused: () => true,
+    focused: () => focused,
     selection: () => selected,
     selects: (event) => event.shiftKey,
     programCopy: () => programCopy,
@@ -137,6 +138,9 @@ function terminalClipboard(
     writes,
     select: (text: string) => {
       selected = text
+    },
+    blur: () => {
+      focused = false
     },
     osc: (text: string) => clipboard.programCopy(btoa(text)),
   }
@@ -245,6 +249,16 @@ test('program clipboard output needs an initiating trusted copy gesture and is c
   f.osc('replayed')
   await Promise.resolve()
   assert.deepEqual(f.writes, ['initiated'])
+})
+
+test('a touch selection permits one program copy while the keyboard is closed', async (t) => {
+  const f = terminalClipboard(t)
+  f.blur()
+  f.clipboard.touchSelectionCompleted()
+  f.osc('selected')
+  f.osc('replayed')
+  await Promise.resolve()
+  assert.deepEqual(f.writes, ['selected'])
 })
 
 test('a paste chord is left to the browser and unreadable program output is ignored', async (t) => {

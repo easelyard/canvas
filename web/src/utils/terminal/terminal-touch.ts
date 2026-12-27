@@ -1,5 +1,6 @@
 import type { CellPoint } from './cell-selection.ts'
 import { encodeMouse } from './terminal-encoder.ts'
+import { tapSlop } from './touchpad-gesture.ts'
 
 /** What a finger does on a terminal, with the name its controls show and the keyboard's icon. */
 export const touchModes = [
@@ -11,6 +12,7 @@ export type TerminalTouchMode = (typeof touchModes)[number]['value']
 interface TouchOptions {
   active(): boolean
   mode(): TerminalTouchMode
+  /** A tap, not a scroll or a drag, brings the keyboard. */
   focus(): void
   copyGesture(): void
   /** The cell under a viewport point, clamped to the grid. */
@@ -49,7 +51,6 @@ export function bindTerminalTouch(surface: HTMLElement, options: TouchOptions) {
     const touch = event.touches[0]!
     event.preventDefault()
     event.stopPropagation()
-    options.focus()
     gesture = {
       id: touch.identifier,
       cell: options.cell(touch.clientX, touch.clientY),
@@ -75,7 +76,7 @@ export function bindTerminalTouch(surface: HTMLElement, options: TouchOptions) {
       finish()
       return
     }
-    if (Math.hypot(touch.clientX - gesture.startX, touch.clientY - gesture.startY) > 3)
+    if (Math.hypot(touch.clientX - gesture.startX, touch.clientY - gesture.startY) > tapSlop)
       gesture.moved = true
     const delta = gesture.lastY - touch.clientY
     const cell = options.cell(touch.clientX, touch.clientY)
@@ -100,7 +101,9 @@ export function bindTerminalTouch(surface: HTMLElement, options: TouchOptions) {
     event.preventDefault()
     event.stopPropagation()
     if (gesture.mouse && gesture.moved && event.isTrusted) options.copyGesture()
+    const tapped = !gesture.moved
     finish()
+    if (tapped) options.focus()
   }
   const listening = new AbortController()
   const { signal } = listening

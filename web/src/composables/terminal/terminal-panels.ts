@@ -14,7 +14,7 @@ export type TerminalPanel = 'composer' | 'assets'
  */
 export function useTerminalPanels(
   data: () => TerminalData,
-  { status, terminal, closed, kept, elsewhere, appShowing }: MountedTerminal,
+  { status, terminal, closed, kept, elsewhere, touchKeyboard, appShowing }: MountedTerminal,
 ) {
   const scene = useCanvasScene(),
     assets = useAssets(),
@@ -47,7 +47,7 @@ export function useTerminalPanels(
     if (!panel) return
     open.value = undefined
     requestedAsset.value = undefined
-    if (!data().mobile) {
+    if (!touchKeyboard.value) {
       if (focusTerminal) terminal.value?.focus()
     } else if (panel === 'composer') terminal.value?.composerKeyboard()
   }

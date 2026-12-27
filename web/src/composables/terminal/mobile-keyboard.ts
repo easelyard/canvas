@@ -41,27 +41,18 @@ const swapLimit = 400
 export const systemKeyboardVisible = ref(false)
 let owner: ReturnType<typeof bindMobileKeyboard> | undefined
 let tallest = { width: 0, height: 0 }
-let tallestView: Window | undefined
-/** Any realm's editable element: a card's input can live in the picture-in-picture window. */
-const editing = (element: EventTarget | null): element is HTMLElement =>
-  !!element &&
-  'matches' in element &&
-  ((element as HTMLElement).isContentEditable ||
-    (element as HTMLElement).matches('input, textarea'))
-function viewportChanged(view: Window) {
-  const visual = view.visualViewport
-  const width = view.innerWidth,
-    height = visual ? visual.height * visual.scale : view.innerHeight
-  // A baseline belongs to the window it was measured in.
-  if (view !== tallestView) {
-    tallestView = view
-    tallest = { width: 0, height: 0 }
-  }
+const editing = (element: EventTarget | null) =>
+  element instanceof HTMLElement &&
+  (element.isContentEditable || element.matches('input, textarea'))
+function viewportChanged() {
+  const visual = window.visualViewport
+  const width = window.innerWidth,
+    height = visual ? visual.height * visual.scale : window.innerHeight
   // The IME can still occupy space after its editor loses focus.
   if (
     width !== tallest.width ||
     height > tallest.height ||
-    (!systemKeyboardVisible.value && !editing(view.document.activeElement))
+    (!systemKeyboardVisible.value && !editing(document.activeElement))
   )
     tallest = { width, height }
   const visible = tallest.height - height > imeMinimum
@@ -126,7 +117,6 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
   async function attach(hold: boolean, reopen = false) {
     const current = ++revision
     const focused = hold && !paused && !composer && options.active()
-    watchPage()
     const typing = focused && open && mode === 'system'
     if (!typing) {
       const editing = input.isContentEditable
@@ -147,7 +137,6 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     if (owner === controller) return
     owner?.blur()
     owner = controller
-    viewportChanged(view ?? window)
   }
   function focusMoved(event: FocusEvent) {
     // Another editor took focus and the IME with it.
@@ -163,28 +152,7 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
       controller.blur()
   }
   function visibilityChanged() {
-    if (!input.ownerDocument.hidden && owner === controller && open) void attach(true)
-  }
-  /** The listeners follow the input: a terminal moves to the picture-in-picture window with its keyboard. */
-  let page: Document | undefined
-  let view: Window | undefined
-  function resize() {
-    if (owner ? owner === controller : view === window) viewportChanged(view!)
-  }
-  function watchPage() {
-    const next = input.ownerDocument
-    if (next === page) return
-    page?.removeEventListener('focusin', focusMoved)
-    page?.removeEventListener('visibilitychange', visibilityChanged)
-    view?.removeEventListener('resize', resize)
-    view?.visualViewport?.removeEventListener('resize', resize)
-    page = next
-    view = next.defaultView ?? window
-    page.addEventListener('focusin', focusMoved)
-    page.addEventListener('visibilitychange', visibilityChanged)
-    view.addEventListener('resize', resize)
-    view.visualViewport?.addEventListener('resize', resize)
-    if (!owner || owner === controller) viewportChanged(view)
+    if (!document.hidden && owner === controller && open) void attach(true)
   }
   const controller = {
     get state() {
@@ -211,7 +179,7 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
         if (composer.opened) open = false
         composer = undefined
         const typing = open && mode === 'system'
-        if (!typing && editor.ownerDocument.activeElement === editor) editor.blur()
+        if (!typing && document.activeElement === editor) editor.blur()
         void attach(open, true)
         layout()
         return
@@ -295,14 +263,15 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     dispose() {
       controller.blur()
       if (owner === controller) owner = undefined
-      page?.removeEventListener('focusin', focusMoved)
-      page?.removeEventListener('visibilitychange', visibilityChanged)
-      view?.removeEventListener('resize', resize)
-      view?.visualViewport?.removeEventListener('resize', resize)
-      page = undefined
-      view = undefined
+      document.removeEventListener('focusin', focusMoved)
+      document.removeEventListener('visibilitychange', visibilityChanged)
     },
   }
-  watchPage()
+  document.addEventListener('focusin', focusMoved)
+  document.addEventListener('visibilitychange', visibilityChanged)
+  // One shared listener, however many terminals bind.
+  window.addEventListener('resize', viewportChanged)
+  window.visualViewport?.addEventListener('resize', viewportChanged)
+  viewportChanged()
   return controller
 }

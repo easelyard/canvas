@@ -129,24 +129,27 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
   element.addEventListener('focus', focus, { signal })
   element.addEventListener('blur', blur, { signal })
   parent.append(element)
+  /** Drops text that is not final. A window that closes ends its composition without an event. */
+  const cancel = () => {
+    clearTimeout(commitTimer)
+    commitTimer = undefined
+    composing = false
+    element.value = ''
+    options.preedit('')
+  }
   const refresh = () => {
     element.tabIndex = options.active() ? 0 : -1
     const readOnly = options.readOnly()
     if (element.readOnly === readOnly) return
     element.readOnly = readOnly
-    if (readOnly) {
-      clearTimeout(commitTimer)
-      commitTimer = undefined
-      composing = false
-      element.value = ''
-      options.preedit('')
-    }
+    if (readOnly) cancel()
   }
   refresh()
   return {
     element,
     /** Tab reaches the field only while the terminal takes keys. */
     refresh,
+    cancel,
     /** Puts the field at the cursor, in the parent's own pixels: the input method opens beside it. */
     moveTo(box: { left: number; top: number; height: number }) {
       element.style.transform = `translate(${box.left}px,${box.top}px)`

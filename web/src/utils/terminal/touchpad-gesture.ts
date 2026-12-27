@@ -1,3 +1,5 @@
+/** How far a finger may stray, in CSS pixels, and still tap. */
+export const tapSlop = 6
 export type TouchpadButton = 'left' | 'middle' | 'right'
 export interface TouchpadPoint {
   identifier: number
@@ -73,7 +75,7 @@ export class TouchpadGesture {
           clientX: point.clientX,
           clientY: point.clientY,
         })
-      else if (Math.hypot(point.clientX - origin.clientX, point.clientY - origin.clientY) > 6)
+      else if (Math.hypot(point.clientX - origin.clientX, point.clientY - origin.clientY) > tapSlop)
         current.moved = true
     }
     const stable = current.count === points.length

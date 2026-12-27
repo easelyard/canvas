@@ -171,9 +171,7 @@ export class TerminalClipboard {
   }
   private allowProgramCopy() {
     this.copyUntil =
-      this.ready() && this.options.focused() && this.options.controlsInput()
-        ? performance.now() + COPY_GESTURE_MS
-        : 0
+      this.ready() && this.options.controlsInput() ? performance.now() + COPY_GESTURE_MS : 0
   }
   private copySelection() {
     if (!this.ready()) return false
@@ -303,8 +301,7 @@ export class TerminalClipboard {
   /** Text a program in the window copied, as base64. */
   programCopy(payload: string) {
     const gesture = this.options.programCopy() === 'gesture'
-    if (gesture && (!this.ready() || !this.options.focused() || performance.now() > this.copyUntil))
-      return
+    if (gesture && (!this.ready() || performance.now() > this.copyUntil)) return
     if (!this.options.controlsInput()) return
     this.copyUntil = 0
     if (

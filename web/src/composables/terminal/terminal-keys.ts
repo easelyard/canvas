@@ -96,12 +96,12 @@ export function focusTerminal(session: Session, keyboard = false) {
   if (!contentFocusable(session) || session.state.status === 'closed') return
   // A new focus claims control in inputFocused. Clicking an already focused input can reclaim it.
   if (inputActive(session)) claimFocus(session)
-  if (session.mobile) session.keyboard?.focus(keyboard)
+  if (session.keyboard) session.keyboard.focus(keyboard)
   else session.desktopInput?.element.focus({ preventScroll: true })
   session.keyboardLock?.refresh(true)
 }
 export function blurTerminal(session: Session) {
-  if (session.mobile) session.keyboard?.blur()
+  if (session.keyboard) session.keyboard.blur()
   else session.desktopInput?.element.blur()
 }
 /** The terminal's input gained or lost the keyboard. */
@@ -182,7 +182,7 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
       return 'sent'
     }
   }
-  const mobileInput = session.mobile ? session.mobileInput?.element : undefined
+  const mobileInput = session.mobileInput?.element
   if (
     mobileInput &&
     inputActive(session) &&

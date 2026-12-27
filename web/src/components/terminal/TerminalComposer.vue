@@ -20,12 +20,14 @@ import type { TerminalStatus } from '../../composables/terminal/terminal-session
 import { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
 import { notify } from '../../composables/notify'
 
-const { target, status, canSend, readOnly, mobile, terminal } = defineProps<{
+const { target, status, canSend, readOnly, mobile, touchKeyboard, terminal } = defineProps<{
   target: TerminalRef
   terminal?: TerminalHandle
   status: TerminalStatus
   canSend: boolean
   mobile: boolean
+  /** The terminal types with Canvas's touch keyboard, which the editor borrows. */
+  touchKeyboard: boolean
   readOnly: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
@@ -38,11 +40,12 @@ const storing = ref(false)
 /** This draft is being stored or sent. */
 const busy = computed(() => storing.value || status.composerSending)
 const ready = computed(() => canSend && !readOnly && !busy.value && !editor.value?.pending)
-// On mobile the terminal keyboard controller moves the system IME into the editor in place;
+// The terminal's touch keyboard moves the system IME into the editor in place;
 // a tap on the editor asks for it again after it was refused.
 function claimKeyboard() {
   const element = editor.value?.element()
-  if (!readOnly && mobile && element) terminal?.composerKeyboard(element, () => emit('close'))
+  if (!readOnly && touchKeyboard && element)
+    terminal?.composerKeyboard(element, () => emit('close'))
 }
 /** The file picker borrows the foreground, not the open keyboard. */
 const holdKeyboard = () => terminal?.holdKeyboardForPicker()
@@ -92,7 +95,7 @@ watch(
 watch(
   () => readOnly,
   (held) => {
-    if (held && mobile) terminal?.composerKeyboard()
+    if (held && touchKeyboard) terminal?.composerKeyboard()
   },
 )
 function keydown(event: KeyboardEvent) {
@@ -107,7 +110,7 @@ onMounted(() => {
   void nextTick(() => {
     if (
       readOnly ||
-      (mobile && !status.keyboardRequested && composerHasContent(composer.value.content))
+      (touchKeyboard && !status.keyboardRequested && composerHasContent(composer.value.content))
     )
       return
     claimKeyboard()
@@ -143,7 +146,7 @@ defineExpose({
         :send="send"
         :can-send="ready"
         placeholder=""
-        :hold-keyboard="mobile ? holdKeyboard : undefined"
+        :hold-keyboard="touchKeyboard ? holdKeyboard : undefined"
         :insert-attachment="(value) => insertComposerAttachment(target, value)"
         @change="change"
         @flush="saveComposer(target)"

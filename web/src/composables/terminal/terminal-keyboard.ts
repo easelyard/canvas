@@ -11,16 +11,20 @@ import {
   type Session,
 } from './terminal-session.ts'
 
-/** The keyboard for the session's form factor: a desktop field, or the touch input and its keyboard. */
+/**
+ * The input the session types through: a plain field, or on touch the input with Canvas's own
+ * keyboard. A picture-in-picture window has the plain field in either mode.
+ */
 export function bindKeyboard(session: Session) {
-  if (session.mobile === !!session.keyboard && session.mobile !== !!session.desktopInput) return
+  const touch = session.mobile && session.surface.ownerDocument === document
+  if (touch ? session.keyboard : session.desktopInput) return
   session.keyboard?.dispose()
   session.keyboard = undefined
   session.mobileInput?.dispose()
   session.mobileInput = undefined
   session.desktopInput?.dispose()
   session.desktopInput = undefined
-  if (!session.mobile) {
+  if (!touch) {
     session.desktopInput = bindDesktopInput(session.surface, {
       active: () =>
         interactive(session) &&
@@ -38,7 +42,7 @@ export function bindKeyboard(session: Session) {
     return
   }
   const input = (session.mobileInput = bindMobileInput(session.surface, {
-    active: () => session.mobile && interactive(session) && !!session.host?.isConnected,
+    active: () => interactive(session) && !!session.host?.isConnected,
     input: (text) => {
       claimFocus(session)
       sendInput(session, text)
@@ -63,8 +67,7 @@ export function bindKeyboard(session: Session) {
     })
   }
   session.keyboard = bindMobileKeyboard(input.element, {
-    active: () =>
-      session.mobile && session.magnified && !!session.host?.isConnected && !takenOver(session),
+    active: () => session.magnified && !!session.host?.isConnected && !takenOver(session),
     changed: keyboardChanged,
     setEditable: input.setEditable,
     finishEditing: input.finishEditing,

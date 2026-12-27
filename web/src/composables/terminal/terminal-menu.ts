@@ -34,11 +34,11 @@ interface TerminalMenuParts {
 export function useTerminalMenu(id: string, data: () => TerminalData, parts: TerminalMenuParts) {
   const { mounted, panels, recording, jumps, zoom, resetZoom, takenOver, canRecord, composer } =
     parts
-  const { status, terminal, connected, closed, kept, appShowing } = mounted
+  const { status, terminal, connected, closed, kept, touchKeyboard, appShowing } = mounted
   const { canCompose, canShowAssets, draft, unseen } = panels
   const scene = useCanvasScene()
 
-  const hasKeyboard = computed(() => data().mobile && data().focus && !appShowing.value)
+  const hasKeyboard = computed(() => touchKeyboard.value && !appShowing.value)
   const hasZoom = computed(() => data().focus && !appShowing.value)
   const shortcuts = computed(() => [
     ...(jumps.value.some(({ possible }) => possible) ? ['previous', 'next'] : []),
