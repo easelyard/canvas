@@ -4,6 +4,7 @@ import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import PaneActionDialog from './PaneActionDialog.vue'
+import { focusOrigins, rememberOrigins } from '../../composables/focus-origins'
 import { notify } from '../../composables/notify'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
@@ -121,7 +122,9 @@ const content = computed(() => ({
   reference: { getBoundingClientRect: () => new DOMRect(point.value.x, point.value.y, 0, 0) },
   ...dismiss,
   onOpenAutoFocus(event: Event) {
-    if (event.target instanceof HTMLElement) menu.value = event.target
+    if (!(event.target instanceof HTMLElement)) return
+    menu.value = event.target
+    rememberOrigins(event.target, focusOrigins())
   },
 }))
 </script>
