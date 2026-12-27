@@ -4,6 +4,7 @@ import { hash as digest } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { owned, sealed } from '../cli/internal/ownership.ts'
 
 declare const __CANVAS_BUNDLE__: boolean | undefined
 /** Built as one file: the CLI is this very file. From source, it runs the TypeScript entry. */
@@ -32,7 +33,7 @@ export function cliPayload(): Promise<Payload> {
     // A shared temporary directory is only ours when it is ours: another account may plant one.
     for (const staged of [root, directory]) {
       const info = await lstat(staged)
-      if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077)
+      if (!info.isDirectory() || !owned(info) || !sealed(info, 0o077))
         throw new Error('Canvas CLI staging directory is not private')
     }
     const path = join(directory, 'canvas.mjs')

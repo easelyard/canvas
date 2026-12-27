@@ -30,12 +30,10 @@ async function writeAll(file: FileHandle, chunk: Buffer, position: number) {
 }
 
 async function syncDirectory(path: string) {
-  const directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY)
-  try {
-    await directory.sync()
-  } finally {
-    await directory.close()
-  }
+  // Windows has no directory fsync.
+  if (process.platform === 'win32') return
+  await using directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY)
+  await directory.sync()
 }
 
 export const isBlobHash = (value: string) => /^[0-9a-f]{64}$/u.test(value)
@@ -373,8 +371,8 @@ export class AssetStore {
 
   private initialize(): Promise<void> {
     this.initialized ??= (async () => {
-      await privateDirectory(this.temporary)
-      await privateDirectory(this.blobs)
+      await mkdir(this.temporary, { recursive: true, mode: 0o700 })
+      await mkdir(this.blobs, { recursive: true, mode: 0o700 })
       // Only names created by this store are eligible for crash recovery.
       const generated = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.part$/iu
       for (const entry of await readdir(this.temporary))
@@ -400,16 +398,4 @@ export class AssetStore {
     this.holds.clear()
     await Promise.all(this.locks.values())
   }
-}
-
-async function privateDirectory(path: string) {
-  await mkdir(path, { recursive: true, mode: 0o700 })
-  const info = await lstat(path)
-  if (
-    !info.isDirectory() ||
-    info.isSymbolicLink() ||
-    info.uid !== process.getuid?.() ||
-    info.mode & 0o077
-  )
-    throw new Error('File storage directory is not private')
 }

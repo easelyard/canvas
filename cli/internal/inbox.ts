@@ -5,7 +5,7 @@ import { link, lstat, mkdir, open, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { CanvasError } from '../errors.ts'
-import { owned, sealed, windows } from './ownership.ts'
+import { owned, sealed } from './ownership.ts'
 
 export const inboxDirectory = () => join(homedir(), '.local/share/canvas/inbox')
 
@@ -14,11 +14,6 @@ export async function privateDirectory(path: string, refusal: string) {
   await mkdir(path, { recursive: true, mode: 0o700 })
   const info = await lstat(path)
   if (!info.isDirectory() || !owned(info) || !sealed(info, 0o077)) throw new CanvasError(refusal)
-}
-
-async function syncDirectory(path: string) {
-  await using directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY)
-  await directory.sync()
 }
 
 /** Removes files this protocol wrote; anything else is refused. */
@@ -85,8 +80,6 @@ export async function writeInboxFile(
       }
     }
     if (!finished) throw new CanvasError('Could not reserve filename')
-    // Windows has no directory fsync; the file itself was synced above.
-    if (!windows) await syncDirectory(base)
     return finished
   } catch (error) {
     if (finished) await unlink(finished).catch(() => {})
