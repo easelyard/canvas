@@ -3,6 +3,5 @@
   "entry": ["**/*.test.ts"],
   "project": ["{web/src,server,shared,cli,scripts}/**/*.{ts,vue,mjs,js,css}", "*.config.ts"],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": ["@iconify-json/mdi"],
-  "ignoreBinaries": ["mkfifo"]
+  "ignoreDependencies": ["@iconify-json/mdi"]
 }

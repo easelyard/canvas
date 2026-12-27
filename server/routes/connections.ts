@@ -130,7 +130,7 @@ export const connectionsApi = new Hono<AppEnv>()
   .patch('/api/connections/:id', async (c) => {
     const { store, terminals, closeConnection } = c.var.app
     const id = c.req.param('id')
-    const patch = await c.req.json()
+    const patch = await c.req.json<object>()
     const previous = store.requireConnection(id)
     const input = { ...connectionSchema.parse({ ...previous, ...patch, id }), id }
     if (

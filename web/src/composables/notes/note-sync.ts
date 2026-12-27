@@ -58,7 +58,8 @@ export function useNoteSync(
     if (sent) {
       current.view.dispatch(closeHistory(tr).setMeta(sectionSent, true))
       current.view.dispatch(closeHistory(current.state.tr))
-      // The browser reports no end of a composition whose text was removed.
+      // The browser reports no end of a composition whose text was removed, and ProseMirror
+      // would hold it open until the next key.
       if (current.view.composing) current.view.dom.dispatchEvent(new Event('compositionend'))
     } else current.view.dispatch(tr.setMeta('addToHistory', false))
   }

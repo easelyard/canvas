@@ -1,7 +1,7 @@
 // Fenced code in a parsed document, coloured by the same grammars and themes as the file reader.
 // Comark's own Shiki plugin does the transform; Canvas only says which languages a document uses,
 // so a fence whose language no grammar names keeps its text exactly as written.
-import { highlightCodeBlocks } from 'comark/plugins/shiki/core'
+import { highlightCodeBlocks } from '@comark/plugin-shiki/core'
 import type { MarkdownDocument } from 'comark'
 import { highlightThemes, languageOfFence, loadGrammar } from './index.ts'
 

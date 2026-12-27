@@ -82,6 +82,7 @@ function frameSize(root: HTMLElement, cols: number, rows: number) {
     fontSize: `${terminalTextSize}px`,
   })
   probe.style.setProperty('--term-font-family', 'var(--content-font-family)')
+  probe.style.setProperty('--term-line-height', `${castLineHeight}em`)
   const term = doc.createElement('div')
   term.className = 'ap-term'
   Object.assign(term.style, {

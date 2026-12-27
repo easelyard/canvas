@@ -193,15 +193,6 @@ function previewSelected(view: EditorView, event: KeyboardEvent) {
   return !!id && files.preview(id)
 }
 
-/**
- * Browsers report a moved caret in a later task, and ProseMirror reads it only then. A key that
- * comes first would act where the caret was, so have it read now.
- */
-function readCaret(view: EditorView) {
-  if (!view.composing) view.dom.ownerDocument.dispatchEvent(new Event('selectionchange'))
-  return false
-}
-
 /** What undo and redo act on; a read-only note offers neither. */
 const history = computed(() => (props.readOnly ? undefined : editor()?.state))
 defineExpose({
@@ -259,7 +250,6 @@ defineExpose({
           compositionstart: sync.composing,
           compositionupdate: sync.composing,
           compositionend: sync.compositionEnded,
-          keydown: readCaret,
           // A chip keeps the caret and focus; clicking it previews the file.
           mousedown: (_view, event) => {
             if (!pressedAttachment(event)) return false

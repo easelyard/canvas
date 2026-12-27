@@ -1,6 +1,6 @@
 import { createMarkdownParser, type ComarkPlugin, type MarkdownExitPlugin } from 'comark'
 import { highlightMarkdown } from '../../../../shared/highlight/markdown.ts'
-import math from 'comark/plugins/math'
+import math from '@comark/plugin-katex'
 import security from 'comark/plugins/security'
 import { visit } from 'comark/utils'
 
