@@ -4,9 +4,8 @@ import { api, apiContext } from '../../api/api.ts'
 import { transferError } from '../../api/transfer-error.ts'
 import { t } from '../../plugins/i18n.ts'
 import { encodeMouse } from '../../utils/terminal/terminal-encoder.ts'
-import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
+import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
-import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import { readWindowText } from '../../utils/terminal/content-scan.ts'
 import { sameTerminalGrid, type TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import { bindFileInput } from '../../utils/terminal/file-input.ts'
@@ -219,7 +218,11 @@ export function mountTerminal(
   return {
     update(view: CardView) {
       if (!mine()) return
+      const touchChanged = view.settings.touchMode !== session.settings.touchMode
+      // The touchpad releases what it holds while it is still in use.
+      if (touchChanged) session.touchpad.cancel()
       session.settings = view.settings
+      if (touchChanged) setModifiers(session)
       setTerminalZoom(session, view.settings.maximizedZoom)
       if (!sameTerminalGrid(session.cardGrid, view.cardGrid)) {
         session.cardGrid = view.cardGrid
@@ -359,10 +362,6 @@ export function mountTerminal(
     },
     copyText(text: string) {
       return session.clipboard.copyText(text)
-    },
-    setTouchMode(mode: TerminalTouchMode) {
-      session.touchpad.cancel()
-      setState(session, { touchMode: mode, modifiers: emptyModifiers() })
     },
     touchpadControl(action: TouchpadControl) {
       if (mine()) session.touchpad.control(action)

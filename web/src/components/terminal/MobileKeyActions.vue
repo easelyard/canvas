@@ -6,7 +6,7 @@ import ToolTransition from '../ToolTransition.vue'
 import { usePointerButtons } from '../../composables/terminal/pointer-buttons'
 import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
-import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
+import { touchModes, type TerminalTouchMode } from '../../utils/terminal/terminal-touch'
 
 // The tools above the built-in keys: files, the composer, text selection, and what a touch does.
 const { terminal, disabled } = defineProps<{
@@ -14,16 +14,13 @@ const { terminal, disabled } = defineProps<{
   status: TerminalStatus
   disabled: boolean
 }>()
+const touchMode = defineModel<TerminalTouchMode>('touchMode', { required: true })
 const emit = defineEmits<{ files: []; composer: []; selectText: [] }>()
 const { t } = useI18n()
 const buttons = usePointerButtons(
   (action) => terminal?.touchpadControl(action),
-  () => disabled,
+  () => disabled || touchMode.value !== 'touchpad',
 )
-function chooseTouch(mode: TerminalTouchMode) {
-  buttons.cancel()
-  terminal?.setTouchMode(mode)
-}
 </script>
 
 <template>
@@ -68,7 +65,7 @@ function chooseTouch(mode: TerminalTouchMode) {
         <UIcon name="i-lucide-copy" class="size-5" />
       </button>
       <button
-        v-if="status.touchMode === 'touchpad'"
+        v-if="touchMode === 'touchpad'"
         key="left"
         type="button"
         class="mobile-mouse-button"
@@ -81,7 +78,7 @@ function chooseTouch(mode: TerminalTouchMode) {
         <UIcon name="i-lucide-mouse-left" class="size-5" />
       </button>
       <button
-        v-if="status.touchMode === 'touchpad'"
+        v-if="touchMode === 'touchpad'"
         key="middle"
         type="button"
         class="mobile-mouse-button"
@@ -94,7 +91,7 @@ function chooseTouch(mode: TerminalTouchMode) {
         <CanvasGlyph name="mouse-middle" :size="18" />
       </button>
       <button
-        v-if="status.touchMode === 'touchpad'"
+        v-if="touchMode === 'touchpad'"
         key="right"
         type="button"
         :disabled="disabled"
@@ -106,39 +103,16 @@ function chooseTouch(mode: TerminalTouchMode) {
         <UIcon name="i-lucide-mouse-right" class="size-5" />
       </button>
       <button
-        key="scroll"
+        v-for="{ value, label, icon } in touchModes"
+        :key="value"
         type="button"
-        :aria-pressed="status.touchMode === 'scroll'"
-        :aria-label="t('terminal.keyboard.touchScroll')"
-        :title="t('terminal.keyboard.touchScroll')"
+        :aria-pressed="touchMode === value"
+        :aria-label="t(label)"
+        :title="t(label)"
         @pointerdown.prevent
-        @click="chooseTouch('scroll')"
+        @click="touchMode = value"
       >
-        <UIcon name="i-lucide-move-vertical" class="size-5" />
-      </button>
-      <button
-        key="mouse"
-        type="button"
-        :disabled="disabled"
-        :aria-pressed="status.touchMode === 'mouse'"
-        :aria-label="t('terminal.keyboard.touchMouse')"
-        :title="t('terminal.keyboard.touchMouse')"
-        @pointerdown.prevent
-        @click="chooseTouch('mouse')"
-      >
-        <UIcon name="i-lucide-mouse-pointer-2" class="size-5" />
-      </button>
-      <button
-        key="touchpad"
-        type="button"
-        :disabled="disabled"
-        :aria-pressed="status.touchMode === 'touchpad'"
-        :aria-label="t('terminal.keyboard.touchpad')"
-        :title="t('terminal.keyboard.touchpad')"
-        @pointerdown.prevent
-        @click="chooseTouch('touchpad')"
-      >
-        <UIcon name="i-lucide-touchpad" class="size-5" />
+        <UIcon :name="icon" class="size-5" />
       </button>
     </ToolTransition>
   </div>

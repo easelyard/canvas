@@ -6,6 +6,7 @@ import { useKeyPresses } from '../../composables/terminal/key-presses'
 import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
 import { helperKeys } from '../../utils/terminal/key-deck'
+import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
 import CanvasGlyph from '../CanvasGlyph.vue'
 import MobileKeyActions from './MobileKeyActions.vue'
 import MobileKeyDeck from './MobileKeyDeck.vue'
@@ -17,6 +18,7 @@ const { status, disabled, terminal } = defineProps<{
   status: TerminalStatus
   disabled: boolean
 }>()
+const touchMode = defineModel<TerminalTouchMode>('touchMode', { required: true })
 const emit = defineEmits<{ composer: [] }>()
 const { t } = useI18n()
 // The composer's editor must mount within the tap that opens it, so the IME moves in that gesture.
@@ -133,6 +135,7 @@ watch([() => status.keyboardRequested, () => status.keyboardMode], () => {
       :aria-label="t('terminal.keyboard.builtin')"
     >
       <MobileKeyActions
+        v-model:touch-mode="touchMode"
         :terminal="terminal"
         :status="status"
         :disabled="disabled"

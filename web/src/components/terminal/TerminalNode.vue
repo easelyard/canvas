@@ -79,6 +79,7 @@ const {
   effective: settings,
   overrides,
   zoom,
+  touchMode,
   resetZoom,
 } = useTerminalSettings(() => data.preferenceKey)
 const settingsOpen = ref(false)
@@ -474,6 +475,7 @@ function keepKeyboard(event: PointerEvent) {
     </div>
     <MobileKeyboard
       v-if="mobileFocus && !appShowing"
+      v-model:touch-mode="touchMode"
       :terminal="terminal"
       :status="status"
       :disabled="!data.available || !connected || elsewhere || takenOver"

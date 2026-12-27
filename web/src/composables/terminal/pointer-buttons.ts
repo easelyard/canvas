@@ -81,7 +81,6 @@ export function usePointerButtons(
 
   return {
     held: computed(() => press.value?.button),
-    cancel,
     /** The listeners of a button that can be held. */
     on: (button: HoldableButton) => ({
       pointerdown: (event: PointerEvent) => pointerdown(event, button),

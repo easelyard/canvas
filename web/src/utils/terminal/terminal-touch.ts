@@ -1,7 +1,13 @@
 import type { CellPoint } from './cell-selection.ts'
 import { encodeMouse } from './terminal-encoder.ts'
 
-export type TerminalTouchMode = 'scroll' | 'mouse' | 'touchpad'
+/** What a finger does on a terminal, with the name its controls show and the keyboard's icon. */
+export const touchModes = [
+  { value: 'scroll', label: 'terminal.keyboard.touchScroll', icon: 'i-lucide-move-vertical' },
+  { value: 'mouse', label: 'terminal.keyboard.touchMouse', icon: 'i-lucide-mouse-pointer-2' },
+  { value: 'touchpad', label: 'terminal.keyboard.touchpad', icon: 'i-lucide-touchpad' },
+] as const
+export type TerminalTouchMode = (typeof touchModes)[number]['value']
 interface TouchOptions {
   active(): boolean
   mode(): TerminalTouchMode

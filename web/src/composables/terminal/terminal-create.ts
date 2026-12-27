@@ -74,7 +74,7 @@ export function createSession(
   const copyGesture = () => session.clipboard.touchSelectionCompleted()
   const touch = bindTerminalTouch(surface, {
     active: touching,
-    mode: () => session.state.touchMode,
+    mode: () => session.settings.touchMode,
     focus: () => focusTerminal(session),
     copyGesture,
     cell,
@@ -127,7 +127,7 @@ export function createSession(
     }),
     touchpad: bindTerminalTouchpad(surface, painter.element, {
       active: touching,
-      enabled: () => session.state.touchMode === 'touchpad',
+      enabled: () => session.settings.touchMode === 'touchpad',
       focus: () => focusTerminal(session),
       hover: () => session.settings.mouseHover,
       modifiers: () => session.state.modifiers,

@@ -56,6 +56,7 @@ test('terminal defaults remain reactive while each explicit field overrides inde
     rightClick: 'terminal',
     shiftPaste: 'terminal',
     mouseHover: false,
+    touchMode: 'touchpad',
     programCopy: 'gesture',
     maximizedZoom: 125,
   }
@@ -63,9 +64,17 @@ test('terminal defaults remain reactive while each explicit field overrides inde
     rightClick: 'menu',
     shiftPaste: 'terminal',
     mouseHover: false,
+    touchMode: 'touchpad',
     programCopy: 'gesture',
     maximizedZoom: 125,
   })
+  terminal.touchMode.value = 'scroll'
+  assert.deepEqual(terminal.overrides.value, { rightClick: 'menu', touchMode: 'scroll' })
+  assert.equal(
+    defaults.value.touchMode,
+    'touchpad',
+    'a control in a terminal changes that terminal',
+  )
   terminal.zoom.value = 100
   assert.equal(terminal.zoom.value, 100, 'explicit 100 differs from inheriting 125')
   await nextTick()
@@ -140,7 +149,13 @@ test('invalid overrides inherit rather than overwrite explicit valid defaults', 
     undefined,
     true,
     'bad',
-    { rightClick: 'bad', mouseHover: 'false', programCopy: 'always', maximizedZoom: 201 },
+    {
+      rightClick: 'bad',
+      mouseHover: 'false',
+      touchMode: 'pen',
+      programCopy: 'always',
+      maximizedZoom: 201,
+    },
   ])
     assert.deepEqual(normalizeTerminalOverrides(value), {})
   assert.deepEqual(
@@ -148,6 +163,7 @@ test('invalid overrides inherit rather than overwrite explicit valid defaults', 
       rightClick: 'menu',
       shiftPaste: 'terminal',
       mouseHover: false,
+      touchMode: 'mouse',
       programCopy: 'gesture',
       maximizedZoom: 100,
     }),
@@ -155,6 +171,7 @@ test('invalid overrides inherit rather than overwrite explicit valid defaults', 
       rightClick: 'menu',
       shiftPaste: 'terminal',
       mouseHover: false,
+      touchMode: 'mouse',
       programCopy: 'gesture',
       maximizedZoom: 100,
     },

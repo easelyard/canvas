@@ -4,12 +4,14 @@ import { useI18n } from 'vue-i18n'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
 import SettingRow from '../settings/SettingRow.vue'
+import { useMobileLayout } from '../../composables/mobile-layout'
 import {
   defaultTerminalSettings,
   type TerminalOverrides,
   type TerminalSettings,
 } from '../../composables/terminal/terminal-settings'
 import { contentZoomLimits } from '../../composables/canvas/content-zoom'
+import { touchModes } from '../../utils/terminal/terminal-touch'
 
 const { modelValue, defaults } = defineProps<{
   modelValue: TerminalOverrides
@@ -18,6 +20,7 @@ const { modelValue, defaults } = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: TerminalOverrides] }>()
 const { t } = useI18n()
+const touch = useMobileLayout()
 const rows = computed(() =>
   [
     {
@@ -44,6 +47,15 @@ const rows = computed(() =>
         { value: 'false', label: t('terminal.settings.hoverOff') },
       ],
     },
+    ...(touch.value
+      ? [
+          {
+            key: 'touchMode' as const,
+            label: t('terminal.settings.touchMode'),
+            items: touchModes.map(({ value, label }) => ({ value, label: t(label) })),
+          },
+        ]
+      : []),
     {
       key: 'programCopy' as const,
       label: t('terminal.settings.programCopy'),
@@ -62,7 +74,7 @@ const rows = computed(() =>
       : row.items,
   })),
 )
-function update(key: 'rightClick' | 'shiftPaste' | 'mouseHover' | 'programCopy', value: string) {
+function update(key: Exclude<keyof TerminalSettings, 'maximizedZoom'>, value: string) {
   const next = { ...modelValue }
   if (value === '__default') delete next[key]
   else Object.assign(next, { [key]: key === 'mouseHover' ? value === 'true' : value })

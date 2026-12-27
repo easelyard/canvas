@@ -1,5 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { createSharedComposable, useLocalStorage, type UseStorageOptions } from '@vueuse/core'
+import { touchModes, type TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import { contentZoomLimits } from '../canvas/content-zoom.ts'
 
 export type RightClickMode = 'menu' | 'terminal'
@@ -10,6 +11,7 @@ export interface TerminalSettings {
   rightClick: RightClickMode
   shiftPaste: ShiftPasteMode
   mouseHover: boolean
+  touchMode: TerminalTouchMode
   programCopy: ProgramCopyMode
   maximizedZoom: number
 }
@@ -18,6 +20,7 @@ export const defaultTerminalSettings: TerminalSettings = Object.freeze({
   rightClick: 'menu',
   shiftPaste: 'paste',
   mouseHover: true,
+  touchMode: 'scroll',
   programCopy: 'allow',
   maximizedZoom: 100,
 })
@@ -34,6 +37,7 @@ export function normalizeTerminalOverrides(value: unknown): TerminalOverrides {
   if (input.shiftPaste === 'paste' || input.shiftPaste === 'terminal')
     result.shiftPaste = input.shiftPaste
   if (typeof input.mouseHover === 'boolean') result.mouseHover = input.mouseHover
+  if (touchModes.some(({ value }) => value === input.touchMode)) result.touchMode = input.touchMode
   if (input.programCopy === 'allow' || input.programCopy === 'gesture')
     result.programCopy = input.programCopy
   if (
@@ -87,15 +91,23 @@ export function useTerminalSettings(key: MaybeRefOrGetter<string>, options: Stor
   const defaults = useTerminalDefaults(options)
   const overrides = useOverrides(() => terminalSettingsKey(toValue(key)), options)
   const effective = computed(() => ({ ...defaults.value, ...overrides.value }))
-  const zoom = computed({
-    get: () => effective.value.maximizedZoom,
-    set: (value: number) => {
-      overrides.value = { ...overrides.value, maximizedZoom: value }
-    },
-  })
+  /** A setting with a control in the terminal itself, which changes this terminal's own value. */
+  const own = <K extends keyof TerminalSettings>(name: K) =>
+    computed({
+      get: () => effective.value[name],
+      set: (value: TerminalSettings[K]) => {
+        overrides.value = { ...overrides.value, [name]: value }
+      },
+    })
   function resetZoom() {
     const { maximizedZoom: _, ...rest } = overrides.value
     overrides.value = rest
   }
-  return { overrides, effective, zoom, resetZoom }
+  return {
+    overrides,
+    effective,
+    zoom: own('maximizedZoom'),
+    touchMode: own('touchMode'),
+    resetZoom,
+  }
 }
