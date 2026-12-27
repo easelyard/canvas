@@ -26,6 +26,7 @@ const { announcement } = scene.graph
 const navigation = camera.navigation
 // The canvas announces moves itself, in the user's language and by the card's name.
 const spoken = { 'node.a11yDescription.ariaLiveMessage': () => '' }
+const hideAttribution = import.meta.env.VITE_CANVAS_VUE_FLOW_ATTRIBUTION === 'false'
 const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value)
 
 const { image: background, url: backgroundUrl } = scene.background
@@ -170,6 +171,7 @@ const empty = computed(() => {
         :pan-activation-key-code="paging.active.value ? null : 'Space'"
         :auto-pan-on-node-focus="false"
         :aria-label-config="spoken"
+        :pro-options="{ hideAttribution }"
         @vue:mounted="camera.mounted"
         @pane-click="layout.selected.value = ''"
         @node-drag-start="({ node }) => layout.dragStart(node.id)"
