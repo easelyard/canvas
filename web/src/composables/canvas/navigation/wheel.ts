@@ -58,7 +58,7 @@ export function useWheelNavigation(scene: CanvasScene, page: PageGesture, pan: M
     }
     scene.camera.manipulate()
     if (!zooming) {
-      scene.flow.panBy({ x: -dx, y: -dy })
+      void scene.flow.panBy({ x: -dx, y: -dy })
       return
     }
     const view = scene.flow.getViewport()

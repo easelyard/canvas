@@ -128,7 +128,7 @@ export function useCardFocus(scene: CanvasScene) {
   }
   /** Whether the canvas shows a card for this reference, ready to take focus back. */
   function onCanvas(ref: CardRef) {
-    const node = scene.flow.findNode(ref.id)
+    const node = scene.nodes.find(ref.id)
     return !!node && node.type === ref.kind
   }
   /** Empty the maximized host. What was typed in a note is saved from there. */

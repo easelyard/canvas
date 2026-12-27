@@ -1,30 +1,18 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import type { GroupData } from '../../composables/canvas/scene/nodes'
 
 const { t, n } = useI18n()
-defineProps<{
-  data: {
-    name: string
-    subtitle?: string
-    kind: 'runtime' | 'space'
-    count?: number
-    width?: number
-    height?: number
-  }
-}>()
+defineProps<{ data: GroupData }>()
 </script>
 <template>
-  <div
-    v-if="data.kind === 'runtime'"
-    class="runtime-group"
-    :style="{ width: `${data.width}px`, height: `${data.height}px` }"
-  >
+  <div v-if="data.kind === 'runtime'" class="runtime-group">
     <header>
       <span class="runtime-symbol"><UIcon name="i-lucide-server" class="size-4" /></span>
       <strong class="min-w-0 truncate">{{ data.name }}</strong>
       <span class="runtime-count shrink-0">
-        {{ t('app.windowCount', { count: n(data.count ?? 0) }, data.count ?? 0) }}
+        {{ t('app.windowCount', { count: n(data.count) }, data.count) }}
       </span>
       <span class="runtime-type">{{ data.subtitle }}</span>
     </header>
@@ -33,12 +21,13 @@ defineProps<{
     <UIcon name="i-lucide-layers" class="size-4" />
     <strong class="min-w-0 truncate">{{ data.name }}</strong>
     <i />
-    <span>{{ t('app.windowCount', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>
+    <span>{{ t('app.windowCount', { count: n(data.count) }, data.count) }}</span>
   </div>
 </template>
 
 <style scoped>
 .runtime-group {
+  height: 100%;
   border: 1px solid var(--scene-line);
   border-radius: calc(var(--ui-radius) * 4);
   background: var(--scene-panel);

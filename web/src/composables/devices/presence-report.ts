@@ -24,7 +24,7 @@ export function usePresenceReport(scene: CanvasScene) {
     const { canvas, camera, page } = scene.camera.location()
     const pip = pipNode.value
     const id = pip?.id || focus.node.value?.id || (paging.active.value ? page : selected.value)
-    const node = pip ? undefined : scene.flow.findNode(id)
+    const node = pip ? undefined : scene.nodes.find(id)
     const kind = pip?.type ?? node?.type ?? focus.node.value?.type
     const source = pip && scene.pip.current.value?.source
     const name = pip

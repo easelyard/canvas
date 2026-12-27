@@ -45,7 +45,7 @@ export function useCanvasMenu(scene: CanvasScene) {
       revision = apiRevision.value
     await workspace.refresh()
     if (canvas !== route.canvasId.value || revision !== apiRevision.value) return
-    for (const node of scene.graph.nodes.value)
+    for (const node of scene.nodes.all.value)
       if (node.type === 'terminal' && node.data.available) retryTerminal(node.data)
   }
   async function remove() {

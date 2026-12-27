@@ -1,4 +1,4 @@
-import type { Dimensions, Rect } from '@vue-flow/core'
+import type { Dimensions, Rect } from '@xyflow/vue'
 
 /**
  * The CSS mask that points from the edge of the minimap to a region outside it. A region that covers

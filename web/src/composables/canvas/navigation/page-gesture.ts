@@ -1,4 +1,4 @@
-import type { ViewportTransform } from '@vue-flow/core'
+import type { Viewport } from '@xyflow/vue'
 import {
   pageDragOffset,
   PageWheelGesture,
@@ -12,7 +12,7 @@ import { gesturesBlocked } from './blocked.ts'
 export function usePageGesture(scene: CanvasScene) {
   const stroke = new PageWheelGesture()
   /** How far the page is pulled from where it rests. */
-  let pull: { base: ViewportTransform; x: number; y: number } | undefined
+  let pull: { base: Viewport; x: number; y: number } | undefined
   let frame = 0
   let settle: ReturnType<typeof setTimeout> | undefined
 

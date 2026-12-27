@@ -1,4 +1,4 @@
-import type { Rect } from '@vue-flow/core'
+import type { Rect } from '@xyflow/vue'
 /** The screen position of a window's top-left corner that a canvas jump keeps fixed. */
 export interface CanvasAnchor {
   terminalId: string

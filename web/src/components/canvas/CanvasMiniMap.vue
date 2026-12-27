@@ -2,16 +2,16 @@
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch, watchPostEffect } from 'vue'
 import { useElementSize, useMutationObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { MiniMap } from '@vue-flow/minimap'
-import type { GraphNode } from '@vue-flow/core'
+import { MiniMap } from '@xyflow/vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { isCard } from '../../composables/canvas/scene/graph'
+import { isCard, type CardNode } from '../../composables/canvas/scene/nodes'
 import { windowAutomation } from '../../composables/terminal/window-automation'
 import { useTimeFormat } from '../../composables/time-format'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
+import { cardName } from '../../utils/canvas/card-name'
 import { minimapEdge } from '../../utils/canvas/minimap-edge'
 import { noteColor, statusColor } from '../../utils/status'
 import { preferredPane } from '../../utils/workspace/canvas-agents'
@@ -22,7 +22,7 @@ import MinimapProgress from './MinimapProgress.vue'
 const { t } = useI18n()
 const time = useTimeFormat()
 const scene = useCanvasScene()
-const { shell, camera, paging, flow } = scene
+const { shell, camera, paging } = scene
 const dnd = useDnd()
 const expanded = scene.minimapOpen
 const compact = computed(() => shell.sidebarDrawer && !shell.mobile)
@@ -37,9 +37,9 @@ usePointerDismiss(expanded, root, {
 onBeforeUnmount(() => (expanded.value = false))
 
 // Keep VueFlow's global bounds and viewport. Paint the cards once, in canvas stacking order.
-const nodes = computed(() => flow.getNodesInitialized.value.filter((node) => !node.hidden))
+const nodes = scene.nodes.all
 const types = computed(() => [...new Set(nodes.value.map((node) => node.type))])
-function control(node: GraphNode): keyof typeof icons | undefined {
+function control(node: CardNode): keyof typeof icons | undefined {
   const automation =
     node.type === 'terminal' && !node.data.closed && node.data.available
       ? windowAutomation(node.id)
@@ -53,16 +53,17 @@ const icons = {
   lock: 'i-lucide-lock',
   'external-link': 'i-lucide-external-link',
 }
+const boxOf = ({ position, width, height }: CardNode) => ({ ...position, width, height })
 const ordered = computed(() =>
   nodes.value
     .filter(isCard)
-    .sort((a, b) => a.computedPosition.z - b.computedPosition.z)
-    .map((node) => ({ node, mark: control(node) })),
+    .sort((a, b) => Number(!!a.selected) - Number(!!b.selected))
+    .map((node) => ({ node, box: boxOf(node), mark: control(node) })),
 )
-function status(node: GraphNode) {
+function status(node: Extract<CardNode, { type: 'terminal' }>) {
   return dnd.windowMuted(node.data.terminalId) ? 'unknown' : node.data.status
 }
-function color(node: GraphNode) {
+function color(node: CardNode) {
   if (node.type === 'terminal') return statusColor(status(node))
   if (node.type === 'note') return noteColor(node.data.color)
   return 'var(--asset-color)'
@@ -73,7 +74,8 @@ const previewId = ref('')
 const selected = computed(() => (previewId.value ? undefined : peer.value))
 const preview = computed(() => {
   const id = previewId.value || selected.value?.destination.frameId
-  return id ? flow.findNode(id) : undefined
+  const node = scene.nodes.find(id)
+  return node && isCard(node) ? node : undefined
 })
 
 // Vue Flow owns the map scale. Measure only when a marker or a region needs it.
@@ -101,7 +103,7 @@ watchPostEffect(measure)
 useMutationObserver(svg, measure, { attributeFilter: ['viewBox'] })
 
 watch(expanded, () => (previewId.value = ''))
-function choose(node?: GraphNode) {
+function choose(node?: CardNode) {
   if (!node) return
   const terminal =
     node.type === 'terminal' &&
@@ -169,11 +171,7 @@ function release(event: PointerEvent) {
               :window="preview.data"
             />
             <span v-else-if="preview" class="truncate">
-              {{
-                preview.type === 'note'
-                  ? preview.data.title || t('app.note')
-                  : preview.data.asset.name
-              }}
+              {{ cardName(preview) || t('app.note') }}
             </span>
             <span v-else-if="!selected" class="truncate">{{ scene.name.value }}</span>
           </div>
@@ -206,7 +204,7 @@ function release(event: PointerEvent) {
         v-if="!compact || expanded || peer"
         ref="surface"
         class="minimap-surface"
-        @touchstart.capture.prevent
+        @touchstart.capture.prevent.stop
         @wheel.capture="!shell.mobile && !paging.active.value && camera.manipulate()"
         @pointerdown="press"
         @pointermove="point"
@@ -225,21 +223,13 @@ function release(event: PointerEvent) {
         >
           <template v-for="type in types" :key="type" #[`node-${type}`]="slot">
             <g v-if="slot.id === nodes[0]?.id">
-              <g v-for="{ node, mark } in ordered" :key="node.id">
+              <g v-for="{ node, box, mark } in ordered" :key="node.id">
                 <!-- Keep covered cards opaque even while their covering card pulses. -->
-                <rect
-                  class="minimap-card-backing"
-                  :x="node.computedPosition.x"
-                  :y="node.computedPosition.y"
-                  v-bind="node.dimensions"
-                  pointer-events="none"
-                />
+                <rect class="minimap-card-backing" v-bind="box" pointer-events="none" />
                 <rect
                   :id="node.id"
-                  class="vue-flow__minimap-node minimap-card"
+                  class="minimap-tile minimap-card"
                   :class="{
-                    dragging: node.dragging,
-                    selected: node.selected,
                     'minimap-window': node.type === 'terminal',
                     'minimap-pulse':
                       node.type === 'terminal' &&
@@ -251,30 +241,22 @@ function release(event: PointerEvent) {
                       paging.current.value?.id === node.id,
                     'minimap-preview': previewId === node.id,
                   }"
-                  :x="node.computedPosition.x"
-                  :y="node.computedPosition.y"
-                  v-bind="node.dimensions"
+                  v-bind="box"
                   fill="currentColor"
                   :style="{ color: color(node) }"
                   @mousedown.prevent
                   @click.stop="choose(node)"
                 />
                 <MinimapProgress
-                  v-if="node.data.progress"
+                  v-if="node.type === 'terminal' && node.data.progress"
                   :progress="node.data.progress"
-                  :x="node.computedPosition.x"
-                  :y="node.computedPosition.y"
-                  v-bind="node.dimensions"
+                  v-bind="box"
                 />
                 <foreignObject
-                  v-if="
-                    mark &&
-                    unit &&
-                    Math.min(node.dimensions.width, node.dimensions.height) >= 20 * unit
-                  "
+                  v-if="mark && unit && Math.min(box.width, box.height) >= 20 * unit"
                   :data-control="mark"
-                  :x="node.computedPosition.x + node.dimensions.width / 2 - 8 * unit"
-                  :y="node.computedPosition.y + node.dimensions.height / 2 - 8 * unit"
+                  :x="box.x + box.width / 2 - 8 * unit"
+                  :y="box.y + box.height / 2 - 8 * unit"
                   :width="16 * unit"
                   :height="16 * unit"
                   pointer-events="none"
@@ -294,9 +276,7 @@ function release(event: PointerEvent) {
                   v-if="preview"
                   class="device-focus minimap-card"
                   :data-id="preview.id"
-                  :x="preview.computedPosition.x"
-                  :y="preview.computedPosition.y"
-                  v-bind="preview.dimensions"
+                  v-bind="boxOf(preview)"
                   :stroke="selected.color"
                   vector-effect="non-scaling-stroke"
                 />
@@ -360,8 +340,8 @@ function release(event: PointerEvent) {
   position: static;
   background: transparent;
 }
-.minimap-surface :deep(svg) {
-  display: block;
+.minimap-surface :deep(.vue-flow__minimap.pannable) {
+  cursor: grab;
 }
 .minimap-surface :deep(.vue-flow__minimap-mask) {
   pointer-events: none;
@@ -380,7 +360,7 @@ function release(event: PointerEvent) {
 .minimap-card-backing {
   fill: var(--surface);
 }
-.vue-flow__minimap-node {
+.minimap-tile {
   cursor: pointer;
   pointer-events: all;
   stroke: var(--surface);
@@ -388,7 +368,7 @@ function release(event: PointerEvent) {
   vector-effect: non-scaling-stroke;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .vue-flow__minimap-node {
+  .minimap-tile {
     transition:
       fill var(--duration) ease-out,
       stroke var(--duration) ease-out;
@@ -399,7 +379,7 @@ function release(event: PointerEvent) {
   fill: oklch(from currentColor 74% clamp(0.055, c, 0.115) h);
 }
 .minimap-preview,
-.vue-flow__minimap-node:hover {
+.minimap-tile:hover {
   filter: brightness(1.25);
 }
 .minimap-preview,

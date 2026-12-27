@@ -5,7 +5,8 @@ export interface OrderedNode {
   id: string
   type?: string
   position: { x: number; y: number }
-  data?: { width?: number; height?: number }
+  width: number
+  height: number
 }
 /** Compare visible geometry, not status, titles or the connection array's order. */
 export function layoutChange(
@@ -19,9 +20,8 @@ export function layoutChange(
   for (const node of after) {
     const old = previous.get(node.id)
     if (!old || old.type !== node.type) return 'membership'
-    const sizeChanged =
-      old.data?.width !== node.data?.width || old.data?.height !== node.data?.height
-    resized ||= sizeChanged && node.type !== 'group'
+    const sizeChanged = old.width !== node.width || old.height !== node.height
+    resized ||= sizeChanged && node.type !== 'overview-group'
     moved ||=
       sizeChanged || old.position.x !== node.position.x || old.position.y !== node.position.y
   }

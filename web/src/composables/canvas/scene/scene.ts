@@ -8,7 +8,7 @@ import {
   type InjectionKey,
   type Ref,
 } from 'vue'
-import { useVueFlow } from '@vue-flow/core'
+import { setupVueFlow, type VueFlowInstance } from '@xyflow/vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { isCurrentApi } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
@@ -38,6 +38,7 @@ import { useCardFocus, type CardFocus } from './focus.ts'
 import { useCanvasGraph, type CanvasGraph } from './graph.ts'
 import { useCanvasKeyboard } from './keyboard.ts'
 import { useCanvasLayout, type CanvasLayout } from './layout.ts'
+import { useCanvasNodes, type CanvasNodes, type GraphNode } from './nodes.ts'
 import { useCanvasMorph, type CanvasMorph } from './morph.ts'
 import { useCanvasPaging, type CanvasPaging } from './paging.ts'
 import { useWindowReveal, type WindowReveal } from './reveal.ts'
@@ -59,7 +60,8 @@ function stores() {
  * others through the scene, only from inside its functions, watchers and computeds.
  */
 export interface CanvasScene extends ReturnType<typeof stores> {
-  flow: ReturnType<typeof useVueFlow>
+  flow: VueFlowInstance<GraphNode>
+  nodes: CanvasNodes
   /** The element the graph is drawn in; its size is the camera's frame. */
   surface: Ref<HTMLElement | undefined>
   reducedMotion: Readonly<Ref<boolean>>
@@ -108,7 +110,8 @@ export function createCanvasScene(): CanvasScene {
   // The remaining parts are attached below, in dependency order.
   const scene = {
     ...stores(),
-    flow: useVueFlow(),
+    flow: setupVueFlow<GraphNode>(),
+    nodes: useCanvasNodes(),
     surface: ref<HTMLElement>(),
     reducedMotion: useReducedMotion(),
     route: useCanvasRoute(),

@@ -62,9 +62,7 @@ const micaKey: InjectionKey<Mica> = Symbol('mica')
  * Mica: a cover shows the wallpaper's material as it lies behind the cover. The wallpaper is fixed
  * to the stage, so when the camera or a card moves, a cover shows another part of it. Only covers
  * on screen are placed: after a change of the camera, a card, the stage or the cover itself, all
- * of them are measured and then written, which costs one layout. A move is placed in the frame it
- * is painted in: VueFlow writes a card's transform after its own store update, which an animation
- * frame follows.
+ * of them are measured and then written, which costs one layout, in the frame that paints the change.
  */
 export function useMica(
   surface: Ref<HTMLElement | undefined>,
@@ -87,22 +85,11 @@ export function useMica(
       cover.style.setProperty('--mica-size', size)
     }
   }
-  let frame = 0
-  function schedule() {
-    if (!frame)
-      frame = requestAnimationFrame(() => {
-        frame = 0
-        place()
-      })
-  }
   // A size is known after layout, before paint, where placing at once shows no stale frame.
   const observer = new ResizeObserver(place)
-  onScopeDispose(() => {
-    observer.disconnect()
-    cancelAnimationFrame(frame)
-  })
+  onScopeDispose(() => observer.disconnect())
   useResizeObserver(surface, place)
-  watch(() => covers.size && material.value && moved(), schedule, { flush: 'post' })
+  watch(() => covers.size && material.value && moved(), place, { flush: 'post' })
   const mica: Mica = {
     style: computed(() => {
       if (!material.value) return
@@ -114,7 +101,6 @@ export function useMica(
     add(cover) {
       covers.add(cover)
       observer.observe(cover)
-      schedule()
     },
     delete(cover) {
       covers.delete(cover)

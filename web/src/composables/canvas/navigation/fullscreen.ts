@@ -1,5 +1,5 @@
 import { nextTick, onBeforeUnmount } from 'vue'
-import type { ViewportTransform } from '@vue-flow/core'
+import type { Viewport } from '@xyflow/vue'
 import { useEventListener } from '@vueuse/core'
 import { t } from '../../../plugins/i18n.ts'
 import { activeInstanceId } from '../../instances/instances.ts'
@@ -19,7 +19,7 @@ export function useCanvasFullscreen(scene: CanvasScene, page: PageGesture) {
   const { shell, surface } = scene
   const shown = () => `${activeInstanceId.value}/${scene.route.canvasId.value}`
   /** The view to come back to. */
-  let previous: { canvas: string; viewport: ViewportTransform; frame?: CanvasFrame } | undefined
+  let previous: { canvas: string; viewport: Viewport; frame?: CanvasFrame } | undefined
   let changing = false
 
   async function enter() {

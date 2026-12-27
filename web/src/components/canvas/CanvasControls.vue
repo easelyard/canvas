@@ -6,13 +6,13 @@ import CanvasMiniMap from './CanvasMiniMap.vue'
 import CanvasToolbar from './CanvasToolbar.vue'
 import ControlSlide from './ControlSlide.vue'
 
-const { workspace, view, shell, focus, graph, layout, route, peers } = useCanvasScene()
+const { workspace, view, shell, focus, nodes, layout, route, peers } = useCanvasScene()
 const visible = computed(() => !workspace.pending && !shell.featurePage && !focus.maximized.value)
 const showMap = computed(
   () =>
     (view.minimap || !!peers.previewed.value) &&
     contentFontReady.value &&
-    graph.nodes.value.length > 0,
+    nodes.all.value.length > 0,
 )
 const showBar = computed(
   () => (view.navigation || (shell.sidebarDrawer && shell.fullscreen)) && !layout.editing.value,

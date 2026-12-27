@@ -40,7 +40,7 @@ export function useModifierPan(scene: CanvasScene) {
   function move(event: PointerEvent) {
     const drag = panning.value
     if (!drag || event.pointerId !== drag.pointerId) return
-    scene.flow.panBy({ x: event.clientX - drag.x, y: event.clientY - drag.y })
+    void scene.flow.panBy({ x: event.clientX - drag.x, y: event.clientY - drag.y })
     drag.x = event.clientX
     drag.y = event.clientY
   }

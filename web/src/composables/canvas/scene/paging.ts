@@ -9,12 +9,12 @@ import {
 } from '../../../utils/canvas/overview-paging.ts'
 import { ringNeighbour } from '../../../utils/canvas/ring-layout.ts'
 import { uiZoom } from '../../ui-scale.ts'
+import { nodeBounds } from './nodes.ts'
 import type { CanvasScene } from './scene.ts'
 
 /** One window fills the view at a time: Overview's optional mode, and the working set always. */
 export function useCanvasPaging(scene: CanvasScene) {
   const { t } = useI18n()
-  const { nodes, findNode } = scene.flow
   /** Overview's own choice; the working set is always shown window by window. */
   const overviewPaged = ref(false)
   const active = computed(
@@ -29,17 +29,16 @@ export function useCanvasPaging(scene: CanvasScene) {
     // The ring follows read order, independent of the stable DOM order of its cards.
     const ring = scene.kind.value === 'working-set'
     const ordered = ring
-      ? Array.from(scene.workspace.workingSetIds, (id) => findNode(id)).filter((node) => !!node)
-      : nodes.value.filter(
+      ? Array.from(scene.workspace.workingSetIds, (id) => scene.nodes.find(id)).filter(
+          (node) => !!node,
+        )
+      : scene.nodes.all.value.filter(
           (node) => node.type === 'terminal' || (node.type === 'create' && node.data.nativeSpaceId),
         )
     return ordered.map((node) => ({
-      id: node.id,
+      ...nodeBounds(node),
       // A space may wrap into several visual rows; cards in one row share their y.
       row: ring ? 'ring' : String(node.position.y),
-      ...node.position,
-      width: node.data.width,
-      height: node.data.height,
     }))
   })
   const arrows = {
@@ -76,7 +75,7 @@ export function useCanvasPaging(scene: CanvasScene) {
   /** The window on screen keeps its place when the ring around it re-forms. */
   function pin() {
     if (scene.kind.value !== 'working-set') return
-    scene.graph.pinRing(findNode(current.value?.id))
+    scene.graph.pinRing(scene.nodes.find(current.value?.id))
   }
   function neighbor(direction: PageDirection) {
     const id = current.value?.id || ''

@@ -140,8 +140,6 @@ export interface TerminalData {
   terminalId: string
   name: string
   subtitle: string
-  width: number
-  height: number
   available: boolean
   closed: boolean
   runtimeOffline: boolean

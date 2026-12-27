@@ -1,5 +1,4 @@
 import { nextTick, shallowRef, watch } from 'vue'
-import type { Node } from '@vue-flow/core'
 import type { CanvasScene } from './scene.ts'
 
 interface Morph {
@@ -85,6 +84,14 @@ export function useCanvasMorph(scene: CanvasScene) {
     await finished()
     if (state.value === entering) cancel()
   })
+  watch(
+    () => state.value?.anchor?.terminalId,
+    (id, previous) => {
+      if (previous) scene.nodes.update(previous, { class: undefined })
+      if (id) scene.nodes.update(id, { class: 'canvas-morph-anchor' })
+    },
+    { flush: 'sync' },
+  )
   watch([scene.reducedMotion, () => scene.workspace.pageVisible], ([reduced, visible]) => {
     if (reduced || !visible) {
       for (const animation of animations) animation.finish()
@@ -95,9 +102,6 @@ export function useCanvasMorph(scene: CanvasScene) {
     state,
     cancel,
     leave,
-    nodeClass(node: Node) {
-      if (node.id === state.value?.anchor?.terminalId) return 'canvas-morph-anchor'
-    },
   }
 }
 export type CanvasMorph = ReturnType<typeof useCanvasMorph>

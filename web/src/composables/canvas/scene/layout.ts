@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from 'vue'
-import type { Node, NodeChange, NodeDragEvent, NodePositionChange } from '@vue-flow/core'
+import type { NodeChangeset, NodeDragEvent, PositionChange } from '@xyflow/vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import {
@@ -20,15 +20,9 @@ import {
 } from '../../../utils/canvas/card-alignment.ts'
 import { LayoutDraft } from '../../../utils/canvas/layout-draft.ts'
 import { isTerminalNode } from '../../../api/types.ts'
-import { isCard } from './graph.ts'
+import { isCard, nodeBounds, type GraphNode } from './nodes.ts'
 import type { CanvasScene } from './scene.ts'
 
-const cardBounds = (node: Node): CardBounds => ({
-  id: node.id,
-  ...node.position,
-  width: node.data.width,
-  height: node.data.height,
-})
 export const minimumCardSize = (kind?: string) =>
   kind === 'terminal' ? { width: 360, height: 220 } : { width: 240, height: 160 }
 
@@ -37,9 +31,9 @@ export const minimumCardSize = (kind?: string) =>
  * itself; on touch the layout is edited as a draft that is applied or discarded whole.
  */
 export function useCanvasLayout(scene: CanvasScene) {
-  const { workspace, edits, shell, flow } = scene
+  const { workspace, edits, shell, nodes } = scene
   const { t } = useI18n()
-  const { nodes, applyNodeChanges, getViewport } = flow
+  const zoom = () => scene.flow.viewport.value.zoom
   const draft = shallowRef<LayoutDraft>()
   const editing = computed(() => !!draft.value)
   const busy = ref(false),
@@ -49,11 +43,11 @@ export function useCanvasLayout(scene: CanvasScene) {
   let exit: Promise<boolean> | undefined
   /** The canvas a drag or resize is in progress on; shared updates wait for it to end. */
   let gesture = ''
-  let before: CardBounds[] | undefined
+  /** The last pointer event of the drag in progress. */
+  let pointer: NodeDragEvent['event'] | undefined
   /** A resize in progress; `snapped` is missing until it changes something. */
   let resizing:
     { origin: CardBounds; rawOrigin: CardBounds; raw: CardBounds; snapped?: CardBounds } | undefined
-  const locked = () => shell.mobile && !editing.value
   const snaps = () => !!scene.canvas.value?.snapToGrid
 
   // Closing the page would lose a draft with changes.
@@ -64,77 +58,63 @@ export function useCanvasLayout(scene: CanvasScene) {
   })
 
   function endGesture() {
-    before = undefined
     gesture = ''
+    pointer = undefined
     resizing = undefined
   }
-  function dragStart(event?: { node: Node }) {
-    if (locked()) return
+  /** The cards take the places they are saved at. A gesture that was cancelled saved nothing. */
+  function finish() {
+    endGesture()
+    scene.graph.rebuild()
+  }
+  function dragStart(id?: string) {
     gesture = scene.route.canvasId.value
     if (!draft.value) return
-    before = nodes.value.map(cardBounds)
-    for (const { id, ...geometry } of before) draft.value.capture(id, geometry)
-    if (event?.node) selected.value = event.node.id
-  }
-  /** A cancelled touch puts every card back where the gesture found it. */
-  function cancelGesture() {
-    if (!editing.value || !before) return
-    for (const rect of before) {
-      const node = nodes.value.find((node) => node.id === rect.id)
-      if (!node) continue
-      node.position = { x: rect.x, y: rect.y }
-      node.data.width = rect.width
-      node.data.height = rect.height
-      node.style = { ...node.style, width: `${rect.width}px`, height: `${rect.height}px` }
-    }
-    endGesture()
+    for (const { id, ...geometry } of nodes.all.value.map(nodeBounds))
+      draft.value.capture(id, geometry)
+    if (id) selected.value = id
   }
   // Vue Flow auto-pans in a 40px band. Snapping to the moving grid there
   // makes the card jump under a stationary pointer, so defer it until drop.
-  function autoPanning(event: NodeDragEvent['event']) {
-    const bounds = flow.vueFlowRef.value?.getBoundingClientRect()
-    const pointer = 'touches' in event ? event.touches[0] : event
-    if (!bounds || !pointer) return false
-    const { clientX: x, clientY: y } = pointer
+  function autoPanning() {
+    const bounds = scene.surface.value?.getBoundingClientRect()
+    const point = pointer && 'touches' in pointer ? pointer.touches[0] : pointer
+    if (!bounds || !point) return false
+    const { clientX: x, clientY: y } = point
     return Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y) < 40
   }
-  function snapDrag({ node, nodes: moving, event }: NodeDragEvent, dropping = false) {
-    if (locked() || !scene.custom.value || !snaps() || (!dropping && autoPanning(event))) return
-    const ids = new Set(moving.map((node) => node.id))
-    const rects = moving.map(cardBounds)
+  /** Snaps the cards that move together as one. */
+  function snapDrag(moves: PositionChange[]) {
+    const moving = new Map(moves.map(({ id, position }) => [id, position]))
+    const cards = nodes.all.value.filter(isCard)
+    const rects = cards
+      .filter(({ id }) => moving.has(id))
+      .map((node) => ({ ...nodeBounds(node), ...moving.get(node.id) }))
     const x = Math.min(...rects.map((rect) => rect.x)),
       y = Math.min(...rects.map((rect) => rect.y))
     const group = {
-      id: node.id,
+      id: '',
       x,
       y,
       width: Math.max(...rects.map((rect) => rect.x + rect.width)) - x,
       height: Math.max(...rects.map((rect) => rect.y + rect.height)) - y,
     }
-    const peers = nodes.value.filter((node) => !ids.has(node.id) && isCard(node)).map(cardBounds)
-    const position = snapCardPosition(group, peers, getViewport().zoom)
-    for (const node of moving)
-      node.position = { x: node.position.x + position.x - x, y: node.position.y + position.y - y }
+    const peers = cards.filter(({ id }) => !moving.has(id)).map(nodeBounds)
+    const snapped = snapCardPosition(group, peers, zoom())
+    for (const move of moves)
+      move.position = {
+        x: move.position!.x + snapped.x - x,
+        y: move.position!.y + snapped.y - y,
+      }
   }
   function store(id: string, patch: Partial<Omit<CardBounds, 'id'>>) {
     if (draft.value) draft.value.update(id, patch)
     else if (scene.canvas.value) edits.editLayout(scene.canvas.value.id, id, patch)
   }
-  function dragStop(event: NodeDragEvent) {
-    if (locked()) return
-    if (editing.value && (!before || event.event.type === 'touchcancel')) {
-      cancelGesture()
-      return
-    }
-    snapDrag(event, true)
-    for (const node of event.nodes) store(node.id, { x: node.position.x, y: node.position.y })
-    endGesture()
-    scene.graph.rebuild()
-  }
   function resizeStart(id: string, bounds: Omit<CardBounds, 'id'>) {
     dragStart()
-    const node = nodes.value.find((node) => node.id === id)
-    const origin = node && cardBounds(node)
+    const node = nodes.find(id)
+    const origin = node && nodeBounds(node)
     resizing = origin && {
       origin,
       rawOrigin: { id, ...bounds },
@@ -143,9 +123,7 @@ export function useCanvasLayout(scene: CanvasScene) {
   }
   /** A press on an edge that moved nothing, or a cancelled gesture, stores nothing. */
   function resizeEnd() {
-    if (locked()) return
     const resized = resizing?.snapped
-    endGesture()
     const node = scene.canvas.value?.nodes.find((item) => item.id === resized?.id)
     if (resized && node) {
       const { id, x, y, width } = resized
@@ -153,72 +131,51 @@ export function useCanvasLayout(scene: CanvasScene) {
       if (!draft.value && isTerminalNode(node)) workspace.windowSizes[id] = size
       store(id, { x, y, ...size })
     }
-    scene.graph.rebuild()
+    finish()
   }
-  /** VueFlow's node changes, with a resize in progress snapped to its neighbours. */
-  function change(changes: NodeChange[]) {
-    if (resizing) {
-      const { origin, rawOrigin } = resizing
-      const dimensions = changes.find(
-        (change) =>
-          change.type === 'dimensions' &&
-          change.id === origin.id &&
-          change.resizing &&
-          change.dimensions,
-      )
-      if (dimensions?.type === 'dimensions' && dimensions.dimensions) {
-        const position = changes.find(
-          (change) => change.type === 'position' && change.id === origin.id,
+  /** Snaps the resize in progress to its neighbours. */
+  function snapResize(changes: NodeChangeset<GraphNode>) {
+    const { origin, rawOrigin } = resizing!
+    const own = changes.getForNode(origin.id)
+    const size = own.find((change) => change.type === 'dimensions')
+    if (!size?.resizing || !size.dimensions) return
+    const raw = (resizing!.raw = {
+      ...resizing!.raw,
+      ...size.dimensions,
+      ...own.find((change) => change.type === 'position')?.position,
+    })
+    const current = resizeFromDelta(origin, rawOrigin, raw)
+    const rect = (resizing!.snapped = snaps()
+      ? snapCardResize(
+          origin,
+          current,
+          nodes.all.value.map(nodeBounds),
+          zoom(),
+          minimumCardSize(nodes.find(origin.id)?.type),
         )
-        const raw = (resizing.raw = {
-          ...resizing.raw,
-          ...dimensions.dimensions,
-          ...(position?.type === 'position' ? position.position : {}),
-        })
-        const current = resizeFromDelta(origin, rawOrigin, raw)
-        const rect = (resizing.snapped = snaps()
-          ? snapCardResize(
-              origin,
-              current,
-              nodes.value.map(cardBounds),
-              getViewport().zoom,
-              minimumCardSize(nodes.value.find((node) => node.id === origin.id)?.type),
-            )
-          : current)
-        changes = changes
-          .filter((change) => !(change.type === 'position' && change.id === origin.id))
-          .map((change) =>
-            change === dimensions
-              ? { ...dimensions, dimensions: { width: rect.width, height: rect.height } }
-              : change,
-          )
-        changes.push({
-          id: origin.id,
-          type: 'position',
-          from: origin,
-          position: { x: rect.x, y: rect.y },
-        })
-      }
-    }
-    applyNodeChanges(changes)
-    if (editing.value)
-      for (const change of changes)
-        if (change.type === 'dimensions' && change.dimensions && change.resizing) {
-          const node = nodes.value.find((node) => node.id === change.id)
-          if (node) Object.assign(node.data, change.dimensions)
-        }
-    // Arrow keys emit a final position without a pointer drag or drag-stop event.
-    if (gesture || !scene.custom.value || locked()) return
-    const moved = changes.filter(
-      (change): change is NodePositionChange =>
-        change.type === 'position' &&
-        change.dragging === false &&
-        !!change.position &&
-        !!change.from &&
-        (change.position.x !== change.from.x || change.position.y !== change.from.y),
-    )
-    for (const { id, position } of moved) store(id, position)
-    if (moved.length) scene.graph.announceMove(moved)
+      : current)
+    size.dimensions = { width: rect.width, height: rect.height }
+    changes.add({ id: origin.id, type: 'position', position: { x: rect.x, y: rect.y } })
+  }
+  /** Applies what Vue Flow asks for, with a drag or a resize snapped, and saves where a move ends. */
+  function change(changes: NodeChangeset<GraphNode>) {
+    if (resizing) snapResize(changes)
+    // The last size of a resize comes unsnapped, after the card has its final one.
+    for (const size of changes.getByType('dimensions'))
+      if (size.resizing === false) size.dimensions = undefined
+    const moves = changes.getByType('position').filter((move) => {
+      // What is left of a drag that was cancelled, or whose canvas was left, moves nothing.
+      if (!gesture && (move.dragging || nodes.find(move.id)?.dragging)) move.position = undefined
+      return move.position && move.dragging !== undefined
+    })
+    const ended = moves.some((move) => move.dragging === false)
+    if (gesture && moves.length && snaps() && (ended || !autoPanning())) snapDrag(moves)
+    nodes.show(changes.applyTo(nodes.all.value))
+    if (!ended) return
+    for (const { id, position } of moves) store(id, position!)
+    if (gesture) finish()
+    // Arrow keys move a card without a drag.
+    else scene.graph.announceMove(moves)
   }
 
   /** Touch: stage every move and resize until the whole layout is applied. */
@@ -238,7 +195,7 @@ export function useCanvasLayout(scene: CanvasScene) {
     scene.focus.clearContent()
     selected.value = ''
     error.value = ''
-    draft.value = new LayoutDraft(canvasId, nodes.value.map(cardBounds))
+    draft.value = new LayoutDraft(canvasId, nodes.all.value.map(nodeBounds))
     scene.graph.rebuild()
   }
   function discard() {
@@ -246,8 +203,7 @@ export function useCanvasLayout(scene: CanvasScene) {
     draft.value = undefined
     selected.value = ''
     error.value = ''
-    endGesture()
-    scene.graph.rebuild()
+    finish()
   }
   async function apply(): Promise<boolean> {
     const staged = draft.value
@@ -347,12 +303,17 @@ export function useCanvasLayout(scene: CanvasScene) {
     geometry: (id: string) => draft.value?.geometry(id),
     gesturing: () => !!gesture,
     dragStart,
-    snapDrag,
-    dragStop,
+    drag(event: NodeDragEvent['event']) {
+      pointer = event
+    },
+    /** A drag that moved nothing ends without a last position. */
+    dragStop() {
+      if (gesture) finish()
+    },
     resizeStart,
     resizeEnd,
     change,
-    cancelGesture,
+    cancelGesture: finish,
     start,
     discard,
     apply,

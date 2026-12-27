@@ -24,18 +24,9 @@ export function useCanvasBackground(scene: CanvasScene): CanvasBackground {
     () => image.value?.url,
     () => opacity.value > 0,
   )
-  // Panning changes only the camera. Reuse the measured node geometry across frames.
-  const geometry = computed(() =>
-    flow.getNodes.value.map(({ computedPosition, dimensions }) => [
-      computedPosition.x,
-      computedPosition.y,
-      dimensions.width,
-      dimensions.height,
-    ]),
-  )
   const mica = useMica(scene.surface, material, opacity, () => [
     flow.viewport.value,
-    geometry.value,
+    scene.nodes.all.value,
   ])
   return { image, url, mica }
 }

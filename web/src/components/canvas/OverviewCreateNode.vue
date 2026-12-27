@@ -3,19 +3,12 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
 import { computed } from 'vue'
+import type { CreateData } from '../../composables/canvas/scene/nodes'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 const { t } = useI18n()
 
-const { id, data } = defineProps<{
-  id: string
-  data: {
-    runtimeId: string
-    nativeSpaceId?: string
-    context: string
-    available: boolean
-  }
-}>()
+const { id, data } = defineProps<{ id: string; data: CreateData }>()
 const { windows } = useCanvasScene()
 const pending = computed(() => windows.creating.has(id))
 function create() {
@@ -60,10 +53,3 @@ function create() {
     </template>
   </UButton>
 </template>
-
-<style scoped>
-/* The library lets the pointer through a node that is neither selectable nor draggable. */
-:global(.vue-flow__node-create) {
-  pointer-events: auto !important;
-}
-</style>

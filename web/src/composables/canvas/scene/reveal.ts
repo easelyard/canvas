@@ -1,5 +1,4 @@
 import type { TerminalRef } from '../../../../../shared/ids.ts'
-import type { Node } from '@vue-flow/core'
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { apiContext, isCurrentApi } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
@@ -21,6 +20,7 @@ import {
 import { isTerminalNode } from '../../../api/types.ts'
 import type { FeaturePage } from '../../../stores/shell.ts'
 import { canExpandTerminal } from './expand.ts'
+import type { GraphNode } from './nodes.ts'
 import type { CanvasScene } from './scene.ts'
 
 /** What takes focus after a jump: a pointer's returns to the card, a keyboard's stays on the button. */
@@ -28,8 +28,7 @@ type JumpFocus = 'content' | 'button'
 
 /** Going to a particular window: from a notification, the sidebar, or a card's canvas jump. */
 export function useWindowReveal(scene: CanvasScene) {
-  const { workspace, shell, flow } = scene
-  const { findNode, getViewport, getNodesInitialized } = flow
+  const { workspace, shell } = scene
   /** A window to bring into view on a canvas, once that canvas and its nodes are there. */
   const reveal = shallowRef<{ canvasId: string; target: WindowTarget; pending: boolean }>()
   /** A card's jump to its neighbouring canvas keeps that window fixed on screen. */
@@ -112,7 +111,7 @@ export function useWindowReveal(scene: CanvasScene) {
       target,
     )
   }
-  /** Centre the revealed window (maximize it on touch) once its card is measured. */
+  /** Centre the revealed window (maximize it on touch). */
   async function show(animate = true) {
     const request = reveal.value
     if (
@@ -123,12 +122,11 @@ export function useWindowReveal(scene: CanvasScene) {
       scene.focus.maximized.value
     )
       return
-    const card = findNode(request.target.terminalId)
+    const card = scene.nodes.find(request.target.terminalId)
     if (!card) {
       cancel()
       return
     }
-    if (!getNodesInitialized.value.some((node) => node.id === card.id)) return
     const settled = (reveal.value = { ...request, pending: false })
     // Touch cards stay read-only: frame the card, then let the maximized view own interaction.
     const shown = await scene.camera.show(card, animate)
@@ -212,11 +210,11 @@ export function useWindowReveal(scene: CanvasScene) {
     const maximizedTerminal = scene.focus.terminal.value
     const canvasCard =
       !scene.focus.maximized.value && target && !scene.pip.holds(target.terminalId)
-        ? findNode(target.terminalId)
+        ? scene.nodes.find(target.terminalId)
         : undefined
     const terminalClosed = maximizedTerminal
       ? !!scene.graph.terminalData(maximizedTerminal).closed
-      : !!canvasCard?.data.closed
+      : canvasCard?.type === 'terminal' && canvasCard.data.closed
     const terminalCanShowAssets =
       !!target && !terminalClosed && !capturedApp(target.terminalId)?.visible
     const action = resolveAssetPushAction({
@@ -267,7 +265,7 @@ export function useWindowReveal(scene: CanvasScene) {
   /** Follow a window to the previous or next canvas that also shows it. */
   function jump(nodeId: string, direction: CanvasDirection, focusAfter: JumpFocus) {
     const node = scene.graph.terminalOf(nodeId),
-      card = findNode(nodeId)
+      card = scene.nodes.find(nodeId)
     if (!node || !card || scene.focus.maximized.value) return
     const next = adjacentCanvas(
       workspace.windowCanvases(node.id),
@@ -275,11 +273,11 @@ export function useWindowReveal(scene: CanvasScene) {
       direction,
     )
     if (!next) return
-    const anchor = canvasAnchor({ terminalId: node.id }, card.position, getViewport())
+    const anchor = canvasAnchor({ terminalId: node.id }, card.position, scene.flow.getViewport())
     jumping.value = { canvasId: next.id, anchor, focus: focusAfter, direction }
     void scene.visit(next.id, { anchor })
   }
-  function finishJump(card: Node) {
+  function finishJump(card: GraphNode) {
     const done = jumping.value
     jumping.value = undefined
     if (!done || done.canvasId !== scene.route.canvasId.value) return

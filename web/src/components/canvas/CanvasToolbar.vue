@@ -100,7 +100,7 @@ const control = (title: string, pressed?: boolean) => ({
           v-bind="control(fitLabel)"
           class="canvas-fit"
           :icon="fitIcon"
-          :disabled="!scene.graph.nodes.value.length"
+          :disabled="!scene.nodes.all.value.length"
           @pointerdown.prevent
           @click="camera.fit"
         />
@@ -110,7 +110,7 @@ const control = (title: string, pressed?: boolean) => ({
           v-bind="control(t('app.actualSize'))"
           class="canvas-actual"
           :icon="ActualSizeIcon"
-          :disabled="!scene.graph.nodes.value.length"
+          :disabled="!scene.nodes.all.value.length"
           @click="camera.actualSize"
         />
         <UButton

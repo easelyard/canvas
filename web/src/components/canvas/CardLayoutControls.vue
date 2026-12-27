@@ -1,34 +1,31 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
-import { useVueFlow } from '@vue-flow/core'
-import { NodeResizeControl } from '@vue-flow/node-resizer'
+import { NodeResizeControl } from '@xyflow/vue'
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { minimumCardSize } from '../../composables/canvas/scene/layout'
-import { uiZoom } from '../../composables/ui-scale'
 import { useMicaCover } from '../../composables/canvas/mica'
 
-const { id, width, height, kind } = defineProps<{
+const { id, kind } = defineProps<{
   id: string
   kind: 'terminal' | 'note' | 'asset' | 'app'
   label: string
-  width: number
-  height: number
   unresizable?: boolean
 }>()
-const { editing, busy, selected: selectedId, resizeStart, resizeEnd } = useCanvasScene().layout
-const { viewport } = useVueFlow()
+const { camera, layout, nodes } = useCanvasScene()
+const { editing, busy, selected: selectedId, resizeStart, resizeEnd } = layout
 const { t } = useI18n()
-const zoom = computed(() => viewport.value.zoom / uiZoom.value)
+const zoom = computed(() => camera.view().zoom)
 const mask = useTemplateRef<HTMLElement>('mask')
 useMicaCover(mask, () => true)
 const selected = computed(() => selectedId.value === id)
-const handles = computed(() =>
-  width * zoom.value >= 132 && height * zoom.value >= 132
+const handles = computed(() => {
+  const { width = 0, height = 0 } = nodes.find(id) ?? {}
+  return Math.min(width, height) * zoom.value >= 132
     ? (['right', 'bottom', 'bottom-right'] as const)
-    : (['bottom-right'] as const),
-)
+    : (['bottom-right'] as const)
+})
 const minimum = computed(() => minimumCardSize(kind === 'app' ? 'terminal' : kind))
 const icons = {
   terminal: 'i-lucide-square-terminal',

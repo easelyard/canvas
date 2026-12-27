@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { VueFlow } from '@vue-flow/core'
+import { VueFlow } from '@xyflow/vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UEmpty from '@nuxt/ui/components/Empty.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -21,8 +21,11 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell, view, camera, layout, paging, focus } = scene
-const { nodes } = scene.flow
+const nodes = scene.nodes.all
+const { announcement } = scene.graph
 const navigation = camera.navigation
+// The canvas announces moves itself, in the user's language and by the card's name.
+const spoken = { 'node.a11yDescription.ariaLiveMessage': () => '' }
 const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value)
 
 const { image: background, url: backgroundUrl } = scene.background
@@ -100,7 +103,6 @@ const empty = computed(() => {
     }"
     :data-page-window="paging.active.value ? paging.current.value?.id : undefined"
     @focusout.capture="camera.preserveFitTarget"
-    @mousedown.capture="camera.guardMiddleDrag"
     @wheel.capture="navigation.wheel"
     @pointermove="navigation.panMove"
     @lostpointercapture.self="navigation.endPan"
@@ -123,6 +125,7 @@ const empty = computed(() => {
     />
     <span id="canvas-card-select-help" hidden>{{ t('app.cardSelectHelp') }}</span>
     <span id="canvas-card-move-help" hidden>{{ t('app.cardMoveHelp') }}</span>
+    <span class="sr-only" role="status">{{ announcement }}</span>
     <div
       v-if="layout.editing.value"
       class="layout-edit-bar"
@@ -150,9 +153,8 @@ const empty = computed(() => {
       <!-- A maximized card takes the terminal views with it, so the graph steps aside. -->
       <VueFlow
         v-if="contentFontReady && nodes.length && !focus.maximized.value"
+        :nodes="nodes"
         :style="{ '--card-resize-hit': `${8 / Math.min(camera.view().zoom, 1)}px` }"
-        :snap-to-grid="false"
-        :apply-default="false"
         :min-zoom="camera.zoomLimits.value.min"
         :max-zoom="camera.zoomLimits.value.max"
         :nodes-connectable="false"
@@ -166,14 +168,14 @@ const empty = computed(() => {
         :selection-key-code="null"
         :pan-on-drag="!shell.mobile && !paging.active.value"
         :pan-activation-key-code="paging.active.value ? null : 'Space'"
-        prevent-scrolling
+        :auto-pan-on-node-focus="false"
+        :aria-label-config="spoken"
+        @vue:mounted="camera.mounted"
         @pane-click="layout.selected.value = ''"
-        @node-drag-start="layout.dragStart"
-        @node-drag="layout.snapDrag"
+        @node-drag-start="({ node }) => layout.dragStart(node.id)"
+        @node-drag="({ event }) => layout.drag(event)"
         @node-drag-stop="layout.dragStop"
-        @move-start="camera.halt()"
-        @move-end="camera.landed()"
-        @nodes-initialized="camera.nodesInitialized"
+        @move-end="({ event }) => event && camera.landed()"
         @nodes-change="layout.change"
       >
         <template #node-terminal="{ id, data }"><TerminalNode :id="id" :data="data" /></template>
@@ -182,7 +184,7 @@ const empty = computed(() => {
           <!-- Re-read the file chosen in the other window when the card returns. -->
           <AssetNode :id="id" :key="scene.pip.holds(id) ? 'away' : id" :data="data" />
         </template>
-        <template #node-group="{ data }"><GroupNode :data="data" /></template>
+        <template #node-overview-group="{ data }"><GroupNode :data="data" /></template>
         <template #node-create="{ id, data }">
           <OverviewCreateNode :id="id" :data="data" />
         </template>
@@ -275,6 +277,9 @@ const empty = computed(() => {
 }
 .vue-flow {
   overflow: clip;
+  /* The library has a background and a colour scheme of its own. */
+  background: none;
+  color-scheme: inherit;
 }
 /* A frame would keep the moves and the release of a drag that began on the canvas. */
 .graph-wrap:active :deep(iframe) {
@@ -290,7 +295,8 @@ const empty = computed(() => {
   cursor: grab !important;
 }
 .panning,
-.panning :deep(.vue-flow *) {
+.panning :deep(.vue-flow *),
+.panning :deep(.vue-flow__pane::before) {
   cursor: grabbing !important;
 }
 .layout-edit-bar {

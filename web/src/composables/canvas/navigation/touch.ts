@@ -1,4 +1,4 @@
-import type { ViewportTransform } from '@vue-flow/core'
+import type { Viewport } from '@xyflow/vue'
 import { swipePage } from '../../../utils/canvas/overview-paging.ts'
 import { touchViewport, type TouchPosition } from '../../mobile-layout.ts'
 import type { CanvasScene } from '../scene/scene.ts'
@@ -28,7 +28,7 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
         spread: number
         start: TouchPosition
         latest: TouchPosition
-        viewport: ViewportTransform
+        viewport: Viewport
         paged: boolean
         axis?: 'x' | 'y'
       }

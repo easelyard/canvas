@@ -1,6 +1,6 @@
-import { computed, shallowReactive, toRaw, watch } from 'vue'
+import { computed, ref, shallowReactive, watch } from 'vue'
 import { dequal } from 'dequal/lite'
-import type { Node, NodePositionChange } from '@vue-flow/core'
+import type { PositionChange } from '@xyflow/vue'
 import { useEventListener, useMousePressed, useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiRevision } from '../../../api/api.ts'
@@ -20,27 +20,25 @@ import { overviewTopology, overviewSpaceLayout } from '../../../utils/canvas/ove
 import { ringLayout, type RingPin } from '../../../utils/canvas/ring-layout.ts'
 import {
   isTerminalNode,
+  type AssetData,
+  type NoteData,
+  type TerminalData,
   type CanvasNode,
   type AssetCanvasNode,
-  type AssetData,
   type NoteCanvasNode,
-  type NoteData,
   type RuntimeSnapshot,
   type TerminalCanvasNode,
-  type TerminalData,
 } from '../../../api/types.ts'
+import { nodeBounds, type CardNode, type GraphNode } from './nodes.ts'
 import type { CanvasScene } from './scene.ts'
 
-const cardTypes = ['terminal', 'note', 'asset'] as const
-export const isCard = (node: Pick<Node, 'type'>) =>
-  (cardTypes as readonly string[]).includes(node.type || '')
-/** The cards of the current canvas as VueFlow nodes, kept in step with shared state. */
+/** Lays out the canvas shown, and keeps its nodes in step with shared state. */
 export function useCanvasGraph(scene: CanvasScene) {
-  const { workspace, edits, view, shell, flow } = scene
+  const { workspace, edits, view, shell } = scene
+  const { all: nodes, find, show, updated, update } = scene.nodes
   /** Cards whose screens are displayed by a different window. */
   const elsewhere = shallowReactive(new Set<string>())
   const { t, n, locale } = useI18n()
-  const { nodes, setNodes, findNode, ariaLiveMessage } = flow
   /** The window Overview keeps listed although the filter would hide it. */
   const interaction = computed(() => {
     if (scene.kind.value !== 'overview') return
@@ -82,8 +80,6 @@ export function useCanvasGraph(scene: CanvasScene) {
     return {
       runtimeId,
       canvasId,
-      width: node.width,
-      height: node.height,
       terminalId: node.id,
       preferenceKey: terminalIdentityKey(activeInstance.value.id, node.id),
       nativeSpaceId: found?.space.id,
@@ -137,16 +133,16 @@ export function useCanvasGraph(scene: CanvasScene) {
     return cardData(node, focus, source)
   }
 
-  function cardNode(node: CanvasNode, data: object, system = false): Node {
+  function cardNode<T extends CardNode>(node: CanvasNode, data: T['data'], system = false) {
     const editing = scene.layout.editing.value
     const draggable = !system && (!shell.mobile || editing)
     return {
       id: node.id,
       type: node.type,
       position: { x: node.x, y: node.y },
+      width: node.width,
+      height: node.height,
       data,
-      class: scene.morph.nodeClass,
-      style: { width: `${node.width}px`, height: `${node.height}px` },
       draggable,
       domAttributes: {
         'aria-roledescription': t('app.card'),
@@ -158,14 +154,14 @@ export function useCanvasGraph(scene: CanvasScene) {
       },
       selectable: !shell.mobile,
       dragHandle: editing ? '.card-layout-mask' : '.drag-handle',
-    }
+    } as T
   }
-  function terminalNode(node: TerminalCanvasNode, system = false): Node {
+  function terminalNode(node: TerminalCanvasNode, system = false): GraphNode {
     if (!system)
       node = { ...node, ...workspace.windowSize(node.id), ...scene.layout.geometry(node.id) }
     return cardNode(node, terminalData(node), system)
   }
-  function canvasNode(node: CanvasNode): Node {
+  function canvasNode(node: CanvasNode): GraphNode {
     if (isTerminalNode(node)) return terminalNode(node)
     node = { ...node, ...scene.layout.geometry(node.id) }
     return cardNode(node, node.type === 'asset' ? assetData(node) : noteData(node))
@@ -175,20 +171,20 @@ export function useCanvasGraph(scene: CanvasScene) {
     listing: RuntimeSnapshot,
     nativeSpaceId: string | undefined,
     bounds: { x: number; y: number; width: number; height: number },
-  ): Node {
-    const id = scene.windows.creationId(listing.id, nativeSpaceId)
+  ): GraphNode {
     return {
-      id,
+      id: scene.windows.creationId(listing.id, nativeSpaceId),
       type: 'create',
       position: { x: bounds.x, y: bounds.y },
+      width: bounds.width,
+      height: bounds.height,
       draggable: false,
       selectable: false,
-      style: { width: `${bounds.width}px`, height: `${bounds.height}px` },
+      // The library lets the pointer through a node that is neither selectable nor draggable.
+      style: { pointerEvents: 'all' },
       data: {
         runtimeId: listing.id,
         nativeSpaceId,
-        width: bounds.width,
-        height: bounds.height,
         context: [listing.name, listing.spaces.find((space) => space.id === nativeSpaceId)?.name]
           .filter(Boolean)
           .join(' / '),
@@ -197,8 +193,8 @@ export function useCanvasGraph(scene: CanvasScene) {
     }
   }
   /** Overview: each Runtime is one group, labelled by its Connection and Runtime names. */
-  function overviewNodes(): Node[] {
-    const result: Node[] = []
+  function overviewNodes(): GraphNode[] {
+    const result: GraphNode[] = []
     const creation = view.showsCreation
     let y = 0
     for (const { connection: config, runtimes } of workspace.connectionGroups) {
@@ -225,8 +221,11 @@ export function useCanvasGraph(scene: CanvasScene) {
         const height = (creation ? 132 : 78) + rows.reduce((sum, row) => sum + row.height, 0)
         result.push({
           id: `runtime:${runtime.id}`,
-          type: 'group',
+          type: 'overview-group',
           position: { x: 0, y },
+          width,
+          height,
+          zIndex: -1,
           data: {
             kind: 'runtime',
             name: `${config.name} / ${runtime.name}`,
@@ -237,28 +236,21 @@ export function useCanvasGraph(scene: CanvasScene) {
                   ? 'SSH'
                   : t('app.canvasConnect'),
             count: rows.reduce((sum, row) => sum + row.space.terminals.length, 0),
-            width,
-            height,
           },
           draggable: false,
           selectable: false,
-          style: {
-            width: `${width}px`,
-            height: `${height}px`,
-            zIndex: '-1',
-            pointerEvents: 'none',
-          },
         })
         let rowY = y + 68
         for (const { space, height: rowHeight, layout } of rows) {
           result.push({
             id: `space:${runtime.id}:${space.id}`,
-            type: 'group',
+            type: 'overview-group',
             position: { x: 24, y: rowY },
+            width: width - 48,
+            height: 24,
             data: { kind: 'space', name: space.name, count: space.terminals.length },
             draggable: false,
             selectable: false,
-            style: { width: `${width - 48}px`, pointerEvents: 'none' },
           })
           space.terminals.forEach((window, index) => {
             const card = layout.cards[index]!
@@ -295,15 +287,15 @@ export function useCanvasGraph(scene: CanvasScene) {
 
   /** The working set keeps the window on screen in place while the rest of the ring re-forms. */
   let ringPin: RingPin | undefined
-  function pinRing(node: Node | undefined) {
+  function pinRing(node: GraphNode | undefined) {
     ringPin = node && {
       id: node.id,
-      x: node.position.x + node.data.width / 2,
-      y: node.position.y + node.data.height / 2,
+      x: node.position.x + node.width / 2,
+      y: node.position.y + node.height / 2,
     }
   }
   /** Working set: recently used windows around a ring, most recent first. */
-  function workingSetNodes(): Node[] {
+  function workingSetNodes(): GraphNode[] {
     const cards = Array.from(workspace.workingSetIds, (id) => ({ id, ...workspace.windowSize(id) }))
     // Reads re-order the ring, not the cards: moving a card's element in the page would take the
     // keyboard from its terminal, so the cards keep one order and paging follows the ring's.
@@ -312,53 +304,33 @@ export function useCanvasGraph(scene: CanvasScene) {
       .sort((a, b) => (a.id < b.id ? -1 : 1))
   }
 
-  function announceMove(moved: NodePositionChange[]) {
-    const active = document.activeElement
-    if (
-      !(active instanceof HTMLElement) ||
-      !scene.surface.value?.contains(active) ||
-      !active.matches('.vue-flow__node, .vue-flow__nodesselection-rect')
-    )
-      return
-    const change = active.matches('.vue-flow__nodesselection-rect')
-      ? moved[0]
-      : moved.find((item) => item.id === active.dataset.id)
-    if (!change) return
-    if (moved.length > 1) {
-      ariaLiveMessage.value = t('app.cardsMoved', moved.length)
-      return
-    }
-    const node = findNode(change.id)
-    ariaLiveMessage.value = t('app.cardMoved', {
-      name: (node && cardName(node)) || t(node?.type === 'note' ? 'app.note' : 'app.card'),
-      x: n(Math.round(change.position.x)),
-      y: n(Math.round(change.position.y)),
-    })
+  /** What a screen reader hears after cards were moved with the arrow keys. */
+  const announcement = ref('')
+  function announceMove(moved: PositionChange[]) {
+    const change = moved.find(({ id }) => id === scene.focus.activeElement.value?.dataset.id)
+    const node = find(change?.id)
+    if (!node) return
+    announcement.value =
+      moved.length > 1
+        ? t('app.cardsMoved', moved.length)
+        : t('app.cardMoved', {
+            name: cardName(node) || t(node.type === 'note' ? 'app.note' : 'app.card'),
+            x: n(Math.round(node.position.x)),
+            y: n(Math.round(node.position.y)),
+          })
   }
 
-  // VueFlow reuses nodes by ID. Retain each data object too so moving a card or
-  // receiving one terminal's metadata never rerenders unrelated terminal views.
-  function commit(next: Node[], holdLayout = false) {
-    let reorder = nodes.value.length !== next.length
-    for (const [index, node] of next.entries()) {
-      const current = findNode(node.id)
-      if (!current || current !== nodes.value[index]) reorder = true
-      if (!current) continue
-      const data = holdLayout
-        ? { ...node.data, width: current.data.width, height: current.data.height }
-        : node.data
-      if (!dequal(toRaw(current.data), data)) current.data = data
-      if (holdLayout) continue
-      node.data = current.data
-      if (!dequal(current.position, node.position)) current.position = node.position
-      if (!dequal(current.style, node.style)) current.style = node.style
-      if (!dequal(current.domAttributes, node.domAttributes))
-        current.domAttributes = node.domAttributes
-      current.draggable = node.draggable
-      current.selectable = node.selectable
-      current.dragHandle = node.dragHandle
-    }
-    if (!holdLayout && reorder) setNodes(next)
+  /** Takes over a new layout. While it is held, the cards shown only get their new data. */
+  function commit(next: GraphNode[], holdLayout = false) {
+    const data = new Map(next.map((node) => [node.id, node.data]))
+    show(
+      holdLayout
+        ? nodes.value.map((node) => updated(node, { data: data.get(node.id) }))
+        : next.map((node) => {
+            const current = find(node.id)
+            return current ? updated(current, node) : node
+          }),
+    )
   }
   /** Asset cards show only while this browser has Assets switched on. */
   const assetsShown = () => view.features.includes('assets')
@@ -375,7 +347,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     passive: true,
     capture: true,
   })
-  const overviewMotion = useOrderTransition<Node>({
+  const overviewMotion = useOrderTransition<GraphNode>({
     current: () => nodes.value,
     target: overviewNodes,
     commit,
@@ -397,7 +369,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     settled: async (manual) => {
       if (scene.focus.maximized.value || scene.route.request.value) return
       if (scene.paging.active.value) await scene.paging.fit()
-      else if (manual && nodes.value.length) await scene.camera.fitAll(0)
+      else if (manual && nodes.value.length) await scene.camera.fitAll(false)
     },
   })
 
@@ -446,10 +418,13 @@ export function useCanvasGraph(scene: CanvasScene) {
         rebuild(settings !== prior ? 'manual' : 'auto')
     },
   )
-  edits.onNoteChanged(({ id, patch }) => flow.updateNodeData(id, patch))
+  edits.onNoteChanged(({ id, patch }) => {
+    const node = find(id)
+    if (node?.type === 'note') update(id, { data: { ...node.data, ...patch } })
+  })
   watch(interaction, scene.windows.remember)
   watch(locale, () => {
-    ariaLiveMessage.value = ''
+    announcement.value = ''
     if (workspace.topologyLoaded) commit(layouts[scene.kind.value]())
   })
   watch(
@@ -461,20 +436,10 @@ export function useCanvasGraph(scene: CanvasScene) {
 
   /** A terminal card as the plain canvas node it stands for. */
   function terminalOf(id: string): TerminalCanvasNode | undefined {
-    const node = findNode(id)
-    return node?.type === 'terminal'
-      ? {
-          type: 'terminal',
-          id,
-          x: node.position.x,
-          y: node.position.y,
-          width: node.data.width,
-          height: node.data.height,
-        }
-      : undefined
+    const node = find(id)
+    return node?.type === 'terminal' ? { type: 'terminal', ...nodeBounds(node) } : undefined
   }
   return {
-    nodes,
     elsewhere,
     interaction,
     visibleOverview,
@@ -484,11 +449,12 @@ export function useCanvasGraph(scene: CanvasScene) {
     persists,
     assetData,
     rebuild,
+    announcement,
     announceMove,
     pinRing,
     /** Select one card alone, which draws it in front of the others. */
     select(id: string) {
-      setNodes(nodes.value.map((node) => ({ ...node, selected: node.id === id })))
+      show(nodes.value.map((node) => updated(node, { selected: node.id === id })))
     },
     terminalOf,
     /** A card of the canvas shown. */

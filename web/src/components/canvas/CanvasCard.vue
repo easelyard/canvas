@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NodeResizer, type OnResizeStart } from '@vue-flow/node-resizer'
+import { NodeResizer, type OnResizeStart } from '@xyflow/vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { minimumCardSize } from '../../composables/canvas/scene/layout'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
@@ -22,7 +22,7 @@ defineOptions({ inheritAttrs: false })
 const { data, id, kind, preview, ready, focusContent, actions } = defineProps<{
   id: string
   kind: CardKind
-  data: { canvasId: string; width: number; height: number; mobile?: boolean; focus?: boolean }
+  data: { canvasId: string; mobile?: boolean; focus?: boolean }
   /** The card's name, for its layout handles and its preview. */
   label: string
   /** What its layout handles draw, when not its kind. */
@@ -180,8 +180,6 @@ function resizeEnd() {
     :id="id"
     :label="label"
     :kind="layoutKind ?? kind"
-    :width="data.width"
-    :height="data.height"
     :unresizable="unresizable"
   />
 </template>
