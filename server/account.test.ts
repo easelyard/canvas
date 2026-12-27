@@ -23,8 +23,7 @@ test('first serve creates a private recoverable random password without logging 
   assert.match(saved.initialPassword, /^[A-Za-z0-9_-]{32}$/u)
   assert(verifyPassword(saved.initialPassword, accounts.account.passwordHash))
   assert.equal(statSync(accounts.path).mode & 0o777, 0o600)
-  assert(logs.some((value) => value.includes(accounts.path)))
-  assert(!logs.join('\n').includes(saved.initialPassword))
+  assert.deepEqual(logs, ['Canvas account: canvas', `Initial password: see ${accounts.path}`])
   assert.deepEqual(readdirSync(root), ['auth.json'])
   const restarted = new AccountStore(
     root,

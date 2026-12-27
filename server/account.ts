@@ -62,10 +62,8 @@ export class AccountStore {
       try {
         this.write(saved, true)
         log(`Canvas account: ${username}`)
-        log(`Account configuration: ${this.path}`)
-        if (saved.initialPassword)
-          log(`View initialPassword: cat -- '${this.path.replaceAll("'", "'\\''")}'`)
-        else log('Initial password supplied by CANVAS_INIT_PASSWORD.')
+        if (saved.initialPassword) log(`Initial password: see ${this.path}`)
+        else log('Initial password: set by CANVAS_INIT_PASSWORD')
       } catch (failure) {
         if ((failure as NodeJS.ErrnoException).code !== 'EEXIST') throw failure
         saved = this.read()
