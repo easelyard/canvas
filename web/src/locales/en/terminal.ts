@@ -1,5 +1,10 @@
 export default {
-  capture: { open: 'Open', terminal: 'Return to terminal', app: 'Open app', stop: 'Stop app' },
+  capture: {
+    open: 'Open in a new tab',
+    terminal: 'Return to terminal',
+    app: 'Open app',
+    stop: 'Stop app',
+  },
   richPaste: {
     split: 'Split into {count} sections',
     keep: 'Keep attachments',
