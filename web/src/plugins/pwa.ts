@@ -58,6 +58,8 @@ export function initializePwa(navigate: (path: string) => void) {
   })
   followLaunches(navigate)
   updateWorker = registerSW({
+    // The page's load event waits for every picture, and one may never arrive.
+    immediate: true,
     onNeedRefresh: updateReady,
     onNeedReload: () => updates.activated(),
     onRegisteredSW: (_url, value) => {
