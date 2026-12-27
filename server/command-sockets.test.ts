@@ -178,6 +178,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     downloads,
     references,
     automation: undefined!,
+    online: () => true,
     snapshot: async () => {
       const { at: readAt, sequence: readSequence } = readMark()
       return { ...resourceState, readAt, readSequence }
@@ -334,7 +335,7 @@ test('an open no browser takes fails within its deadline and sends nothing', asy
   const missing = await fixture(t, { recipientAvailable: false })
   await writeFile(join(missing.root, 'copy.txt'), 'private data')
   for (const path of ['http://localhost:5173/', '.', 'copy.txt'])
-    notRouted(await missing.run(path), /no Canvas browser is showing this terminal/u)
+    notRouted(await missing.run(path), /is not in use in any browser/u)
   notRouted(await missing.run('https://user:DUMMY_PASSWORD@example.test/'), /invalid web address/u)
   assert.deepEqual(missing.receiver.messages, [])
   assert.equal(missing.observations.uploadedBytes, 0)
@@ -567,20 +568,17 @@ test('daemon callers route only by their explicit socket and pane, never another
 
   const paths = ['report.txt', '.', 'https://example.test/scoped']
   for (const path of paths) {
-    notRouted(
-      await f.run(path, { HERDR_PANE_ID: 'old-pane' }),
-      /no Canvas browser is showing this terminal/u,
-    )
+    notRouted(await f.run(path, { HERDR_PANE_ID: 'old-pane' }), /is not in use in any browser/u)
     notRouted(
       await f.run(path, { HERDR_PANE_ID: 'removed-pane' }),
-      /originating terminal is unavailable/u,
+      /Canvas has no terminal for pane/u,
     )
     notRouted(
       await f.run(path, {
         HERDR_SOCKET_PATH: join(f.root, 'other-herdr.sock'),
         HERDR_PANE_ID: 'target-pane',
       }),
-      /originating terminal is unavailable/u,
+      /Canvas has no terminal for pane/u,
     )
   }
   assert.deepEqual(f.observations.recipientWindows, ['old-window', 'old-window', 'old-window'])

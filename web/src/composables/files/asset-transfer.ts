@@ -9,9 +9,9 @@ export const CANVAS_ASSET_TYPE = 'application/x-canvas-asset'
 /** The command a terminal runs to take this Asset. */
 const assetPullCommand = (asset: Pick<AssetView, 'id'>) => `canvas assets pull ${asset.id}`
 
-export function copyAssetPull(asset: Pick<AssetView, 'id'>) {
+export function copyAssetPull(asset: Pick<AssetView, 'id'>, document?: Document) {
   const reference = JSON.stringify({ instance: activeInstance.value.id, id: asset.id })
-  void copyText(assetPullCommand(asset), { [CANVAS_ASSET_TYPE]: reference })
+  void copyText(assetPullCommand(asset), { [CANVAS_ASSET_TYPE]: reference }, { document })
 }
 
 /** Only the source instance's CLI can pull the pasted Asset. */

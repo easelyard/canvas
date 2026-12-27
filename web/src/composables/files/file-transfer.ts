@@ -18,6 +18,7 @@ export function loadCanvasFile(reference: CanvasFileReference, signal: AbortSign
 export function copyCanvasFile(
   { hash, filename }: Pick<CanvasFileReference, 'hash' | 'filename'>,
   instance: { id: string; base: string },
+  document = globalThis.document,
 ): void {
   const source = sourceAccess(instance.id)
   if (!source || source.base !== instance.base || !source.token) {
@@ -26,11 +27,12 @@ export function copyCanvasFile(
   }
   const reference = { instance: instance.id, base: instance.base, hash, filename }
   const note: NoteClipboard = { parts: [{ reference, filename }] }
-  void copyText(filename, { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) })
+  const clipboard = document.defaultView?.navigator.clipboard
+  void copyText(filename, { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) }, { document })
   if (
     !filename.toLowerCase().endsWith('.png') ||
     typeof ClipboardItem !== 'function' ||
-    !navigator.clipboard?.write
+    !clipboard?.write
   )
     return
   const context = apiContext()
@@ -44,7 +46,7 @@ export function copyCanvasFile(
       'image/png': blob,
       'text/plain': new Blob([filename], { type: 'text/plain' }),
     })
-    void navigator.clipboard.write([item]).catch(() => {})
+    void clipboard.write([item]).catch(() => {})
   } catch {
     /* The Canvas copy remains available. */
   }

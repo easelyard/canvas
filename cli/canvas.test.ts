@@ -9,6 +9,7 @@ import { machineEndpoint } from './test-cli.ts'
 import { saveConfig } from './config.ts'
 
 interface Header {
+  terminalId?: string
   runtime: string
   nativeSocket: string
   paneId: string
@@ -124,14 +125,16 @@ test('canvas open transfers empty files', async (t) => {
 test('canvas open requires a valid herdr pane identity before connecting', async (t) => {
   const f = await fixture(t)
   await f.write('file', 'must stay local')
-  for (const env of [
-    { HERDR_SOCKET_PATH: 'relative.sock' },
-    { HERDR_PANE_ID: '' },
-    { HERDR_PANE_ID: 'pane\ncontrol' },
-  ]) {
+  for (const [env, message] of [
+    [{ HERDR_SOCKET_PATH: 'relative.sock' }, /`HERDR_SOCKET_PATH` is not valid/u],
+    [{ HERDR_PANE_ID: '' }, /`HERDR_SOCKET_PATH` is set but `HERDR_PANE_ID` is not/u],
+    [{ HERDR_PANE_ID: 'pane\ncontrol' }, /`HERDR_PANE_ID` is not valid/u],
+    [{ HERDR_SOCKET_PATH: '', HERDR_PANE_ID: '' }, /No terminal found/u],
+    [{ CANVAS_TERMINAL: 'w1:p1' }, /`CANVAS_TERMINAL` is not a terminal ID/u],
+  ] as const) {
     const result = await f.run('file', { env })
     assert.equal(result.code, 1)
-    assert.match(result.stderr, /inside a connected terminal/u)
+    assert.match(result.stderr, message)
   }
   assert.equal(f.machine.accepted(), 0, 'no command socket was opened')
 })
@@ -150,18 +153,42 @@ test('canvas open resolves a socket alias and takes a file name with a leading d
 
 test('canvas open refuses what is no file, and names its terminal when no browser shows it', async (t) => {
   const f = await fixture(t, (peer) =>
-    peer.end({ ok: false, reason: 'not-attached', error: 'server text' }),
+    peer.end({
+      ok: false,
+      reason: 'not-attached',
+      terminal: 'Build"\u009b31m\u202e',
+      error: 'server text',
+    }),
   )
   await f.write('file', 'private fixture')
   assert.match((await f.run('missing')).stderr, /file not found/u)
   assert.match((await f.run('/dev/null')).stderr, /file or directory/u)
   assert.equal(f.headers.length, 0)
-  const denied = await f.run('file', { env: { HERDR_PANE_ID: 'pane"\u009b31m‮' } })
+  const denied = await f.run('file')
   assert.equal(denied.code, 1)
-  assert.match(denied.stderr, /no Canvas browser is showing this terminal/u)
-  assert(denied.stderr.includes(`HERDR_SOCKET_PATH=${JSON.stringify(f.nativeSocket)}`))
-  assert(denied.stderr.includes('HERDR_PANE_ID="pane\\"\\u009b31m\\u202e"'), denied.stderr)
-  assert.doesNotMatch(denied.stderr, /[\u009b\u202e]|server text/u)
+  assert.equal(
+    denied.stderr.replace(/^\r?Copying[^\n]*\n/u, ''),
+    'canvas: "Build\\"\\u009b31m\\u202e" is not in use in any browser. Ask the user to open it in Canvas and click in it. To keep the file instead, run `canvas assets push`.\n',
+  )
+})
+
+test('a named terminal goes before the pane, and the option before the variable', async (t) => {
+  const f = await fixture(t)
+  await f.write('file', 'content')
+  const env = { CANVAS_TERMINAL: 'cvt_aaaaaaaaaaaa' }
+  assert.equal((await f.run('file', { env })).code, 0)
+  const flagged = await f.machine.run(['open', '--terminal', 'CVT_BBBBBBBBBBBB', 'file'], {
+    env,
+    cwd: f.root,
+  })
+  assert.equal(flagged.code, 0, flagged.stderr)
+  assert.deepEqual(
+    f.headers.map(({ terminalId, paneId, nativeSocket }) => [terminalId, paneId, nativeSocket]),
+    [
+      ['cvt_aaaaaaaaaaaa', undefined, undefined],
+      ['cvt_bbbbbbbbbbbb', undefined, undefined],
+    ],
+  )
 })
 
 test('canvas open sends a canonical directory path and waits for the browser', async (t) => {
@@ -342,7 +369,7 @@ test('canvas open routes a Core terminal without falling back to an inherited TU
   assert.equal((await f.run('core.txt', { pane: null, env: core })).code, 0)
   const ambiguous = await f.run('core.txt', { env: core })
   assert.equal(ambiguous.code, 1)
-  assert.match(ambiguous.stderr, /both Core and TUI identities/u)
+  assert.match(ambiguous.stderr, /Both herdr and Core are set/u)
   assert.equal((await f.run('core.txt', { env: core }, 'hc')).code, 0)
   const partial = await f.run('core.txt', { env: { ...core, HC_TERMINAL_SOCKET: '' } })
   assert.equal(partial.code, 1)

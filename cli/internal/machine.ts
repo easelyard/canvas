@@ -44,7 +44,6 @@ const message = (error: unknown) =>
 const previews = new Map<string, Server>()
 
 async function startPreview(file: string) {
-  if (previews.size >= 32) throw new CanvasError('Too many previews are open')
   // A scanned path may name this machine's home, as file reads do.
   const path = file.startsWith('~/') ? join(homedir(), file.slice(2)) : file
   const target = await realpath(path).catch(() => '')

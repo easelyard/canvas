@@ -17,6 +17,7 @@ import {
   type AutomationPreset,
   type AutomationWindowState,
 } from '../../shared/automation.ts'
+import type { Refusal, SessionStatus } from '../../shared/doctor.ts'
 import { idPattern, parseId, isId, type TerminalRef } from '../../shared/ids.ts'
 import { resolveCli } from '../../shared/settings.ts'
 import { abortable } from '../abortable.ts'
@@ -683,7 +684,7 @@ export class AutomationService implements Disposable {
       signal.throwIfAborted()
       // A connection runs a few sessions at once; one more is refused, and its CLI is told which
       // run, so that one can be ended: nothing ends on its own to make room. It learns the ids of
-      // those its own pane started alone: another pane's are that pane's to use, ended in Canvas.
+      // those its own terminal and pane started alone: another's are its to use, ended in Canvas.
       const running = this.records.sessionsOf(connection.connectionId)
       const limit = this.store.settings().automation.sessionLimit
       if (running.length >= limit) {
@@ -691,7 +692,7 @@ export class AutomationService implements Disposable {
         throw new Refused('automation-limit', {
           limit,
           sessions: running.map((item) => ({
-            ...(item.pane === pane ? { id: item.id } : {}),
+            ...(item.pane === pane && item.terminalId === window?.id ? { id: item.id } : {}),
             name: item.name,
             ...(item.terminalId ? { origin: named(item as TerminalRef) } : {}),
           })),
@@ -1059,7 +1060,19 @@ export class AutomationService implements Disposable {
     return result
   }
 
-  private async status(session: AutomationSession) {
+  /** A session as its `status` shows it, or why it is refused; asking is not activity. */
+  async sessionStatus(
+    connectionId: string,
+    id: string,
+  ): Promise<SessionStatus | { refused: Refusal }> {
+    try {
+      return await this.status(await this.session(connectionId, id))
+    } catch (error) {
+      return { refused: refusal(error) }
+    }
+  }
+
+  private async status(session: AutomationSession): Promise<SessionStatus> {
     const named = await this.targets.windowNames()
     const current = this.records.require(session.id)
     return {
@@ -1091,7 +1104,7 @@ export class AutomationService implements Disposable {
 }
 
 /** A runtime's refusal as a reason the CLI knows; its own words stay on the server. */
-function refusal(error: unknown, fallback = 'automation-failed'): Record<string, unknown> {
+function refusal(error: unknown, fallback = 'automation-failed'): Refusal {
   if (error instanceof LayoutConflict) return { reason: 'automation-conflict' }
   if (error instanceof z.ZodError) return { reason: 'automation-invalid' }
   if (error instanceof Refused) return { reason: error.reason, ...error.extra }

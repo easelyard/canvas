@@ -7,18 +7,17 @@ import type { Duplex } from 'node:stream'
 import { MAX_ASSET_DESCRIPTION, MAX_ASSET_FILES } from '../shared/assets.ts'
 import { formatBytes } from './open.ts'
 import { commandConnection } from './connect.ts'
+import { commandRefusal } from './refusals.ts'
 import { CanvasError, UsageError } from './errors.ts'
 import {
   commandHeader,
   json,
   Lines,
-  routingError,
   send,
   machineIdentity,
-  settingRefusal,
   word,
   sendFile,
-  type Runtime,
+  type OriginOptions,
   type TerminalIdentity,
 } from './terminal.ts'
 
@@ -36,14 +35,12 @@ function rejection(
   identity: TerminalIdentity | undefined,
   reply: Record<string, unknown>,
 ): CanvasError {
-  const refused = settingRefusal(reply)
+  const refused = commandRefusal(identity, reply)
   if (refused) return refused
   if (reply.reason === 'asset-conflict' && Array.isArray(reply.paths))
     return new CanvasError(
       `already in this Asset: ${reply.paths.map((path) => json(path)).join(', ')}; use --replace to keep them as new versions`,
     )
-  if (reply.reason === 'pane-unavailable')
-    return routingError(identity, 'originating terminal is unavailable')
   return new CanvasError(
     (typeof reply.reason === 'string' && reasons[reply.reason]) || 'Canvas rejected this request',
   )
@@ -55,17 +52,16 @@ interface Exchange {
   lines: Lines
 }
 
-interface Route {
-  originRuntime?: Runtime
+interface Route extends OriginOptions {
   session?: string
 }
 async function exchange<T>(
-  { originRuntime, session }: Route,
+  { session, ...origin }: Route,
   request: Record<string, unknown>,
   work: (exchange: Exchange) => Promise<T>,
 ): Promise<T> {
   // Assets need no pane and no runtime: outside one, they belong to the connection alone.
-  const identity = await machineIdentity(originRuntime)
+  const identity = await machineIdentity(origin)
   const socket = await commandConnection()
   try {
     const lines = new Lines(socket, 64 * 1024 * 1024)

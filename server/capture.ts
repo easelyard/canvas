@@ -10,6 +10,7 @@ import { machines } from './machine.ts'
 import { connectionKey, type Connection } from './model.ts'
 import type { Store } from './state.ts'
 import type { CaptureDescriptor } from '../shared/capture.ts'
+import type { Refusal } from '../shared/doctor.ts'
 import { CaptureCookies } from './capture-cookies.ts'
 import { captureRequestBase, normalizeCapturePublicBase } from './capture-address.ts'
 import {
@@ -35,7 +36,6 @@ export class CaptureError extends Error {
       | 'capture-sign-in'
       | 'capture-connection-changed'
       | 'capture-invalid-request'
-      | 'capture-limit'
       | 'capture-already-active'
       | 'capture-expired'
       | 'capture-bootstrap-invalid',
@@ -120,17 +120,11 @@ export class CaptureService {
       throw new CaptureError('capture-connection-changed', 'Connection changed')
     if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)
       throw new CaptureError('capture-invalid-request', 'Capture port must be between 1 and 65535')
-    this.prune()
-    if (
-      options.terminalId &&
-      this.captures.values().some((capture) => capture.terminalId === options.terminalId)
-    )
+    if (options.terminalId && this.occupant(options.terminalId) !== undefined)
       throw new CaptureError(
         'capture-already-active',
         'This terminal already has a captured application; stop it before starting another',
       )
-    if (this.captures.size >= 32)
-      throw new CaptureError('capture-limit', 'At most 32 captured applications are supported')
     const publicBase = new URL(normalizeCapturePublicBase(options.publicBase))
     const id = randomBytes(32).toString('base64url')
     const publicUrl = new URL(
@@ -165,6 +159,11 @@ export class CaptureService {
       },
       close: () => this.remove(capture),
     }
+  }
+  /** The title of the application a terminal shows or is starting. */
+  occupant(terminalId: string): string | undefined {
+    this.prune()
+    return this.captures.values().find((capture) => capture.terminalId === terminalId)?.title
   }
   current(terminalId: string): CaptureDescriptor | null {
     const capture = this.captures
@@ -446,6 +445,17 @@ export interface CaptureRequestContext {
 }
 const MAX_CAPTURE_LINE = 32 * 1024
 
+/** Why a terminal some browser has open cannot show an application now. */
+export function captureRefusal(
+  captures: Pick<CaptureService, 'occupant'>,
+  terminalId: string,
+  publicBase: string | undefined,
+): Refusal | undefined {
+  if (!publicBase) return { reason: 'capture-address-unavailable' }
+  const title = captures.occupant(terminalId)
+  return title === undefined ? undefined : { reason: 'capture-already-active', title }
+}
+
 /**
  * Serves one `canvas capture` over the CLI's command socket, as newline-delimited JSON: the
  * header prepares a capture and is answered `prepared`; the CLI's one `ready` line starts it and
@@ -458,10 +468,12 @@ export function serveCaptureRequest(
   header: Record<string, unknown>,
   context: CaptureRequestContext,
 ): void {
-  const reject = (reason: string) => socket.end(jsonLine({ ok: false, reason }))
+  const refuse = (refusal: Refusal) => void socket.end(jsonLine({ ok: false, ...refusal }))
+  const reject = (reason: string) => refuse({ reason })
   const send = (message: object) => socket.write(jsonLine(message))
   const { publicBase } = context
-  if (!publicBase) return void reject('capture-address-unavailable')
+  const refused = captureRefusal(captures, context.terminalId, publicBase)
+  if (refused) return refuse(refused)
   const port = Number(header.port)
   if (
     !Number.isInteger(header.port) ||
@@ -470,13 +482,13 @@ export function serveCaptureRequest(
     typeof header.title !== 'string' ||
     header.title.length > 120
   )
-    return void reject('capture-invalid-request')
+    return reject('capture-invalid-request')
   let lease: CaptureLease
   try {
     lease = captures.prepareCapture(context.connection, {
       terminalId: context.terminalId,
       session: context.session,
-      publicBase,
+      publicBase: publicBase!,
       port,
       title: header.title,
       ...(header.preview === 'static' ? { preview: 'static' } : {}),
@@ -486,7 +498,7 @@ export function serveCaptureRequest(
       onEnded: () => socket.destroy(),
     })
   } catch (error) {
-    return void reject(error instanceof CaptureError ? error.reason : 'capture-failed')
+    return reject(error instanceof CaptureError ? error.reason : 'capture-failed')
   }
   socket.once('close', () => lease.close())
   socket.once('end', () => {

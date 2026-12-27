@@ -12,18 +12,18 @@ import { commandConnection } from './connect.ts'
 import { CanvasError, UsageError } from './errors.ts'
 import {
   commandHeader,
+  json,
   Lines,
   send,
-  settingRefusal,
   terminalIdentity,
-  type Runtime,
+  type OriginOptions,
   type TerminalIdentity,
 } from './terminal.ts'
 import { owned, sealed } from './internal/ownership.ts'
-import { rejectedResponse } from './open.ts'
+import { refusalMessage } from './refusals.ts'
 import { quoteSegment } from './static-server.ts'
 
-interface CaptureOptions {
+interface CaptureOptions extends OriginOptions {
   command: string[]
   shell?: string
   port?: number
@@ -34,7 +34,6 @@ interface CaptureOptions {
   probeCommand?: string
   env: string[]
   timeout: number
-  originRuntime?: Runtime
 }
 
 const reasons: Record<string, string> = {
@@ -42,9 +41,6 @@ const reasons: Record<string, string> = {
     'the connected browser did not provide a capture API address; reload Canvas and reconnect this terminal',
   'capture-invalid-request':
     'capture request is invalid; update the Canvas CLI and server together',
-  'capture-limit': '32 captured applications are already active; stop one before starting another',
-  'capture-already-active':
-    'this window already has a captured application; stop it before starting another',
   'capture-stopping': 'the Canvas server is stopping; reconnect after it restarts and retry',
   'capture-sign-in': 'the Canvas session has expired; sign in again and reconnect this terminal',
   'capture-connection-changed':
@@ -55,19 +51,20 @@ const reasons: Record<string, string> = {
     'the bootstrap URL must address this captured loopback port or its Canvas public URL',
 }
 
-/** Only known reason codes become diagnostics; server text and URLs are never printed. */
-function captureRejected(
+/** Why a capture is refused, by known reasons alone: server text and URLs are never printed. */
+export const captureMessage = (
+  identity: TerminalIdentity | undefined,
+  { reason, ...details }: Record<string, unknown>,
+) =>
+  reason === 'capture-already-active'
+    ? `This terminal is in use by ${json(String(details.title))}. Stop that app first, or use another terminal.`
+    : (refusalMessage(identity, { reason, ...details }) ?? reasons[String(reason)])
+
+const captureRejected = (
   identity: TerminalIdentity,
   response: Record<string, unknown>,
   stage: string,
-) {
-  const reason = response.reason
-  if (reason === 'not-attached' || reason === 'pane-unavailable' || settingRefusal(response))
-    return rejectedResponse(identity, response, false)
-  return new CanvasError(
-    (typeof reason === 'string' && reasons[reason]) || `Canvas rejected capture ${stage}`,
-  )
-}
+) => new CanvasError(captureMessage(identity, response) ?? `Canvas rejected capture ${stage}`)
 
 const lineMessages = {
   timeout: 'capture stream timed out',
@@ -293,7 +290,7 @@ export async function captureApplication(
     throw new CanvasError('capture port is already in use; the command was not started')
   const port = options.port ?? (await availablePort())
 
-  const identity = await terminalIdentity(options.originRuntime)
+  const identity = await terminalIdentity(options)
   let child: (ChildProcess & { terminated?: boolean }) | undefined
   let requested: NodeJS.Signals | undefined
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
@@ -436,7 +433,7 @@ const exitStatus = ({ code, signal }: { code: number | null; signal: NodeJS.Sign
 /** `canvas preview` and `canvas open --preview`: serve a site through capture. */
 export async function previewApplication(
   path: string,
-  options: { preview: 'directory' | 'file'; previewRoot?: string; originRuntime?: Runtime },
+  options: OriginOptions & { preview: 'directory' | 'file'; previewRoot?: string },
 ) {
   if (/^https?:\/\//iu.test(path))
     throw new UsageError('preview requires a local directory or file, not a URL')
@@ -473,6 +470,7 @@ export async function previewApplication(
       env: [],
       timeout: 120,
       title: basename(target) || target,
+      terminal: options.terminal,
       originRuntime: options.originRuntime,
     },
     launchPath,

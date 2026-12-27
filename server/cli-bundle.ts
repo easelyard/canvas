@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { brotliCompressSync, constants } from 'node:zlib'
 import type { BuildOptions, Plugin } from 'esbuild'
+import { skillNames } from '../shared/skills.ts'
 
 const root = dirname(import.meta.dirname)
 
@@ -53,7 +54,7 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
       __CANVAS_BUNDLE__: 'true',
       __CANVAS_SKILLS__: JSON.stringify(
         Object.fromEntries(
-          ['core', 'automation'].map((name) => [
+          skillNames.map((name) => [
             name,
             readFileSync(join(root, 'skills', 'canvas-' + name, 'SKILL.md'), 'utf8'),
           ]),

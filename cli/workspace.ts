@@ -14,22 +14,21 @@ import {
   number,
   positive,
   requiredSession,
+  fromTerminal,
   routed,
-  runtimeOption,
 } from './options.ts'
 import { UsageError } from './errors.ts'
-import type { Runtime } from './terminal.ts'
+import type { OriginOptions } from './terminal.ts'
 
-interface Route {
+interface Route extends OriginOptions {
   session?: string
-  originRuntime?: Runtime
   json?: boolean
 }
 
 async function terminal({ originRuntime, session, json, ...request }: AutomationRequest & Route) {
   const reply = await automationRequest(
     { ...request, session: requiredSession(session) },
-    originRuntime,
+    { originRuntime },
   )
   printResult(request.action, reply, !!json || !process.stdout.isTTY)
 }
@@ -47,7 +46,7 @@ async function workspace(
       args,
       session: requiredSession(session),
     },
-    originRuntime,
+    { originRuntime },
   )
   if (svg) process.stdout.write(layoutSvg(reply))
   else printResult('workspace', reply, true)
@@ -82,22 +81,18 @@ Run canvas automation start to begin a session. Later commands take --session ID
 ${sessionVariable} from the environment or the nearest .env file.
 Run canvas skills get automation for workflows.`,
   )
-  group
-    .command('start')
+  fromTerminal(group.command('start'))
     .description('Start a session and print its ID')
-    .addOption(runtimeOption())
     .option('--name <name>', 'session name')
-    .action(async ({ name, originRuntime }) => {
-      const reply = await automationRequest({ action: 'start', name }, originRuntime)
+    .action(async ({ name, ...origin }) => {
+      const reply = await automationRequest({ action: 'start', name }, origin)
       printResult('start', reply, false)
       console.error(
         `canvas: session ${String(reply.session)}; use --session ${String(reply.session)} or ${sessionVariable}=${String(reply.session)}`,
       )
     })
-  group
-    .command('upload <files...>')
+  fromTerminal(group.command('upload <files...>'))
     .description('Send files to the controller inbox from a controlled terminal')
-    .addOption(runtimeOption())
     .option('--json', 'print the received paths as JSON')
     .action((files, opts) => upload(files, opts))
   routed(group.command('end'))

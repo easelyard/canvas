@@ -46,7 +46,7 @@ test('open and capture outside a connected terminal say so', () => {
   ]) {
     const result = run(args)
     assert.equal(result.status, 1)
-    assert.match(result.stderr, /connected terminal/u)
+    assert.match(result.stderr, /No terminal found/u)
   }
 })
 

@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCollapsible from '@nuxt/ui/components/Collapsible.vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import type { Connection, ProgramStatus, Runtime, RuntimeSnapshot } from '../../api/types'
 import { editConnection, removeRuntime } from '../../composables/connections/dialogs'
+import { copyIdItem } from '../../composables/copy-id'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
 import { useWorkspaceStore } from '../../stores/workspace'
@@ -19,12 +22,35 @@ import WindowActionsMenu from '../workspace/WindowActionsMenu.vue'
 import WindowTitle from '../workspace/WindowTitle.vue'
 
 // One runtime of a connection: what it answers, and its spaces and windows once opened.
-defineProps<{ connection: Connection; runtime: Runtime; listing?: RuntimeSnapshot }>()
+const { connection, runtime } = defineProps<{
+  connection: Connection
+  runtime: Runtime
+  listing?: RuntimeSnapshot
+}>()
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const dnd = useDnd()
 const tree = useTreeActions()
+const menuOpen = ref(false)
+const menu = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: t('app.editRuntimeAction'),
+      icon: 'i-lucide-pencil',
+      onSelect: () => editConnection(connection, { runtimeId: runtime.id }),
+    },
+    copyIdItem(runtime.id),
+  ],
+  [
+    {
+      label: t('app.removeRuntimeAction'),
+      icon: 'i-lucide-trash',
+      color: 'error',
+      onSelect: () => removeRuntime(runtime),
+    },
+  ],
+])
 /** A quieted window reads as not reported here too; its own card keeps the real details. */
 const shownStatus = (status: ProgramStatus, terminalId: string) =>
   dnd.windowMuted(terminalId) ? 'unknown' : status
@@ -56,24 +82,24 @@ const shownStatus = (status: ProgramStatus, terminalId: string) =>
           </span>
         </span>
       </UButton>
-      <UButton
-        icon="i-lucide-pencil"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        :title="t('app.editRuntimeAction')"
-        :aria-label="t('app.editRuntimeAction')"
-        @click.stop="editConnection(connection, { runtimeId: runtime.id })"
-      />
-      <UButton
-        icon="i-lucide-trash"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        :title="t('app.removeRuntime')"
-        :aria-label="t('app.removeRuntime')"
-        @click.stop="removeRuntime(runtime)"
-      />
+      <UDropdownMenu
+        v-model:open="menuOpen"
+        :items="menu"
+        :modal="false"
+        :content="{ side: 'bottom', align: 'end' }"
+      >
+        <UButton
+          class="runtime-actions"
+          :active="menuOpen"
+          icon="i-lucide-ellipsis"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :title="t('app.runtimeActions')"
+          :aria-label="t('app.runtimeActions')"
+          @click.stop
+        />
+      </UDropdownMenu>
     </div>
     <template #content>
       <div class="flex flex-col gap-2 border-t border-default p-2">

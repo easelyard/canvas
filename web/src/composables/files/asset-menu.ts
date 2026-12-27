@@ -1,6 +1,7 @@
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { AssetView } from '../../../../shared/assets.ts'
 import { t } from '../../plugins/i18n.ts'
+import { copyIdItem } from '../copy-id.ts'
 import { notify } from '../notify.ts'
 import { copyAssetPull } from './asset-transfer.ts'
 import { deleteAsset, downloadAsset, readAsset } from './assets.ts'
@@ -8,8 +9,11 @@ import { editAssetDetails, editAssetOwner } from './dialogs.ts'
 import { presentSite } from './downloads.ts'
 
 /** What an Asset's menus offer about the whole Asset; each menu picks from these in its order.
- * `page` is where the site opens, if not at its start. */
-export const assetMenuItems = (asset: AssetView, page?: string) =>
+ * `page` is where the site opens, if not at its start; `document` is the one the menu is in. */
+export const assetMenuItems = (
+  asset: AssetView,
+  { page, document }: { page?: string; document?: Document } = {},
+) =>
   ({
     site: {
       label: t('assets.previewSite'),
@@ -26,7 +30,7 @@ export const assetMenuItems = (asset: AssetView, page?: string) =>
       icon: 'i-lucide-terminal',
       onSelect: () => {
         readAsset(asset)
-        copyAssetPull(asset)
+        copyAssetPull(asset, document)
       },
     },
     details: {
@@ -39,6 +43,7 @@ export const assetMenuItems = (asset: AssetView, page?: string) =>
       icon: 'i-lucide-square-terminal',
       onSelect: () => void editAssetOwner(asset),
     },
+    copyId: copyIdItem(asset.id, document),
     delete: {
       label: t('assets.delete'),
       icon: 'i-lucide-trash',

@@ -17,6 +17,20 @@ async function ask(request: MachineRequest) {
   return value
 }
 
+test('a machine serves as many previews as it is asked for, until each is stopped', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'canvas-previews-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'page.html'), 'page')
+  const start = { operation: 'preview-start', file: join(root, 'page.html') } as const
+  // One after another: each start sees those before it.
+  for (let count = 0; count < 40; count++) {
+    const { id } = (await ask(start)) as { id: string }
+    t.after(async () =>
+      assert.deepEqual(await ask({ operation: 'preview-stop', id }), { stopped: true }),
+    )
+  }
+})
+
 test('a preview nobody requests anything of ends, though Canvas never stopped it', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'canvas-preview-'))
   t.after(() => rm(root, { recursive: true, force: true }))

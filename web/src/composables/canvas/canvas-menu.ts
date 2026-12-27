@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { apiRevision, segment, write } from '../../api/api.ts'
 import { useAutomationEdit } from '../automation/automation.ts'
+import { copyIdItem } from '../copy-id.ts'
 import { confirmAction } from '../dialogs.ts'
 import { notify } from '../notify.ts'
 import { retryTerminal } from '../terminal/terminals.ts'
@@ -173,6 +174,7 @@ export function useCanvasMenu(scene: CanvasScene) {
                 icon: 'i-lucide-pencil',
                 onSelect: () => void editCanvasName(scene.canvas.value),
               },
+              copyIdItem(id),
               {
                 label: t('app.deleteCanvas'),
                 icon: 'i-lucide-trash',

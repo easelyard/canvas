@@ -150,7 +150,7 @@ test('canvas automation says each refusal in its own words, never the server’s
       { reason: 'automation-taken', by: 'agent\u001b]52;c;x\u0007' },
       /"agent\\u001b\]52;c;x\\u0007"/u,
     ],
-    [{ reason: 'cli-automation' }, /automation is off for this connection/u],
+    [{ reason: 'cli-automation' }, /Automation is off for this connection/u],
     [
       { reason: 'something new', error: 'server text' },
       /^canvas: Canvas rejected this request\n$/u,
@@ -201,7 +201,19 @@ test('canvas automation escapes what other terminals named, in every line it pri
   const f = await fixture(t, (header) => [
     header.action === 'ls'
       ? { ok: true, terminals: [{ ...named, status: 'idle', taken: evil }] }
-      : { ok: true, session: { name: evil, origin: named, grants: [], takeovers: [named] } },
+      : {
+          ok: true,
+          session: {
+            id: session,
+            name: evil,
+            preset: 'assist',
+            origin: named,
+            grants: [],
+            takeovers: [named],
+            rules: [],
+            edits: [],
+          },
+        },
   ])
   for (const args of [['terminals', 'ls'], ['status'], ['terminals', 'ls', '--json']]) {
     const { code, stdout } = await f.machine.run(['automation', ...args], { env, tty: true })

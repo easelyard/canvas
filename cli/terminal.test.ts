@@ -18,17 +18,21 @@ test('outside any pane, a command names a runtime this machine runs', async (t) 
   const home = await realpath(await mkdtemp(join(tmpdir(), 'canvas-identity-')))
   t.after(() => rm(home, { recursive: true, force: true }))
   const env = { HOME: home, XDG_RUNTIME_DIR: join(home, 'run') }
-  assert.equal(await machineIdentity(undefined, env), undefined)
+  assert.equal(await machineIdentity({}, env), undefined)
 
   const core = join(home, 'run/herdr-core/default.sock')
   await listen(t, core)
   const running = { runtime: 'hc', nativeSocket: core, pane: '' }
-  assert.deepEqual(await machineIdentity(undefined, env), running)
-  assert.equal(await machineIdentity('herdr', env), undefined)
+  assert.deepEqual(await machineIdentity({}, env), running)
+  assert.equal(await machineIdentity({ originRuntime: 'herdr' }, env), undefined)
 
   const herdr = join(home, '.config/herdr/herdr.sock')
   await listen(t, herdr)
   await listen(t, join(home, '.config/herdr/herdr-client.sock'))
-  assert.equal((await machineIdentity(undefined, env))?.nativeSocket, herdr)
-  assert.deepEqual(await machineIdentity('hc', env), running)
+  assert.deepEqual(await machineIdentity({}, env), {
+    runtime: 'herdr',
+    nativeSocket: herdr,
+    pane: '',
+  })
+  assert.deepEqual(await machineIdentity({ originRuntime: 'hc' }, env), running)
 })

@@ -1,56 +1,61 @@
-// The sockets of the CLI's short commands: `canvas open`, `capture`, `assets` and `automation`, run
-// in a terminal of a paired machine. A command sends one header line; this decides whether its
+// The sockets of the CLI's short commands: `canvas open`, `capture`, `assets`, `automation` and
+// `doctor`, run on a paired machine. A command sends one header line; this decides whether its
 // connection allows it and which window it comes from, and hands the socket to what serves it.
 import type { Duplex } from 'node:stream'
 import { z } from 'zod'
-import { isNamedPipe } from '../shared/socket-path.ts'
+import type { DoctorReport, Refusal } from '../shared/doctor.ts'
 import { safeFilename, type AssetStore } from './assets.ts'
 import type { AutomationService } from './automation/service.ts'
 import type { BrowserSockets } from './browser-sockets.ts'
-import { serveCaptureRequest, type CaptureService } from './capture.ts'
+import { buildInfo } from './build-info.ts'
+import { captureRefusal, serveCaptureRequest, type CaptureService } from './capture.ts'
 import { serveAssetRequest } from './cli-assets.ts'
 import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
+import { commandOrigin, type OriginServices } from './command-origin.ts'
 import { directoryPath } from './directory-path.ts'
 import type { DownloadService } from './downloads.ts'
 import { jsonLine, LineSplitter } from './lines.ts'
-import type { Connection, Runtime, RuntimeConnection } from './model.ts'
+import type { Connection, RuntimeConnection } from './model.ts'
 import type { ReferenceService } from './references.ts'
 import type { RuntimeSnapshot } from './runtime.ts'
-import { paneAddress, topology } from './runtimes.ts'
-import type { Store } from './state.ts'
 import { webUrl } from './url-forward.ts'
 
 /** One request line may name 4096 files; the client's own limit is the real bound. */
 export const MAX_HEADER = 4 * 1024 * 1024
 const HANDSHAKE_TIMEOUT = 30_000
 
-const version = z.literal(1)
 const path = z.string().transform(directoryPath)
-/** These belong to a window: the pane of the runtime listening at `nativeSocket`. */
-const inPane = { version, paneId: z.string().min(1).max(256), nativeSocket: z.string() }
+/** Where a command says it comes from; only Assets and automation may come from no terminal. */
+const origin = {
+  version: z.literal(1),
+  terminalId: z.string().optional(),
+  paneId: z.string().max(256).default(''),
+  nativeSocket: z.string().optional(),
+}
 const requestSchema = z.discriminatedUnion('kind', [
-  // These may come from outside any pane: they then belong to the connection alone.
+  z.object({ kind: z.enum(['asset', 'automation', 'capture']), ...origin }),
   z.object({
-    kind: z.enum(['asset', 'automation']),
-    version,
-    paneId: z.string().max(256),
-    nativeSocket: z.string().optional(),
+    kind: z.literal('doctor'),
+    ...origin,
+    /** The pane the command is known to run in, when it names another terminal. */
+    pane: z.object({ paneId: z.string().max(256), nativeSocket: z.string() }).optional(),
+    session: z.string().optional(),
   }),
-  z.object({ kind: z.literal('capture'), ...inPane }),
-  z.object({ kind: z.literal('directory'), ...inPane, path }),
+  z.object({ kind: z.literal('directory'), ...origin, path }),
   z.object({
     kind: z.literal('url'),
-    ...inPane,
+    ...origin,
     url: z.string().transform((value) => webUrl(value).href),
   }),
   z.object({
     kind: z.literal('file'),
-    ...inPane,
+    ...origin,
     filename: z.string().transform(safeFilename),
     size: z.number().int().nonnegative(),
     path: path.optional(),
   }),
 ])
+type DoctorRequest = Extract<z.output<typeof requestSchema>, { kind: 'doctor' }>
 
 /** A header as a request; undefined for anything that is not exactly one. */
 function requestOf(header: unknown) {
@@ -61,18 +66,21 @@ function requestOf(header: unknown) {
   }
 }
 
-export interface CommandServices {
-  store: Store
+export interface CommandServices extends OriginServices {
   assets: AssetStore
-  automation: Pick<AutomationService, 'serve' | 'upload' | 'authorizeAsset'>
+  automation: Pick<AutomationService, 'serve' | 'upload' | 'authorizeAsset' | 'sessionStatus'>
   captures: CaptureService
   downloads: DownloadService
   references: ReferenceService
   browsers: Pick<BrowserSockets, 'recipient'>
-  snapshot(runtime: RuntimeConnection): Promise<RuntimeSnapshot>
-  /** The native sockets a runtime listens on, as the machine reports them. */
-  runtimeSockets(runtime: RuntimeConnection): Promise<string[]>
 }
+
+const named = ({ id, name }: { id: string; name: string }) => ({ id, name })
+/** Nobody uses the window in a browser now, and what a command shows goes to the one who does. */
+const notAttached = (window: { name: string }): Refusal => ({
+  reason: 'not-attached',
+  terminal: window.name,
+})
 
 export class CommandSockets {
   private readonly services
@@ -113,7 +121,7 @@ export class CommandSockets {
 
   private async accept(connection: Connection, socket: Duplex, line: Buffer): Promise<void> {
     const { store, assets, automation, browsers, captures, downloads, references } = this.services
-    const refuse = (reason?: string) => void socket.end(jsonLine({ ok: false, reason }))
+    const refuse = (refusal?: Refusal) => void socket.end(jsonLine({ ok: false, ...refusal }))
     let header: Record<string, unknown>
     try {
       header = JSON.parse(line.toString('utf8'))
@@ -122,32 +130,38 @@ export class CommandSockets {
     }
     const request = requestOf(header)
     if (!request) return refuse()
-    const refused = cliRefusal(cliSettingsOf(store, connection), request.kind)
-    if (refused) return refuse(refused)
-    const { paneId, nativeSocket } = request
-    const runtime = nativeSocket ? await this.runtimeAt(connection, nativeSocket) : undefined
-    const window = runtime ? await this.windowAt(runtime, paneId) : undefined
+    if (request.kind === 'doctor')
+      return void socket.end(jsonLine({ ok: true, ...(await this.examine(connection, request)) }))
+    const off = cliRefusal(cliSettingsOf(store, connection), request.kind)
+    if (off) return refuse({ reason: off })
+    const { runtime, window, refused } = await commandOrigin(this.services, connection, request)
+    const unavailable = refused && { reason: refused, connection: connection.name }
+    // A terminal named is the one meant: nothing goes on without it.
+    if (unavailable && request.terminalId !== undefined) return refuse(unavailable)
     if (request.kind === 'asset') {
       // Assets need no window, but herdr knows every pane a command can come from.
-      if (window === null || (runtime?.runtime === 'herdr' && paneId && !window))
-        return refuse('pane-unavailable')
+      if (unavailable && runtime && !(runtime.runtime === 'hc' && refused === 'pane-not-found'))
+        return refuse(unavailable)
       return serveAssetRequest(
         { store, files: assets, connection, runtimeId: runtime?.id, window, automation },
         header,
         socket,
       )
     }
-    if (request.kind === 'automation' && header.action === 'upload')
+    if (request.kind === 'automation' && header.action === 'upload') {
+      // Without a target it goes to whoever controls the terminal it comes from.
+      if (unavailable && header.target === undefined) return refuse(unavailable)
       return automation.upload(connection, window?.id, header, socket)
-    if (!runtime) return refuse('pane-unavailable')
-    if (request.kind === 'automation') {
-      if (window === null && header.action === 'start') return refuse('pane-unavailable')
-      return automation.serve(runtime, window ?? undefined, header, socket)
     }
-    if (!window) return refuse('pane-unavailable')
+    if (!runtime) return refuse(unavailable ?? { reason: 'runtime-not-found' })
+    if (request.kind === 'automation') {
+      if (header.action === 'start' && refused === 'runtime-offline') return refuse(unavailable)
+      return automation.serve(runtime, window, header, socket)
+    }
+    if (!window) return refuse(unavailable ?? { reason: 'pane-not-found' })
     const recipient = await browsers.recipient(window.id)
     if (socket.destroyed) return
-    if (!recipient?.isCurrent()) return refuse('not-attached')
+    if (!recipient?.isCurrent()) return refuse(notAttached(window))
     switch (request.kind) {
       case 'capture':
         return serveCaptureRequest(captures, socket, header, {
@@ -170,30 +184,48 @@ export class CommandSockets {
     }
   }
 
-  /** The runtime a command names, by the native socket it reported itself at. */
-  private async runtimeAt(connection: Connection, nativeSocket: string) {
-    const { store, runtimeSockets } = this.services
-    const key = (socket: string) => (isNamedPipe(socket) ? socket.toLowerCase() : socket)
-    const matches: RuntimeConnection[] = []
-    for (const { id, connectionId } of store.list<Runtime>('runtime')) {
-      if (connectionId !== connection.id) continue
-      const runtime = store.resolveRuntime(id)?.runtime
-      const sockets = runtime ? await runtimeSockets(runtime).catch(() => []) : []
-      if (sockets.some((socket) => key(socket) === key(nativeSocket))) matches.push(runtime!)
+  /** What a command from here could do now, and why not; it changes nothing. */
+  private async examine(connection: Connection, request: DoctorRequest): Promise<DoctorReport> {
+    const { store, automation, browsers, captures } = this.services
+    const { pane, session } = request
+    const allowed = cliSettingsOf(store, connection)
+    // The terminal, the pane and the version are all read from one listing of a runtime.
+    const listings = new Map<string, Promise<RuntimeSnapshot>>()
+    const snapshot = (runtime: RuntimeConnection) =>
+      listings.getOrInsertComputed(runtime.id, () => this.services.snapshot(runtime))
+    const services = { ...this.services, snapshot }
+    const sessionStatus = async () => {
+      if (session === undefined) return
+      const off = cliRefusal(allowed, 'automation')
+      return off ? { refused: { reason: off } } : automation.sessionStatus(connection.id, session)
     }
-    // Runtimes sharing a socket are the same server twice: neither is the one the command meant.
-    return matches.length === 1 ? matches[0] : undefined
-  }
-
-  /** The window a pane is in: undefined for none, null when the runtime cannot say which. */
-  private async windowAt(runtime: RuntimeConnection, paneId: string) {
-    if (!paneId) return undefined
-    const { store, snapshot } = this.services
-    const listing = topology(store, runtime, await snapshot(runtime))
-    if (listing.status !== 'online') return null
-    const matches = listing.spaces
-      .flatMap((space) => space.terminals)
-      .filter((window) => window.panes.some((pane) => paneAddress(runtime, pane) === paneId))
-    return matches.length > 1 ? null : matches[0]
+    const [{ runtime, window, refused }, inPane, status] = await Promise.all([
+      commandOrigin(services, connection, request),
+      pane && commandOrigin(services, connection, pane),
+      sessionStatus(),
+    ])
+    const capture = async (): Promise<Refusal | undefined> => {
+      const off = cliRefusal(allowed, 'capture')
+      if (off) return { reason: off }
+      if (!window) return
+      const recipient = await browsers.recipient(window.id)
+      if (!recipient?.isCurrent()) return notAttached(window)
+      return captureRefusal(captures, window.id, recipient.captureBase)
+    }
+    return {
+      server: buildInfo.version,
+      connection: named(connection),
+      allowed,
+      runtime: runtime && {
+        id: runtime.id,
+        kind: runtime.runtime,
+        version: (await snapshot(runtime)).serverVersion,
+      },
+      terminal: window && named(window),
+      refused: refused && { reason: refused, connection: connection.name },
+      pane: inPane?.window && named(inPane.window),
+      capture: await capture(),
+      session: status,
+    }
   }
 }

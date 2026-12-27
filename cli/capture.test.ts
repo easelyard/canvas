@@ -423,8 +423,8 @@ test('cancellation before Canvas prepares never launches the command', async (t)
 
 test('a refused capture starts nothing and prints no server text', async (t) => {
   for (const [reason, expected] of [
-    ['capture-limit', /32 captured applications/u],
-    ['not-attached', /no Canvas browser is showing this terminal\n {2}HC_TERMINAL_SOCKET=/u],
+    ['capture-stopping', /server is stopping/u],
+    ['not-attached', /This terminal is not in use in any browser/u],
     ['UNTRUSTED_DETAIL', /Canvas rejected capture preparation/u],
     [{ bad: 'response' }, /Canvas rejected capture preparation/u],
   ] as const) {

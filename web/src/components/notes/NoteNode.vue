@@ -11,6 +11,8 @@ import type { NoteColor, NoteData } from '../../api/types'
 import CanvasCard from '../canvas/CanvasCard.vue'
 import { noteProgress } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
+import { copyIdItem } from '../../composables/copy-id'
+import { useCardWindow } from '../../composables/document-focus'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
 import SaveStatus from '../SaveStatus.vue'
@@ -36,6 +38,7 @@ const { t } = useI18n()
 
 const { id, data } = defineProps<{ id: string; data: NoteData }>()
 const { edits, graph, openSettings } = useCanvasScene()
+const { document } = useCardWindow()
 const agentEdit = useAutomationEdit('note', () => id)
 const held = computed(() => !!agentEdit.value?.active)
 const zoom = useContentZoom(() => data.zoomKey)
@@ -57,6 +60,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
     icon: 'i-lucide-settings',
     onSelect: openSettings,
   },
+  copyIdItem(id, document),
 ])
 const name = computed(() => data.title || t('panels.note.name'))
 const progress = computed(() => noteProgress(data.content))

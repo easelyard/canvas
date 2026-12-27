@@ -3,24 +3,10 @@ import { constants } from 'node:fs'
 import { open, readlink, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
+import { parseId } from '../shared/ids.ts'
 import { herdrEndpoint, isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
 import { writable } from '../shared/stream.ts'
 import { CanvasError } from './errors.ts'
-
-/** Where in Canvas a person changes what a connection's CLI may do. */
-const SETTINGS = 'Canvas: Edit connection › CLI'
-const settingRefusals: Record<string, string> = {
-  'cli-file-preview': `file preview is off for this connection (${SETTINGS} › File preview)`,
-  'cli-web-preview': `web preview is off for this connection (${SETTINGS} › Web preview)`,
-  'cli-assets': `Assets are off for this connection (${SETTINGS} › Assets)`,
-  'cli-assets-scope': `that Asset is not one of this connection's (${SETTINGS} › Assets)`,
-  'cli-automation': `automation is off for this connection (${SETTINGS} › Automation)`,
-}
-/** A refusal by the connection's CLI settings, naming the setting a person can change. */
-export function settingRefusal(reply: Record<string, unknown>): CanvasError | undefined {
-  const message = typeof reply.reason === 'string' ? settingRefusals[reply.reason] : undefined
-  return message ? new CanvasError(message) : undefined
-}
 
 export type Runtime = 'hc' | 'herdr'
 
@@ -49,45 +35,77 @@ const names = (runtime: Runtime) =>
 const carries = (runtime: Runtime, env: NodeJS.ProcessEnv) =>
   names(runtime).some((name) => !!env[name])
 
-/** Which runtime's identity this process carries; `selected` comes from --origin-runtime. */
-export function identityRuntime(selected?: Runtime, env = process.env): Runtime {
-  if (selected) return selected
-  const core = carries('hc', env),
-    tui = carries('herdr', env)
-  if (core && tui)
-    throw new CanvasError(
-      'both Core and TUI identities are present; specify --origin-runtime hc or --origin-runtime herdr',
-    )
-  return core ? 'hc' : 'herdr'
+/** The variable that names the terminal every command uses, before the pane it runs in. */
+const terminalVariable = 'CANVAS_TERMINAL'
+
+/** How a command is told where it comes from; without either, its environment says. */
+export interface OriginOptions {
+  terminal?: string
+  originRuntime?: Runtime
 }
 
-export interface TerminalIdentity {
+/** The pane a command runs in, as its environment names it. */
+export interface PaneIdentity {
   runtime: Runtime
   nativeSocket: string
   /** Empty when the process runs outside any pane (a daemon, a tmux-like session). */
   pane: string
 }
+/** A terminal named by its Canvas ID, for a command whose environment names another or none. */
+export interface NamedTerminal {
+  terminalId: string
+  from: '--terminal' | typeof terminalVariable
+}
+export type TerminalIdentity = PaneIdentity | NamedTerminal
+
+/** What named a terminal: the option or variables it was read from. */
+export const identitySources = (identity: TerminalIdentity): readonly string[] =>
+  'terminalId' in identity ? [identity.from] : names(identity.runtime)
+
+function namedTerminal(flag: string | undefined, env: NodeJS.ProcessEnv) {
+  const from = flag === undefined ? terminalVariable : '--terminal'
+  const value = flag ?? env[terminalVariable]
+  if (flag === undefined && !value) return
+  const terminalId = parseId('terminal', value!)
+  if (!terminalId)
+    throw new CanvasError(`\`${from}\` is not a terminal ID. IDs look like \`cvt_x5q2m8r4k7ab\`.`)
+  return { terminalId, from } satisfies NamedTerminal
+}
+
+export const noTerminal =
+  "No terminal found. Pass `--terminal ID`; the user can copy it from the terminal's menu."
 
 /** The native socket and pane this command runs in, from this process's own environment. */
-export async function terminalIdentity(
-  selected?: Runtime,
-  env = process.env,
-): Promise<TerminalIdentity> {
-  const runtime = identityRuntime(selected, env)
+export async function paneIdentity(selected?: Runtime, env = process.env): Promise<PaneIdentity> {
+  if (!selected && carries('hc', env) && carries('herdr', env))
+    throw new CanvasError(
+      'Both herdr and Core are set. Choose with `--origin-runtime`, or pass `--terminal ID`.',
+    )
+  const runtime = selected ?? (carries('hc', env) ? 'hc' : 'herdr')
   const [socketKey, paneKey] = names(runtime)
-  const raw = env[socketKey] || ''
+  const [raw, pane] = [env[socketKey], env[paneKey]]
+  if (!raw && !pane) throw new CanvasError(noTerminal)
+  if (!raw || !pane)
+    throw new CanvasError(
+      `\`${raw ? socketKey : paneKey}\` is set but \`${raw ? paneKey : socketKey}\` is not. Pass both, or \`--terminal ID\`.`,
+    )
   const socket = runtime === 'herdr' ? herdrEndpoint(raw) : raw
-  const pane = env[paneKey] || ''
-  if (
-    socket &&
-    pane &&
-    isSocketPath(socket) &&
-    pane.length <= 256 &&
-    !/[\x00-\x1f\x7f]/u.test(pane)
-  )
-    return { runtime, nativeSocket: await canonical(socket), pane }
-  throw new CanvasError('run this command inside a connected terminal')
+  const invalid = !isSocketPath(socket)
+    ? socketKey
+    : pane.length > 256 || /[\x00-\x1f\x7f]/u.test(pane)
+      ? paneKey
+      : undefined
+  if (invalid)
+    throw new CanvasError(`\`${invalid}\` is not valid. Correct it, or pass \`--terminal ID\`.`)
+  return { runtime, nativeSocket: await canonical(socket), pane }
 }
+
+/** The terminal a command uses: the one it was told, else the pane it runs in. */
+export const terminalIdentity = async (
+  { terminal, originRuntime }: OriginOptions = {},
+  env = process.env,
+): Promise<TerminalIdentity> =>
+  namedTerminal(terminal, env) ?? (await paneIdentity(originRuntime, env))
 
 /** Where a runtime listens on this machine, found as Canvas finds it; it throws when none does. */
 const runningSocket = async (runtime: Runtime, env: NodeJS.ProcessEnv) =>
@@ -96,15 +114,17 @@ const runningSocket = async (runtime: Runtime, env: NodeJS.ProcessEnv) =>
     : (await (await import('../server/herdr/api.ts')).localHerdrSockets({}, env)).api
 
 /**
- * The runtime a command outside any pane names: the first one this machine runs. Assets and
+ * The terminal a command uses, or outside any the first runtime this machine runs. Assets and
  * automation outside a pane belong to the connection alone; the runtime only says where they are.
  */
 export async function machineIdentity(
-  selected?: Runtime,
+  { terminal, originRuntime }: OriginOptions = {},
   env = process.env,
 ): Promise<TerminalIdentity | undefined> {
-  if (carries('hc', env) || carries('herdr', env)) return terminalIdentity(selected, env)
-  for (const runtime of selected ? [selected] : (['herdr', 'hc'] as const)) {
+  const named = namedTerminal(terminal, env)
+  if (named) return named
+  if (carries('hc', env) || carries('herdr', env)) return paneIdentity(originRuntime, env)
+  for (const runtime of originRuntime ? [originRuntime] : (['herdr', 'hc'] as const)) {
     const nativeSocket = await runningSocket(runtime, env).catch(() => undefined)
     if (nativeSocket) return { runtime, nativeSocket, pane: '' }
   }
@@ -123,17 +143,6 @@ export const word = (value: unknown) =>
 export const json = (value: unknown) =>
   JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu, escape)
 
-/** An error that names this terminal's identity, so a daemon caller can see what it passed. */
-export function routingError(identity: TerminalIdentity | undefined, message: string): CanvasError {
-  if (!identity) return new CanvasError(message)
-  const [socketKey, paneKey] = names(identity.runtime)
-  return new CanvasError(
-    identity.pane
-      ? `${message}\n  ${socketKey}=${json(identity.nativeSocket)} ${paneKey}=${json(identity.pane)}`
-      : `${message}\n  socket=${json(identity.nativeSocket)} (outside any pane)`,
-  )
-}
-
 export const REQUEST_LINE_BYTES = 16384
 /** A request's line, as `send` writes it. */
 export const requestLine = (value: object) => Buffer.from(JSON.stringify(value) + '\n')
@@ -147,7 +156,7 @@ export function send(socket: Duplex, value: object, limit = REQUEST_LINE_BYTES):
   )
 }
 
-/** The line that opens a command: its kind, and the pane it comes from, if it runs in one. */
+/** The line that opens a command: its kind, and the terminal or pane it comes from, if any. */
 export const commandHeader = (
   identity: TerminalIdentity | undefined,
   kind: string,
@@ -155,8 +164,11 @@ export const commandHeader = (
 ) => ({
   version: 1,
   kind,
-  paneId: identity?.pane ?? '',
-  ...(identity ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket } : {}),
+  ...(!identity
+    ? {}
+    : 'terminalId' in identity
+      ? { terminalId: identity.terminalId }
+      : { runtime: identity.runtime, nativeSocket: identity.nativeSocket, paneId: identity.pane }),
   ...fields,
 })
 

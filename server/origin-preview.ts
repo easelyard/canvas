@@ -92,7 +92,6 @@ export class OriginPreviewService {
       await existing.lease!.ready(result.url)
       return result
     }
-    if (this.previews.size >= 32) throw new OriginPreviewError('origin-preview-start-failed')
     // The entry is reserved before the machine is asked, so a second browser request waits for
     // this preview instead of starting another server beside it.
     const controller = new AbortController()

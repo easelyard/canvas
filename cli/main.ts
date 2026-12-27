@@ -6,18 +6,20 @@ import { parseId } from '../shared/ids.ts'
 import * as assets from './assets.ts'
 import { captureApplication, previewApplication } from './capture.ts'
 import { pairCanvas, runForeground } from './connect.ts'
+import { doctor } from './doctor.ts'
 import { internal } from './internal.ts'
 import { openPath, openUrl } from './open.ts'
-import { index, number, requiredSession, routed, runtimeOption } from './options.ts'
+import { index, number, fromTerminal, requiredSession, routedFromTerminal } from './options.ts'
 import { registerSkills } from './skills.ts'
 import { CanvasError, UsageError } from './errors.ts'
-import type { Runtime } from './terminal.ts'
+import type { OriginOptions } from './terminal.ts'
 import { registerAutomation } from './workspace.ts'
 
 const routing = `
-Commands that act on a terminal read its identity from the environment: HERDR_SOCKET_PATH and
-HERDR_PANE_ID in herdr, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID in Core. Other commands run
-anywhere. Use --origin-runtime when both are set. A wrapper must pass the pane's variables.`
+Some commands act on the terminal they run in. They find it from HERDR_SOCKET_PATH and
+HERDR_PANE_ID in herdr, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID in Core; when both are set, choose
+with --origin-runtime. To use another terminal of this connection, pass its ID with --terminal or
+set CANVAS_TERMINAL. Run canvas doctor to see which terminal is used.`
 
 function assetId(value: string) {
   const id = parseId('asset', value)
@@ -27,31 +29,34 @@ function assetId(value: string) {
 
 function registerAssets(parent: Command, automated = false) {
   const group = parent.command('assets').description('Store and retrieve files and folders')
-  const route = ({ originRuntime, session }: { originRuntime?: Runtime; session?: string }) => ({
+  const route = ({ terminal, originRuntime, session }: OriginOptions & { session?: string }) => ({
+    terminal,
     originRuntime,
     session: automated || session !== undefined ? requiredSession(session) : undefined,
   })
 
-  routed(group.command('push [paths...]'))
+  routedFromTerminal(group.command('push [paths...]'))
     .description('Create an Asset or update an existing one')
     .option('--to <asset>', 'update this Asset', assetId)
     .option('-n, --name <name>', 'Asset name')
     .option('-d, --description <text>', 'Asset description')
     .option('--replace', 'keep changed files as new versions')
     .action((paths, options) => assets.push(paths, { ...options, ...route(options) }))
-  routed(group.command('ls'))
+  routedFromTerminal(group.command('ls'))
     .description('List Assets from this terminal or connection')
     .option('--all', 'include every accessible Asset')
     .action((options) => assets.list({ ...route(options), all: options.all }))
-  routed(group.command('show').argument('<asset>', 'Asset ID', assetId))
+  routedFromTerminal(group.command('show').argument('<asset>', 'Asset ID', assetId))
     .description('Show files and versions')
     .action((id, options) => assets.show(id, route(options)))
-  routed(group.command('pull').argument('<asset>', 'Asset ID', assetId).argument('[paths...]'))
+  routedFromTerminal(
+    group.command('pull').argument('<asset>', 'Asset ID', assetId).argument('[paths...]'),
+  )
     .description('Copy files to a new folder in the inbox or a selected directory')
     .option('--version <n>', 'version of a single file', index)
     .option('-o, --output <dir>', 'destination directory')
     .action((id, paths, options) => assets.pull(id, paths, { ...options, ...route(options) }))
-  routed(group.command('rm [paths...]'))
+  routedFromTerminal(group.command('rm [paths...]'))
     .description('Remove files, or the entire Asset when no paths are given')
     .requiredOption('--from <asset>', 'Asset to update or remove', assetId)
     .action((paths, options) => assets.remove(options.from, paths, route(options)))
@@ -95,6 +100,13 @@ connect
     console.log('Run `canvas connect` to keep this machine available to Canvas.')
   })
 
+routedFromTerminal(program.command('doctor'))
+  .description('Show the terminal, connection and permissions used here, and any problems')
+  .option('--json', 'print JSON (default when piped)')
+  .action(async (options) => {
+    process.exitCode = await doctor(options)
+  })
+
 function cancelTransfer() {
   process.once('SIGINT', () => {
     process.stderr.write('canvas: cancelled\n')
@@ -102,42 +114,36 @@ function cancelTransfer() {
   })
 }
 
-program
-  .command('open <path>')
+fromTerminal(program.command('open <path>'))
   .description('Open a file, directory or HTTP(S) URL from a connected terminal')
-  .addOption(runtimeOption())
   .option('--preview', 'serve the file as a local website')
   .option('--preview-root <root>', 'root directory for relative links with --preview')
   .addHelpText('after', routing)
-  .action(async (path, { preview, previewRoot, originRuntime }) => {
+  .action(async (path, { preview, previewRoot, ...origin }) => {
     if (preview)
       process.exitCode = await previewApplication(path, {
         preview: 'file',
         previewRoot,
-        originRuntime,
+        ...origin,
       })
     else if (previewRoot) throw new UsageError('--preview-root requires --preview')
     else {
       cancelTransfer()
-      if (/^https?:\/\//iu.test(path)) await openUrl(path, originRuntime)
-      else await openPath(path, originRuntime)
+      if (/^https?:\/\//iu.test(path)) await openUrl(path, origin)
+      else await openPath(path, origin)
     }
   })
-program
-  .command('preview [path]')
+fromTerminal(program.command('preview [path]'))
   .description('Serve and preview a directory (default: current directory)')
-  .addOption(runtimeOption())
   .option('--preview-root <root>', 'root directory for relative links')
   .action(async (path, options) => {
     process.exitCode = await previewApplication(path ?? '.', { preview: 'directory', ...options })
   })
 
 // Only options before the executable belong to Canvas. Even --help after it belongs to the child.
-program
-  .command('capture [command...]')
+fromTerminal(program.command('capture [command...]'))
   .description('Run a command and display its loopback web UI in this terminal')
   .passThroughOptions()
-  .addOption(runtimeOption())
   .option('--port <n>', 'loopback port (default: assigned PORT)', index)
   .option('--title <title>', 'title shown on the terminal')
   .option('--bootstrap-file <file>', 'private JSON file containing launchUrl')

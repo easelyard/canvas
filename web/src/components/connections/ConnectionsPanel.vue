@@ -5,6 +5,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { copyIdItem } from '../../composables/copy-id'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import type { Connection } from '../../api/types'
 import {
@@ -84,6 +85,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
             },
           ]
         : []),
+      copyIdItem(connection.id),
     ],
     [
       {

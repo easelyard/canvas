@@ -1,24 +1,32 @@
 import { InvalidArgumentError, Option, type Command } from '@commander-js/extra-typings'
 import { parseId } from '../shared/ids.ts'
-import { automationSession, sessionVariable } from './automation.ts'
+import { automationSession, notSessionId, sessionVariable } from './automation.ts'
 import { UsageError } from './errors.ts'
 
-export const runtimeOption = () =>
+const runtimeOption = () =>
   new Option('--origin-runtime <kind>', 'originating runtime in nested terminals').choices([
     'hc',
     'herdr',
   ])
 
-export function routed<A extends unknown[]>(command: Command<A>) {
-  return command.addOption(runtimeOption()).option('--session <id>', 'Automation session ID')
-}
+/** For a command that uses the terminal it runs in, which it may be told instead. */
+export const fromTerminal = <A extends unknown[]>(command: Command<A>) =>
+  command
+    .option('--terminal <id>', 'terminal to use instead of the one this runs in')
+    .addOption(runtimeOption())
+
+const sessionFlag = ['--session <id>', 'Automation session ID'] as const
+export const routed = <A extends unknown[]>(command: Command<A>) =>
+  command.addOption(runtimeOption()).option(...sessionFlag)
+/** Both: the terminal says where it comes from, the session what it may do. */
+export const routedFromTerminal = <A extends unknown[]>(command: Command<A>) =>
+  fromTerminal(command).option(...sessionFlag)
 
 export function requiredSession(value?: string) {
   const named = automationSession(value)
   if (!named) throw new UsageError(`use --session ID or set ${sessionVariable}`)
   const session = parseId('session', named.value)
-  if (!session)
-    throw new UsageError(`${named.from} is not a session ID from canvas automation start`)
+  if (!session) throw new UsageError(notSessionId(named.from))
   return session
 }
 

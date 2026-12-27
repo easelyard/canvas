@@ -625,6 +625,13 @@ test('only explicit static Markdown document navigations select the frontend, wh
   assert.equal(f.service.hasStaticPreview(preview.id), false)
 })
 
+test('as many terminals show an application as there are applications', async (t) => {
+  const f = await fixture(t)
+  const ids = Array.from({ length: 40 }, (_, index) => f.id(`window-${index}`))
+  const leases = ids.map((terminalId) => f.prepare({ terminalId }))
+  assert.equal(new Set(leases.map(({ id }) => id)).size, ids.length)
+})
+
 test('capture failures preserve their specific public category', async (t) => {
   const f = await fixture(t)
   assert.throws(() => f.prepare({ session: 'missing' }), reason('capture-sign-in'))
@@ -633,8 +640,6 @@ test('capture failures preserve their specific public category', async (t) => {
   const lease = f.prepare()
   for (const url of ['not-a-url', 'http://127.0.0.1:1/'])
     await assert.rejects(lease.ready(url), reason('capture-bootstrap-invalid'))
-  for (let index = 1; index < 32; index++) f.prepare({ terminalId: f.id(`window-${index}`) })
-  assert.throws(() => f.prepare({ terminalId: f.id('overflow') }), reason('capture-limit'))
   f.store.access.removeSession('first')
   await assert.rejects(lease.ready(), reason('capture-expired'))
   f.store.saveConnection({
@@ -703,8 +708,9 @@ test('a capture request is prepared, started by one ready line, and refused othe
   }
   const leases: { closed: number; ready?: string }[] = []
   const captures = {
+    occupant: () => undefined,
     prepareCapture(_connection: unknown, options: { port: number }) {
-      if (options.port === 2) throw new CaptureError('capture-limit', 'Too many')
+      if (options.port === 2) throw new CaptureError('capture-sign-in', 'Please sign in')
       const lease = { closed: 0, ready: undefined as string | undefined }
       leases.push(lease)
       return {
@@ -736,7 +742,7 @@ test('a capture request is prepared, started by one ready line, and refused othe
     true,
     'capture-invalid-request',
   ])
-  assert.deepEqual(refused(serve({ port: 2, title: 'App' })), [true, 'capture-limit'])
+  assert.deepEqual(refused(serve({ port: 2, title: 'App' })), [true, 'capture-sign-in'])
   assert.equal(leases.length, 0)
 
   const channel = serve({ port: 80, title: 'App' })

@@ -5,14 +5,13 @@ import { basename, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { commandConnection } from './connect.ts'
 import { CanvasError } from './errors.ts'
+import { commandRefusal } from './refusals.ts'
 import {
   commandHeader,
   Lines,
-  routingError,
   send,
-  settingRefusal,
   terminalIdentity,
-  type Runtime,
+  type OriginOptions,
   type TerminalIdentity,
 } from './terminal.ts'
 
@@ -23,12 +22,8 @@ export function rejectedResponse(
   started: boolean,
 ): CanvasError {
   const reason = typeof result.reason === 'string' ? result.reason : undefined
-  const refused = settingRefusal(result)
+  const refused = commandRefusal(identity, result)
   if (refused) return refused
-  if (reason === 'not-attached')
-    return routingError(identity, 'no Canvas browser is showing this terminal')
-  if (reason === 'pane-unavailable')
-    return routingError(identity, 'originating terminal is unavailable')
   const messages: Record<string, string> = {
     cancelled: 'copy cancelled',
     'not-started': 'copy did not start',
@@ -114,7 +109,13 @@ async function transferFile(
   const handle = (result: unknown) => {
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw invalid()
     const reply = result as Record<string, unknown>
-    if (reply.ok === false) throw rejectedResponse(identity, reply, started)
+    if (reply.ok === false) {
+      const error = rejectedResponse(identity, reply, started)
+      // A preview needs a browser showing this terminal; a kept copy does not.
+      if (reply.reason === 'not-attached')
+        error.message += ' To keep the file instead, run `canvas assets push`.'
+      throw error
+    }
     const state = reply.state
     if (!started) {
       if (
@@ -254,9 +255,9 @@ function webAddress(value: string): string {
   }
 }
 
-export async function openUrl(value: string, runtime?: Runtime) {
+export async function openUrl(value: string, origin?: OriginOptions) {
   const url = webAddress(value)
-  const identity = await terminalIdentity(runtime)
+  const identity = await terminalIdentity(origin)
   const socket = await commandConnection()
   try {
     await openReference(identity, socket, 'url', { url })
@@ -265,7 +266,7 @@ export async function openUrl(value: string, runtime?: Runtime) {
   }
 }
 
-export async function openPath(value: string, runtime?: Runtime) {
+export async function openPath(value: string, origin?: OriginOptions) {
   let path = resolve(value),
     file: FileHandle | undefined,
     info: Stats
@@ -288,7 +289,7 @@ export async function openPath(value: string, runtime?: Runtime) {
     )
   }
   try {
-    const identity = await terminalIdentity(runtime)
+    const identity = await terminalIdentity(origin)
     const socket = await commandConnection()
     try {
       if (!file) {
@@ -297,18 +298,7 @@ export async function openPath(value: string, runtime?: Runtime) {
       }
       const { size } = info
       await send(socket, commandHeader(identity, 'file', { path, filename: basename(path), size }))
-      await transferFile(identity, socket, file, size).catch((error) => {
-        // A preview needs a browser showing this terminal; a kept copy does not.
-        if (
-          error instanceof CanvasError &&
-          error.message.startsWith('no Canvas browser is showing this terminal\n')
-        )
-          throw routingError(
-            identity,
-            'no Canvas browser is showing this terminal; run canvas assets push to keep the file instead',
-          )
-        throw error
-      })
+      await transferFile(identity, socket, file, size)
     } finally {
       socket.destroy()
     }

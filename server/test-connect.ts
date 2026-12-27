@@ -68,7 +68,24 @@ export async function connectFixture(t: TestContext) {
   // Where herdr puts its sockets by default, so a process outside any pane finds them too. They
   // exist as Unix sockets, as a real machine's would.
   const nativeSocket = join(config, 'herdr', 'herdr.sock')
-  const herdrSocket = createNetServer(() => {})
+  /** The machine as Canvas and the CLI find it now; tests change it in place. */
+  const state: {
+    /** Whether it runs `canvas connect`. */
+    online: boolean
+    status: RuntimeSnapshot['status']
+    /** The process herdr started in each pane, when it says. */
+    shellPid?: number
+    /** The browser showing every window, when one does. */
+    browser?: { captureBase?: string }
+  } = { online: true, status: 'online' }
+  const herdrSocket = createNetServer((socket) => {
+    socket.on('error', () => {})
+    socket.once('data', (data) => {
+      const { id } = JSON.parse(String(data))
+      const result = { process_info: { shell_pid: state.shellPid } }
+      socket.end(JSON.stringify({ id, result }) + '\n')
+    })
+  })
   const herdrClientSocket = createNetServer(() => {})
   await listening(herdrSocket, nativeSocket)
   await listening(herdrClientSocket, join(config, 'herdr', 'herdr-client.sock'))
@@ -112,7 +129,7 @@ export async function connectFixture(t: TestContext) {
       id: runtime.id,
       runtime: runtime.runtime,
       name: runtime.name,
-      status: 'online',
+      status: state.status,
       readAt,
       readSequence,
       spaces: [{ id: 'space', name: 'Space', terminals: [...windows] }],
@@ -225,7 +242,16 @@ export async function connectFixture(t: TestContext) {
     captures,
     downloads: new DownloadService(files),
     references: new ReferenceService({ urlForwards }),
-    browsers: { recipient: async () => undefined },
+    browsers: {
+      recipient: async () =>
+        state.browser && {
+          channel: undefined!,
+          session: 'browser',
+          isCurrent: () => true,
+          ...state.browser,
+        },
+    },
+    online: () => state.online,
     snapshot: resources,
     // This machine has one herdr listening at the path discovery names.
     runtimeSockets: async () => [nativeSocket],
@@ -303,6 +329,8 @@ export async function connectFixture(t: TestContext) {
   return {
     root,
     work,
+    state,
+    captures,
     connection,
     runtime,
     runtimeConnection,

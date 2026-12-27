@@ -11,7 +11,7 @@ type Fixture = Awaited<ReturnType<typeof connectFixture>>
 async function refused(f: Fixture, args: string[], setting: string) {
   const { code, stderr } = await f.canvas(args)
   assert.equal(code, 1, args.join(' '))
-  assert.ok(stderr.endsWith(`(Canvas: Edit connection › CLI › ${setting})\n`), stderr)
+  assert.match(stderr, new RegExp(`^canvas: .*${setting}.*Edit connection › CLI\\.\n$`, 'u'))
 }
 
 test('file preview decides canvas open of files, folders and links; a connection overrides the default', async (t) => {
@@ -24,7 +24,7 @@ test('file preview decides canvas open of files, folders and links; a connection
   f.setCli({ filePreview: true })
   // Allowed, it goes on to the browser, of which this fixture has none.
   const allowed = await f.canvas(['open', 'notes.md'])
-  assert.match(allowed.stderr, /no Canvas browser is showing this terminal/u)
+  assert.match(allowed.stderr, /is not in use in any browser/u)
 })
 
 test('web preview decides canvas preview, capture and open --preview', async (t) => {

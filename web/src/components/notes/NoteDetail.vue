@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyIdItem } from '../../composables/copy-id'
 import { computed, defineAsyncComponent, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { segment, write } from '../../api/api'
@@ -73,6 +74,7 @@ useFeatureHeader(() => ({
         disabled: held.value,
         onSelect: rename,
       },
+      copyIdItem(note.id),
       {
         label: t('common.delete'),
         icon: 'i-lucide-trash-2',

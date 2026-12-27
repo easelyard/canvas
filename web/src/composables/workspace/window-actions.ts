@@ -13,6 +13,8 @@ import { useDnd } from './dnd.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 import type { PaneRef } from '../../../../shared/pane-context.ts'
 import { api, apiContext, isCurrentApi, uuid } from '../../api/api.ts'
+import { copyIdItem } from '../copy-id.ts'
+import { useCardWindow } from '../document-focus.ts'
 import { notify } from '../notify.ts'
 import { presentDirectory } from '../terminal/directories.ts'
 import { windowPath } from '../terminal/terminal-files.ts'
@@ -60,6 +62,7 @@ export function useWindowActions(
   state: () => WindowActionState,
   openSettings: () => void,
 ): WindowActions {
+  const { document } = useCardWindow()
   const automation = useAutomation()
   const dnd = useDnd()
   const items = computed<DropdownMenuItem[]>(() => {
@@ -111,6 +114,7 @@ export function useWindowActions(
         icon: 'i-lucide-settings',
         onSelect: openSettings,
       },
+      copyIdItem(ref.terminalId, document),
     ]
   })
   const close = computed<DropdownMenuItem>(() => {

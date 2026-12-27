@@ -60,6 +60,7 @@ const menu = computed<DropdownMenuItem[][]>(() => {
       items.copyPull,
       items.details,
       items.owner,
+      items.copyId,
     ],
     [items.delete],
   ]

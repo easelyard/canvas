@@ -12,7 +12,7 @@ import {
   parseHerdrSockets,
   validateHerdrLocation,
 } from './api.ts'
-import { terminalIdentity } from '../../cli/terminal.ts'
+import { paneIdentity } from '../../cli/terminal.ts'
 import { releaseConnection } from '../lifecycle.ts'
 import {
   closeSpace,
@@ -178,7 +178,7 @@ test('Windows herdr discovery and pane commands address the same local pipes', a
     api: '\\\\.\\pipe\\' + marker,
     client: '\\\\.\\pipe\\' + env.APPDATA + '\\herdr\\herdr-client.sock',
   })
-  const pane = await terminalIdentity('herdr', {
+  const pane = await paneIdentity('herdr', {
     HERDR_SOCKET_PATH: marker,
     HERDR_PANE_ID: 'w1:p1',
   })

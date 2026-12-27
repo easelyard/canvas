@@ -161,7 +161,10 @@ const shortcuts = computed(() => [
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
 const filesContent = useTemplateRef<InstanceType<typeof CardContent>>('filesContent')
 const menu = computed<DropdownMenuItem[]>(() => {
-  const items = assetMenuItems(asset.value, page.value)
+  const items = assetMenuItems(asset.value, {
+    page: page.value,
+    document: hostWindow.document,
+  })
   const shown = file.value
   return [
     ...(textShown.value ? [...contentZoomMenu(zoom), ...textActions.value] : []),
@@ -195,6 +198,7 @@ const menu = computed<DropdownMenuItem[]>(() => {
     items.details,
     items.owner,
     { label: t('common.settings'), icon: 'i-lucide-settings', onSelect: openSettings },
+    items.copyId,
     items.delete,
   ]
 })
@@ -205,8 +209,12 @@ function downloadFile() {
 /** A shown file copies as that file; the whole Asset copies as its `canvas assets pull`. */
 function copy() {
   if (version.value)
-    copyCanvasFile({ hash: version.value.hash, filename: filename.value }, sourceInstance)
-  else copyAssetPull(asset.value)
+    copyCanvasFile(
+      { hash: version.value.hash, filename: filename.value },
+      sourceInstance,
+      hostWindow.document,
+    )
+  else copyAssetPull(asset.value, hostWindow.document)
 }
 // The card is named as the Asset is everywhere; one named by its folder is that folder, with a
 // folder's icon, and the others have the Asset's own icon, as lists show it.

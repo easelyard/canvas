@@ -125,7 +125,7 @@ test('a named pane belongs to its window, and an unknown pane is refused', async
   assert.deepEqual([asset.runtimeId, asset.terminalId], [f.runtime.id, f.terminalId('build')])
   const refused = await f.canvas(['assets', 'push', 'log.txt'], 'unknown-pane')
   assert.equal(refused.code, 1)
-  assert.match(refused.stderr, /originating terminal is unavailable/u)
+  assert.match(refused.stderr, /Canvas has no terminal for pane `unknown-pane`/u)
 })
 
 test('outside any pane, as in a daemon, every assets command works for the connection alone', async (t) => {

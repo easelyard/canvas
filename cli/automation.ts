@@ -8,20 +8,21 @@ import {
   commandHeader,
   Lines,
   machineIdentity,
-  routingError,
   REQUEST_LINE_BYTES,
   json,
   requestLine,
   send,
   sendFile,
   terminalIdentity,
-  settingRefusal,
   word,
-  type Runtime,
+  type OriginOptions,
   type TerminalIdentity,
 } from './terminal.ts'
 import { commandConnection } from './connect.ts'
-import type { Edit, Operation, Rule } from '../shared/operations.ts'
+import { commandRefusal } from './refusals.ts'
+import { printRows, type Row } from './rows.ts'
+import type { SessionStatus, SessionTerminal } from '../shared/doctor.ts'
+import type { Operation } from '../shared/operations.ts'
 
 type AutomationAction =
   | 'start'
@@ -134,7 +135,7 @@ export function automationSession(
 ): { value: string; from: string } | undefined {
   if (flag !== undefined) return { value: flag, from: '--session' }
   const set = env[sessionVariable]
-  if (set) return { value: set, from: `$${sessionVariable}` }
+  if (set) return { value: set, from: sessionVariable }
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
     const file = path.join(dir, '.env')
     const value = envFileValue(file, sessionVariable)
@@ -142,6 +143,10 @@ export function automationSession(
     if (path.dirname(dir) === dir) return undefined
   }
 }
+/** Why a value given as a session's ID cannot be one. */
+export const notSessionId = (from: string) =>
+  `${word(from)} is not a session ID from canvas automation start`
+
 /** One variable of a dotenv file: `KEY=value`, `export KEY=value`, quoted or with a # comment. */
 export function envFileValue(file: string, key: string): string | undefined {
   let text: string
@@ -197,7 +202,7 @@ function workspaceRefusal(
 }
 
 /** Why Canvas refused, in this CLI's own words. */
-function refusalText(reply: Record<string, unknown>): string {
+export function refusalText(reply: Record<string, unknown>): string {
   const because = typeof reply.because === 'string' ? reply.because : ''
   switch (reply.reason) {
     case 'automation-session-ended':
@@ -221,10 +226,8 @@ function rejection(
   reply: Record<string, unknown>,
   request: AutomationRequest,
 ): CanvasError {
-  const refused = settingRefusal(reply)
+  const refused = commandRefusal(identity, reply)
   if (refused) return refused
-  if (reply.reason === 'pane-unavailable')
-    return routingError(identity, 'originating terminal is unavailable')
   if (reply.reason === 'automation-limit') return new CanvasError(limitMessage(reply))
   if (request.action === 'workspace') {
     const text = workspaceRefusal(reply, request.operation)
@@ -243,10 +246,10 @@ function rejection(
 /** Sends one request and returns its answer; a person may be asked first, and that is waited for. */
 export async function automationRequest(
   request: AutomationRequest,
-  runtime?: Runtime,
+  origin: OriginOptions = {},
 ): Promise<Record<string, unknown>> {
   // Like Assets, a session may be started and used outside any pane, for the connection alone.
-  const identity = await machineIdentity(runtime)
+  const identity = await machineIdentity(origin)
   const header = commandHeader(identity, 'automation', request)
   // What a send types travels in its one request line, escaped as JSON.
   const size = requestLine(header).length
@@ -301,6 +304,31 @@ function limitMessage(reply: Record<string, unknown>) {
   ].join('\n')
 }
 
+/** A session and all it may do, as `automation status` and `doctor` print it. */
+export function sessionRows(session: SessionStatus, from?: string): Row[] {
+  const row = (type: string, { id, path, offline }: SessionTerminal): Row => [
+    type,
+    id,
+    json(path) + (offline ? ', offline' : ''),
+  ]
+  return [
+    [
+      'session',
+      session.id,
+      `${json(session.name)}, ${session.preset}${from ? `, from ${word(from)}` : ''}`,
+    ],
+    ...(session.origin ? [row('started in', session.origin)] : []),
+    ...session.takeovers.map((terminal) => row('holds', terminal)),
+    ...session.grants.map((grant) => row(`may ${grant.access}`, grant)),
+    ...session.rules.map((rule): Row => [rule.decision, rule.scope, rule.operation]),
+    ...session.edits.map((edit): Row => [
+      edit.active ? 'editing' : 'edited',
+      edit.id,
+      json(edit.name),
+    ]),
+  ]
+}
+
 /**
  * What a command prints: JSON for programs (or with --json), plain lines for a person. Names come
  * from other terminals and their programs, so none reaches this terminal unescaped.
@@ -347,31 +375,7 @@ export function printResult(
         .join('\n'),
     )
   }
-  if (action === 'status') {
-    const session = reply.session as Record<string, unknown>
-    return out(
-      [
-        `session ${name(session.name)} ${word(session.id)}`,
-        `preset ${word(session.preset)}`,
-        ...(session.origin
-          ? [`started in ${terminalName(session.origin as TerminalSummary)}`]
-          : []),
-        ...((session.grants as Array<TerminalSummary & { access: string }>) ?? []).map(
-          (grant) => `may ${word(grant.access)} ${terminalName(grant)}`,
-        ),
-        ...((session.rules as Rule[]) ?? []).map(
-          (rule) => `${rule.decision} ${rule.operation} ${word(rule.scope ?? '*')}`,
-        ),
-        ...((session.edits as Edit[]) ?? []).map(
-          (edit) => `${edit.active ? 'editing' : 'recent edit'} ${edit.kind} ${word(edit.id)}`,
-        ),
-        // A takeover is a permission too, and a temporary one: it lasts while it is held.
-        ...((session.takeovers as TerminalSummary[]) ?? []).map(
-          (terminal) => `holds ${terminalName(terminal)} — read/write until released or taken back`,
-        ),
-      ].join('\n'),
-    )
-  }
+  if (action === 'status') return printRows(sessionRows(reply.session as SessionStatus))
   if (action === 'send') {
     const wait = result.wait as Record<string, unknown> | undefined
     return out(['sent', ...(wait ? [outcome(wait)] : [])].join(' · '))
@@ -407,12 +411,10 @@ function outcome(wait: Record<string, unknown>) {
 /** Sending from a held pane needs no session id. Its controller is the only destination. */
 export async function upload(
   paths: string[],
-  options: { originRuntime?: Runtime; json?: boolean },
+  options: OriginOptions & { json?: boolean },
   to?: { target: string; session: string },
 ) {
-  const identity = to
-    ? await machineIdentity(options.originRuntime)
-    : await terminalIdentity(options.originRuntime)
+  const identity = to ? await machineIdentity(options) : await terminalIdentity(options)
   if (paths.length > 64) throw new CanvasError('send up to 64 files at a time')
   const files = await Promise.all(
     paths.map(async (source) => {

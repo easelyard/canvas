@@ -130,6 +130,7 @@ const commands = new CommandSockets({
   captures,
   downloads,
   references,
+  online: (connectionId) => connect.online(connectionId),
   snapshot,
   runtimeSockets,
 })
