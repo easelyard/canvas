@@ -3,7 +3,7 @@ import { afterEach, test, type TestContext } from 'node:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
-import { editorAuthority } from './connection-command.ts'
+import { commandEnvironment, editorAuthority } from './connection-command.ts'
 import type { Connection } from './model.ts'
 
 const connection: Connection = { id: 'fixture', name: 'Fixture', transport: 'ssh' }
@@ -99,4 +99,14 @@ test('a local connection names the Canvas machine, never a loopback or wildcard 
       port: Number(publicPort ?? 22),
     })
   }
+})
+
+test('a command inherits where its configuration lies, and nothing unnamed', () => {
+  process.env = { APPDATA: 'N:\\Roaming', XDG_CONFIG_HOME: '/config', FIXTURE_TOKEN: 'secret' }
+  assert.deepEqual(commandEnvironment(), {
+    TERM: 'xterm-256color',
+    COLORTERM: 'truecolor',
+    XDG_CONFIG_HOME: '/config',
+    APPDATA: 'N:\\Roaming',
+  })
 })

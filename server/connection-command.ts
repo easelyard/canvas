@@ -148,6 +148,7 @@ export function commandEnvironment(): NodeJS.ProcessEnv {
     'XDG_CONFIG_HOME',
     'XDG_STATE_HOME',
     'XDG_DATA_HOME',
+    'APPDATA',
   ]) {
     if (process.env[key]) env[key] = process.env[key]
   }
