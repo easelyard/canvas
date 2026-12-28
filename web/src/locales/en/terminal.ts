@@ -2,7 +2,8 @@ export default {
   capture: {
     open: 'Open in a new tab',
     terminal: 'Return to terminal',
-    app: 'Open app',
+    app: 'Return to app',
+    trust: 'Trust and open app',
     stop: 'Stop app',
   },
   richPaste: {

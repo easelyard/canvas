@@ -1,5 +1,11 @@
 export default {
-  capture: { open: '在新标签页打开', terminal: '返回终端', app: '打开应用', stop: '停止应用' },
+  capture: {
+    open: '在新标签页打开',
+    terminal: '返回终端',
+    app: '返回应用',
+    trust: '信任并打开应用',
+    stop: '停止应用',
+  },
   richPaste: {
     split: '拆为 {count} 节',
     keep: '保留附件',

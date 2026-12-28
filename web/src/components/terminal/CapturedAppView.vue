@@ -61,7 +61,7 @@ defineExpose({ focus: () => content.value?.focus() })
     <UIcon name="i-lucide-globe" class="size-8" />
     <span>{{ app.title }}</span>
     <UButton v-if="!readOnly" color="neutral" variant="outline" @click="emit('trust')">
-      {{ t('terminal.capture.app') }}
+      {{ t('terminal.capture.trust') }}
     </UButton>
   </CardContent>
 </template>
