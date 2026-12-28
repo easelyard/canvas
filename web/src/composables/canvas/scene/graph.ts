@@ -376,6 +376,7 @@ function announceMoveOn(
 function commitGraph(
   next: GraphNode[],
   holdLayout: boolean,
+  current: readonly GraphNode[],
   show: CanvasScene['nodes']['show'],
   find: CanvasScene['nodes']['find'],
   updated: CanvasScene['nodes']['updated'],
@@ -383,7 +384,7 @@ function commitGraph(
   const data = new Map(next.map((node) => [node.id, node.data]))
   show(
     holdLayout
-      ? next.map((node) => updated(node, { data: data.get(node.id) }))
+      ? current.map((node) => updated(node, { data: data.get(node.id) }))
       : next.map((node) => {
           const current = find(node.id)
           return current ? updated(current, node) : node
@@ -538,7 +539,7 @@ export function useCanvasGraph(scene: CanvasScene) {
 
   /** Takes over a new layout. While it is held, the cards shown only get their new data. */
   const commit = (next: GraphNode[], holdLayout = false) =>
-    commitGraph(next, holdLayout, show, find, updated)
+    commitGraph(next, holdLayout, nodes.value, show, find, updated)
   /** Asset cards show only while this browser has Assets switched on. */
   const assetsShown = () => view.features.includes('assets')
   const customNodes = () =>
