@@ -1,6 +1,5 @@
 // Reading files for the Canvas server from the machine that holds them.
 import { machines } from './machine.ts'
-import { withoutFileLocation } from '../shared/content-candidates.ts'
 import type { Connection } from './model.ts'
 
 export interface ConnectionFile {
@@ -10,17 +9,13 @@ export interface ConnectionFile {
   close(): Promise<void>
 }
 
-/** A single bounded metadata check; no candidate file is opened or read. */
+/** For each candidate, the first of its paths that is a regular file. Only metadata is read. */
 export async function regularConnectionFiles(
   connection: Connection,
-  paths: string[],
+  candidates: string[][],
   signal: AbortSignal,
-): Promise<Map<string, string>> {
+): Promise<Array<string | null>> {
   signal.throwIfAborted()
-  const candidates = paths.map((path) => {
-    const bare = withoutFileLocation(path)
-    return path === bare ? [path] : [path, bare]
-  })
   let indexes: unknown
   try {
     indexes = await machines().request(
@@ -46,12 +41,10 @@ export async function regularConnectionFiles(
     )
   )
     throw new Error('Invalid file check response')
-  return new Map(
-    (indexes as Array<[number, number]>).map(([index, choice]) => [
-      paths[index]!,
-      candidates[index]![choice]!,
-    ]),
-  )
+  const files: Array<string | null> = candidates.map(() => null)
+  for (const [index, choice] of indexes as Array<[number, number]>)
+    files[index] = candidates[index]![choice]!
+  return files
 }
 
 /** One user-selected file over the configured connection transport; no shell expansion. */

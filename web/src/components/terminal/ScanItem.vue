@@ -4,31 +4,31 @@ import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import type { WindowContentItem } from '../../../../shared/window-content'
 import { copyText } from '../../composables/clipboard'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { filePreview } from '../../utils/files/file-preview'
-import { publicWebUrl } from '../../utils/terminal/terminal-links'
+import type { ScanItem } from '../../utils/terminal/scan/scan'
+import { publicWebUrl } from '../../utils/terminal/scan/targets'
 import FileIcon from '../files/FileIcon.vue'
 
 // One file or link found on a window's screen.
 const { item } = defineProps<{
-  item: WindowContentItem
+  item: ScanItem
   opening: boolean
   /** One of the items is being opened. */
   disabled: boolean
   selectable: boolean
 }>()
 const emit = defineEmits<{
-  openFile: [item: Extract<WindowContentItem, { kind: 'file' }>, download: boolean]
-  openLink: [item: Extract<WindowContentItem, { kind: 'link' }>]
+  openFile: [item: Extract<ScanItem, { kind: 'file' }>, download: boolean]
+  openLink: [item: Extract<ScanItem, { kind: 'link' }>]
 }>()
 /** The paths of the files chosen in the whole scan. */
 const chosen = defineModel<string[]>('chosen', { required: true })
 const { t } = useI18n()
 const touch = useMobileLayout()
 /** A file's name; the path below it says the rest. */
-const name = computed(() => item.label.split(/[\\/]/u).filter(Boolean).at(-1) || item.label)
+const name = computed(() => (item.kind === 'file' ? item.path.split('/').at(-1)! : item.label))
 /** A public link opens in the browser; any other goes through the window's connection. */
 const href = computed(() => (item.kind === 'link' ? publicWebUrl(item.url) : undefined))
 const copyLabel = computed(() =>
@@ -40,7 +40,7 @@ function toggle(path: string) {
     : [...chosen.value, path]
 }
 function copy() {
-  void copyText(item.kind === 'link' ? item.url : item.path || item.label)
+  void copyText(item.kind === 'link' ? item.url : item.path)
 }
 </script>
 
@@ -54,7 +54,7 @@ function copy() {
     <template v-if="item.kind === 'file'">
       <div class="flex items-center gap-2">
         <UCheckbox
-          v-if="item.path && selectable"
+          v-if="selectable"
           :model-value="chosen.includes(item.path)"
           :aria-label="name"
           @update:model-value="toggle(item.path)"
@@ -66,15 +66,13 @@ function copy() {
         />
         <FileIcon v-else :name="name" />
       </div>
-      <span class="min-w-0 py-1.5" :title="item.path || item.label">
+      <span class="min-w-0 py-1.5" :title="item.path">
         <span
           class="font-(family-name:--content-font-family) block truncate text-sm text-highlighted"
         >
           {{ name }}
         </span>
-        <span v-if="item.path !== name" class="block truncate text-xs text-muted">
-          {{ item.path || t('panels.scan.unresolved') }}
-        </span>
+        <span class="block truncate text-xs text-muted">{{ item.path }}</span>
       </span>
     </template>
     <UButton
@@ -112,10 +110,7 @@ function copy() {
       :title="copyLabel"
       @click="copy"
     />
-    <div
-      v-if="item.kind === 'file' && item.path"
-      class="col-span-2 col-start-2 flex flex-wrap gap-1 pb-1.5"
-    >
+    <div v-if="item.kind === 'file'" class="col-span-2 col-start-2 flex flex-wrap gap-1 pb-1.5">
       <UButton
         v-if="filePreview({ filename: item.path }) !== 'file'"
         color="neutral"

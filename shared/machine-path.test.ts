@@ -1,13 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { posix, win32 } from 'node:path'
-import {
-  fileUrlPath,
-  isAbsolutePath,
-  normalizePath,
-  pathExtension,
-  resolvePath,
-} from './machine-path.ts'
+import { fileUrlPath, isAbsolutePath, normalizePath, resolvePath } from './machine-path.ts'
 
 const paths = [
   '/',
@@ -77,28 +71,4 @@ test('a file URL names a path on either system', () => {
   assert.equal(fileUrlPath('/C:%5Ca'), 'C:\\a')
   for (const path of ['//host/share', '/bad%ZZ', '/a%0Ab', ''])
     assert.equal(fileUrlPath(path), undefined)
-})
-
-test('extensions match path.posix', () => {
-  for (const path of [
-    'a.txt',
-    'a.tar.gz',
-    '.bashrc',
-    '..',
-    '...',
-    'name.',
-    'dir.d/file',
-    'v1.2.3',
-    'app-1.4.0',
-    '/x/y.md/',
-    'noext',
-    '',
-    '....x',
-    'a..',
-    '.a.b',
-    '..a.b',
-    '.',
-    '.x.',
-  ])
-    assert.equal(pathExtension(path), posix.extname(path), path)
 })

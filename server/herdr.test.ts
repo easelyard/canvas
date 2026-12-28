@@ -7,10 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { WindowTransport } from './transport.ts'
 import { herdrApiRequest } from './herdr/api.ts'
-import { contentCandidates } from '../shared/content-candidates.ts'
-import { cellWidth } from './ghostty/module.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
-import { gridColumns, gridText, shownContent } from './test-grid.ts'
+import { askedPaths, gridColumns, gridText, shownContent } from './test-grid.ts'
 import type { FrameData } from './herdr/wire.ts'
 import {
   createSpace,
@@ -273,24 +271,14 @@ test('native herdr transport works with an unmodified server: split rendering, k
       try {
         const scanned = await shownContent(terminal!)
         const right = scanned?.find((item) => item.id === nativePanes[1].pane_id)
+        const asked = right ? await askedPaths([right]) : []
         return (
           !!right?.lines.join('').includes(wrappedPath) &&
           right.lines.join('').includes(wrappedUrl) &&
           right.lines.includes('HARD_ONE') &&
           right.lines.includes('HARD_TWO') &&
-          !!right.coloredText?.includes(coloredPath) &&
-          contentCandidates([right], cellWidth).panes.some((pane) =>
-            pane.items.some((item) => item.kind === 'file' && item.path === inlinePath),
-          ) &&
-          contentCandidates([right], cellWidth).panes.some((pane) =>
-            pane.items.some(
-              (item) => item.kind === 'file' && item.path?.endsWith(coloredPath.slice(1)),
-            ),
-          ) &&
-          contentCandidates([right], cellWidth).panes.some((pane) =>
-            pane.items.some(
-              (item) => item.kind === 'file' && item.path?.endsWith(hardWrapped.slice(1)),
-            ),
+          [inlinePath, coloredPath.slice(1), hardWrapped.slice(1)].every((path) =>
+            asked.some((other) => other.endsWith(path)),
           )
         )
       } catch {

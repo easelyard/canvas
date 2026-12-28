@@ -9,7 +9,7 @@ import { CoreRpc, CoreRpcError, CoreStream, type CoreNotification } from './rpc.
 import { SELECTED } from '../herdr/screen.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { MouseArea } from '../../shared/terminal-mouse.ts'
-import { gridColumns, shownContent, watch } from '../test-grid.ts'
+import { askedPaths, gridColumns, shownContent, watch } from '../test-grid.ts'
 
 function fixture(split = false, subscriptionSeq = 0) {
   const terminal = {
@@ -1004,10 +1004,7 @@ test('core scans recover native soft wraps without removing real filename spaces
   })
   const content = await shownContent(client)
   assert.equal(content?.[0]?.lines[0], path, 'space at the wrap boundary is part of the filename')
-  assert(
-    !content?.[0]?.coloredText?.includes(path.replace(' ', '')),
-    'color hints cannot silently delete filename spaces',
-  )
+  assert((await askedPaths(content!)).includes(path))
   assert.deepEqual(content?.[0]?.lines.slice(1, 3), ['HARD_ONE', 'HARD_TWO'])
 })
 

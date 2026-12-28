@@ -1,7 +1,22 @@
 // What each pane of a mirrored window shows, read from the cells the browser paints.
-import { ATTR, DEFAULT_COLOUR, type CellMirror } from './cell-wire.ts'
-import type { TextWidth } from './content-candidates.ts'
-import type { ContentPane, PaneMap, PaneMapPane } from './window-content.ts'
+import { ATTR, DEFAULT_COLOUR, type CellMirror } from '../../../../../shared/cell-wire.ts'
+import type { PaneMap, PaneMapPane } from '../../../../../shared/window-content.ts'
+
+/** The number of terminal cells a text takes. */
+export type TextWidth = (text: string) => number
+
+export interface ContentPane {
+  id: string
+  name: string
+  cwd?: string
+  columns: number
+  /** The rows, with those the terminal itself wrapped joined again. */
+  lines: string[]
+  /** Runs in one colour that hold spaces: a name's colour may be all that shows where it ends. */
+  coloured: string[]
+  /** OSC 8 hyperlinks. */
+  links: Array<{ label: string; url: string }>
+}
 
 interface Cell {
   text: string
@@ -34,22 +49,18 @@ function rowCells(mirror: CellMirror, y: number): Array<Cell | null> {
 
 function readPane(mirror: CellMirror, pane: PaneMapPane): ContentPane {
   const { rect } = pane
-  const wrapped = pane.wrapped && new Set(pane.wrapped)
+  const wrapped = new Set(pane.wrapped)
   const covered = (row: number, column: number) =>
     !!pane.covered?.some(([y, from, to]) => y === row && column >= from && column < to)
   const lines: string[] = [],
     links: ContentPane['links'] = [],
-    coloredText: string[] = []
-  let previous: { colour: number; index: number; row: number; joined: boolean } | undefined
-  let coloredCharacters = 0
+    coloured: string[] = []
   for (let row = 0; row < rect.height && rect.y + row < mirror.rows; row++) {
-    const y = rect.y + row,
-      cells = rowCells(mirror, y)
+    const cells = rowCells(mirror, rect.y + row)
     let line = '',
       link: { label: string; url: string } | undefined
-    const runs: Array<{ colour: number; text: string; left: number; right: number }> = []
-    let run: (typeof runs)[number] | undefined,
-      firstInk = Infinity
+    let run = { colour: 0, text: '' }
+    const runs = [run]
     for (let x = rect.x; x < Math.min(mirror.cols, rect.x + rect.width); x++) {
       const found = cells[x]
       if (found === null) continue
@@ -58,16 +69,8 @@ function readPane(mirror: CellMirror, pane: PaneMapPane): ContentPane {
       const url = cell.concealed ? '' : cell.link
       line += text
       const colour = cell.concealed || url ? 0 : cell.colour
-      if (run?.colour !== colour) {
-        run = { colour, text: '', left: Infinity, right: 0 }
-        runs.push(run)
-      }
+      if (run.colour !== colour) runs.push((run = { colour, text: '' }))
       run.text += text
-      if (text.trim()) {
-        firstInk = Math.min(firstInk, x)
-        run.left = Math.min(run.left, x)
-        run.right = x + cell.width
-      }
       if (url && url === link?.url) link.label += text
       else {
         if (link) links.push(link)
@@ -75,51 +78,12 @@ function readPane(mirror: CellMirror, pane: PaneMapPane): ContentPane {
       }
     }
     if (link) links.push(link)
-    const text = wrapped?.has(row + 1) ? line : line.trimEnd()
-    if (lines.length && wrapped?.has(row)) lines[lines.length - 1] += text
+    for (const { colour, text } of runs)
+      if (colour && /\S\s+\S/u.test(text)) coloured.push(text.trim())
+    const text = wrapped.has(row + 1) ? line : line.trimEnd()
+    if (lines.length && wrapped.has(row)) lines[lines.length - 1] += text
     else lines.push(text)
-    let next: typeof previous
-    for (const part of runs) {
-      const text = part.text.trim()
-      if (
-        !part.colour ||
-        !text ||
-        text.length > 8192 ||
-        coloredText.length >= 200 ||
-        coloredCharacters + text.length > 64 * 1024
-      )
-        continue
-      let index = coloredText.push(text) - 1,
-        joined = false
-      coloredCharacters += text.length
-      if (
-        previous?.row === y - 1 &&
-        previous.colour === part.colour &&
-        part.left === firstInk &&
-        coloredText.length < 200 &&
-        coloredText[previous.index]!.length + text.length <= 8192 &&
-        coloredCharacters +
-          (previous.joined ? 0 : coloredText[previous.index]!.length) +
-          text.length <=
-          64 * 1024
-      ) {
-        if (previous.joined) {
-          index = previous.index
-          coloredText[index] += text
-          coloredCharacters += text.length
-        } else {
-          index = coloredText.push(coloredText[previous.index]! + text) - 1
-          coloredCharacters += coloredText[index]!.length
-        }
-        joined = true
-      }
-      if (part.right >= rect.x + rect.width - 1)
-        next = { colour: part.colour, index, row: y, joined }
-    }
-    previous = next
   }
-  const current = lines.map((line) => line.trim()).join('')
-  const hints = wrapped ? coloredText.filter((text) => current.includes(text)) : coloredText
   return {
     id: pane.id,
     name: pane.name,
@@ -127,7 +91,7 @@ function readPane(mirror: CellMirror, pane: PaneMapPane): ContentPane {
     ...(pane.cwd ? { cwd: pane.cwd } : {}),
     lines,
     links,
-    ...(hints.length ? { coloredText: hints } : {}),
+    coloured,
   }
 }
 
@@ -154,6 +118,7 @@ export function mirrorTextWidth(mirror: CellMirror): TextWidth {
       if (run.wide)
         for (const glyph of typeof run.text === 'string' ? [...run.text] : run.text) wide.add(glyph)
   return (text) => {
+    if (/^[ -~]*$/u.test(text)) return text.length
     let width = 0
     for (const { segment } of graphemes.segment(text)) width += wide.has(segment) ? 2 : 1
     return width

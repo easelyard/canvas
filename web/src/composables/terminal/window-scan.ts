@@ -1,19 +1,19 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef } from 'vue'
-import type { WindowContentItem, WindowContentScan } from '../../../../shared/window-content.ts'
 import { apiContext, requireCurrentApi, uuid } from '../../api/api.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
-import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan.ts'
+import type { ScanItem, WindowScan } from '../../utils/terminal/scan/scan.ts'
+import { openWindowFile, scanWindow } from '../../utils/terminal/scan/window.ts'
 import { presentDownload } from '../files/downloads.ts'
 import { errorMessage } from '../notify.ts'
 import { windowPath } from './terminal-files.ts'
 import { shownScreen } from './terminal-session.ts'
 import { forwardSourceUrl, presentUrl } from './urls.ts'
 
-type Item<Kind> = Extract<WindowContentItem, { kind: Kind }>
+type Item<Kind> = Extract<ScanItem, { kind: Kind }>
 
 /** The files and links on a window's screen, and opening one, for as long as its dialog shows. */
 export function useWindowScan(target: { terminalId: string }, close: () => void) {
-  const scanned = shallowRef<WindowContentScan>()
+  const scanned = shallowRef<WindowScan>()
   const loading = ref(false)
   /** The item being opened. */
   const opening = ref('')
@@ -42,7 +42,7 @@ export function useWindowScan(target: { terminalId: string }, close: () => void)
       loading.value = false
     }
   }
-  async function open(item: WindowContentItem, task: () => Promise<void>) {
+  async function open(item: ScanItem, task: () => Promise<void>) {
     if (opening.value) return
     opening.value = item.id
     failure.value = undefined
@@ -56,7 +56,7 @@ export function useWindowScan(target: { terminalId: string }, close: () => void)
   }
   const openFile = (item: Item<'file'>, download: boolean) =>
     open(item, async () => {
-      const file = await openWindowFile(windowPath(target), item.path!, apiContext(), closed.signal)
+      const file = await openWindowFile(windowPath(target), item.path, apiContext(), closed.signal)
       closed.signal.throwIfAborted()
       await presentDownload(file, download)
     })

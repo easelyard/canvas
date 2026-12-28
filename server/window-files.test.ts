@@ -8,15 +8,17 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { duplexPair, Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
-import { scanContent } from '../shared/content-candidates.ts'
-import { cellWidth } from './ghostty/module.ts'
 import { readConnectionFile, regularConnectionFiles } from './connection-files.ts'
 import { WindowFileService, type WindowFileOptions } from './window-files.ts'
 import { DownloadService } from './downloads.ts'
 import type { Connection } from './model.ts'
 import { Store } from './state.ts'
 import { AssetStore } from './assets.ts'
-import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-content.ts'
+import {
+  MAX_CHECKED_PATHS,
+  type PaneMap,
+  type WindowContentOpen,
+} from '../shared/window-content.ts'
 import { blobFile, partials } from './test-blobs.ts'
 import type { AssetView } from '../shared/assets.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
@@ -124,178 +126,24 @@ async function fixture(
   }
 }
 
-/** The files of `/work` a browser shows for a pane, when the connection holds only `files`. */
-async function shownFiles(content: Partial<ContentPane>, files: string[]) {
-  const pane = { id: 'pane', name: 'pane', cwd: '/work', lines: [], links: [], ...content }
-  const held = new Set(files.map((file) => `/work/${file}`))
-  const scan = await scanContent(
-    [pane],
-    cellWidth,
-    async (paths) => new Map(paths.filter((path) => held.has(path)).map((path) => [path, path])),
-  )
-  return scan.panes.flatMap(({ items }) =>
-    items.flatMap((item) => (item.kind === 'file' ? [item.path!.replace('/work/', '')] : [])),
-  )
-}
-const longName = `${'long-'.repeat(28)}演示（完整）.mp4`
-const hanging = '    file:///work/tour/legacy-dialogs/mobile-connection.png'
-/** `files` are what the connection holds; all of them are shown unless `shown` says which. */
-const wraps: Array<
-  Partial<ContentPane> & { name: string; files: string[]; shown?: string[]; edge?: boolean }
-> = [
-  {
-    name: 'full-width text that reaches the pane edge',
-    lines: ['  dist/运维产品功能说明_机器场景.m', '  d'],
-    edge: true,
-    files: ['dist/运维产品功能说明_机器场景.md'],
-  },
-  {
-    name: 'slash and hyphen ends, never dropping the hyphen',
-    lines: ['Viewed image /work/', 'dist/demo/official-', 'app.png'],
-    files: ['dist/demo/official-app.png', 'dist/demo/officialapp.png'],
-    shown: ['dist/demo/official-app.png'],
-  },
-  {
-    name: 'brackets inside names',
-    lines: ['captures(1)/', 'set[2]/', '选图（最终）/official-', '(app)[3].png'],
-    files: ['captures(1)/set[2]/选图（最终）/official-(app)[3].png'],
-  },
-  {
-    name: 'parenthesized paths after other parentheses',
-    lines: ['  • 教学视频（2分53秒） (dist/查询', '    与统计_演示.mp4)'],
-    files: ['dist/查询与统计_演示.mp4'],
-  },
-  {
-    name: 'balanced half-width and full-width parentheses',
-    lines: ['视频（docs/报告(最终).mp4）', '[Video](docs/报告(第二版（完', '  整）).mp4)'],
-    files: ['docs/报告(最终).mp4', 'docs/报告(第二版（完整）).mp4'],
-  },
-  {
-    name: 'many rows',
-    lines: `Video (docs/${longName})`.match(/.{1,16}/gu)!,
-    files: [`docs/${longName}`],
-  },
-  {
-    name: 'spaces in a Markdown destination',
-    lines: ['> [Video](docs/video demo.', '>   mp4)'],
-    files: ['docs/video demo.mp4', 'docs/videodemo.mp4'],
-    shown: ['docs/video demo.mp4'],
-  },
-  {
-    name: 'Markdown decoration',
-    lines: ['> **docs/加粗说明.m', '> d**'],
-    edge: true,
-    files: ['docs/加粗说明.md'],
-  },
-  {
-    name: 'application indentation short of the edge',
-    lines: ['  adb install -r /work/lite-cli', '                 ent/app-v3.0.1.apk'],
-    columns: 120,
-    files: ['lite-client/app-v3.0.1.apk'],
-  },
-  {
-    name: 'a versioned name in a table cell, with a note after it',
-    lines: ['file │ 路径: client-v3.0.1', '     │ -lite(1).apk (2.1 MB, ready)'],
-    columns: 120,
-    files: ['client-v3.0.1-lite(1).apk'],
-  },
-  {
-    name: 'a file URL under a hanging indent',
-    lines: [hanging.slice(0, 40), '    ' + hanging.slice(40)],
-    columns: 40,
-    files: ['tour/legacy-dialogs/mobile-connection.png'],
-  },
-  {
-    name: 'one file for two readings of the break',
-    lines: ['Image (docs/real', ' name.png)'],
-    files: ['docs/real name.png'],
-  },
-  {
-    name: 'nothing when both readings of the break exist',
-    lines: ['Image (docs/real', ' name.png)'],
-    files: ['docs/real name.png', 'docs/realname.png'],
-    shown: [],
-  },
-  {
-    name: 'nothing when the joined path does not exist',
-    lines: ['Viewed image /work/', 'official-', 'app.png'],
-    files: ['officialapp.png'],
-    shown: [],
-  },
-  {
-    name: 'no separate files or table records',
-    lines: ['  report.md', '  other.md', '│ a │ x-v1.0.1  │', '│ b │ -lite.apk │'],
-    columns: 120,
-    files: ['report.md', 'other.md', 'report.mdother.md', 'x-v1.0.1-lite.apk'],
-    shown: ['report.md', 'other.md'],
-  },
-]
-for (const { name, files, shown = files, edge, ...content } of wraps)
-  test(`a wrapped path joins ${name}`, async () => {
-    if (edge) content.columns = cellWidth(content.lines![0]!)
-    assert.deepEqual(await shownFiles(content, files), shown)
-  })
-
-test('an @ reference names the literal file first, then the file without the @', async () => {
-  assert.deepEqual(
-    await shownFiles({ lines: ['@docs/file.md @report.md @README @missing.md a@example.test'] }, [
-      'docs/file.md',
-      '@report.md',
-      'report.md',
-      'README',
-    ]),
-    ['docs/file.md', '@report.md', 'README'],
-  )
-})
-
-test('file URLs ignore hosts and fragments, decode names and shed surrounding punctuation', async () => {
-  const encoded = encodeURIComponent('带 空格.txt')
-  assert.deepEqual(
-    await shownFiles(
-      {
-        lines: [
-          `看这里（file:///work/${encoded}）， 以及 file://localhost/work/code.ts#L10。`,
-          '[report](FILE:///work/report.txt), file:///work/code.ts:12:3',
-          'file:///work/%E0%A4%A file:relative.txt file://',
-        ],
-        links: [
-          { label: 'Linked', url: 'file://other-host/work/linked%20name.md#L1' },
-          { label: 'Not a reference', url: 'file:///work/@code.ts' },
-        ],
-      },
-      ['linked name.md', '带 空格.txt', 'code.ts', 'report.txt'],
-    ),
-    ['linked name.md', '带 空格.txt', 'code.ts', 'report.txt'],
-  )
-})
-
-test('a failed file check keeps the links and marks the scan incomplete', async () => {
-  const lines = ['./report.txt', 'https://example.test/download']
-  const scan = await scanContent(
-    [{ id: 'pane', name: 'pane', cwd: '/work', lines, links: [] }],
-    cellWidth,
-    async () => {
-      throw new Error('Connection unavailable')
-    },
-  )
-  assert.equal(scan.incomplete, true)
-  assert.deepEqual(
-    scan.panes[0]!.items.map((item) => item.kind),
-    ['link'],
-  )
-})
-
 test('file checks and opens authenticate, check only metadata and stage downloads per session', async (t) => {
   const f = await fixture(t),
     path = join(f.root, 'report.txt'),
     check = `${f.windowPath}/files/check`
-  assert.equal((await f.call(check, { paths: [path] }, 'missing')).status, 401)
-  assert.equal((await f.call(check, { paths: ['relative.txt'] })).status, 400)
-  assert.equal((await f.call(check, { paths: ['/tmp/a\nb'] })).status, 400)
-  assert.equal((await f.call(check, { paths: ['~/missing.txt', 'C:/missing.txt'] })).status, 200)
-  assert.equal((await f.call(check, { paths: [] })).status, 400)
-  const checked = await f.call(check, { paths: [path, join(f.root, 'missing.txt')] })
-  assert.deepEqual(await checked.json(), { files: { [path]: path } })
+  const missing = join(f.root, 'missing.txt')
+  assert.equal((await f.call(check, { candidates: [[path]] }, 'missing')).status, 401)
+  for (const candidates of [
+    [],
+    [[]],
+    [['relative.txt']],
+    [['/tmp/a\nb']],
+    [Array(MAX_CHECKED_PATHS).fill(path), [path]],
+  ])
+    assert.equal((await f.call(check, { candidates })).status, 400)
+  const checked = await f.call(check, {
+    candidates: [[missing, path], ['~/missing.txt', 'C:/missing.txt'], [path]],
+  })
+  assert.deepEqual(await checked.json(), { files: [path, null, path] })
   assert.equal((await f.open(path, {}, 'missing')).status, 401)
   assert.equal((await f.open('relative.txt')).status, 400)
   assert.equal((await f.open(path, { extra: true })).status, 400)
@@ -498,36 +346,25 @@ test('connection file reader rejects directories and FIFOs without waiting for w
   )
 })
 
-test('a file check follows line locations and drops what is no regular file', async (t) => {
+test('a file check takes the first regular file of each candidate', async (t) => {
   const f = await fixture(t),
     path = (name: string) => join(f.root, name),
-    literal = path('literal "quotes" $(nothing) 中文.bin')
+    literal = path('literal "quotes" $(nothing) 中文.bin'),
+    report = path('report.txt')
   execFileSync('mkfifo', [path('pipe')])
-  for (const file of [literal, path('literal.txt'), path('literal.txt:12')])
-    await writeFile(file, 'fixture')
-  const check = (paths: string[], signal = new AbortController().signal) =>
-    regularConnectionFiles(f.connection, paths, signal)
+  await writeFile(literal, 'fixture')
+  const check = (candidates: string[][], signal = new AbortController().signal) =>
+    regularConnectionFiles(f.connection, candidates, signal)
   assert.deepEqual(
     await check([
-      literal,
-      path('report.txt'),
-      path('report.txt:12:45'),
-      path('report.txt#L3'),
-      path('literal.txt:12'),
-      f.root,
-      path('pipe'),
-      '/dev/null',
-      path('missing.txt'),
+      [literal, report],
+      [path('missing.txt'), report],
+      [f.root, path('pipe'), '/dev/null', join(report, 'below'), report],
+      [f.root],
     ]),
-    new Map([
-      [literal, literal],
-      [path('report.txt'), path('report.txt')],
-      [path('report.txt:12:45'), path('report.txt')],
-      [path('report.txt#L3'), path('report.txt')],
-      [path('literal.txt:12'), path('literal.txt:12')],
-    ]),
+    [literal, report, report, null],
   )
-  await assert.rejects(check([literal], AbortSignal.abort()))
+  await assert.rejects(check([[literal]], AbortSignal.abort()))
 })
 
 test('a request, session or connection that ends aborts its file transfer and leaves no partial', async (t) => {

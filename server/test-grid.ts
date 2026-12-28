@@ -4,7 +4,9 @@ import { GridEncoder } from './cell-grid.ts'
 import type { WindowTransport } from './transport.ts'
 import type { FrameData } from './herdr/wire.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
-import { paneContent } from '../shared/pane-content.ts'
+import { cellWidth } from './ghostty/module.ts'
+import { scanPanes } from '../web/src/utils/terminal/scan/scan.ts'
+import { paneContent, type ContentPane } from '../web/src/utils/terminal/scan/screen.ts'
 
 /** The text of each row, without trailing blanks. */
 export function mirrorText(mirror: CellMirror): string[] {
@@ -47,6 +49,16 @@ export function watch(client: WindowTransport) {
   })
   client.copies.subscribe((data) => seen.clipboard.push(data))
   return seen
+}
+
+/** Every path a scan of these panes asks the connection about. */
+export async function askedPaths(panes: ContentPane[]): Promise<string[]> {
+  let asked: string[] = []
+  await scanPanes(panes, cellWidth, async (candidates) => {
+    asked = candidates.flat()
+    return candidates.map(() => null)
+  })
+  return asked
 }
 
 /** What a browser reads of each pane: the client's pane map over the grid it last painted. */

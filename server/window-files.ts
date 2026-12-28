@@ -25,11 +25,6 @@ export interface WindowFileOptions {
   terminals: Pick<TerminalManager, 'windowName'>
   downloads: Pick<DownloadService, 'offer'>
   readFile?(connection: Connection, path: string, signal: AbortSignal): Promise<ConnectionFile>
-  regularFiles?(
-    connection: Connection,
-    paths: string[],
-    signal: AbortSignal,
-  ): Promise<Map<string, string>>
 }
 
 /**
@@ -116,16 +111,12 @@ export class WindowFileService {
     }
   }
 
-  /** Which of these paths name regular files, each mapped to the path it was found at. */
-  check(terminalId: string, paths: string[], sessionId: string, signal: AbortSignal) {
+  /** For each candidate, the first of its paths that is a regular file, or null. */
+  check(terminalId: string, candidates: string[][], sessionId: string, signal: AbortSignal) {
     const { runtimeId } = this.options.store.directory.require(terminalId)
     return this.run(runtimeId, sessionId, false, signal, async (signal, current) => {
       const connection = this.options.store.requireRuntime(runtimeId).connection
-      const files = await (this.options.regularFiles || regularConnectionFiles)(
-        connection,
-        paths,
-        signal,
-      )
+      const files = await regularConnectionFiles(connection, candidates, signal)
       current()
       return files
     })

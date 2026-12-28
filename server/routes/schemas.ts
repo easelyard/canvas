@@ -9,7 +9,7 @@ import {
   noteColorSchema,
 } from '../model.ts'
 import { layoutFields, type LayoutUpdate } from '../../shared/layout.ts'
-import { isAbsolutePath } from '../../shared/machine-path.ts'
+import { isConnectionPath } from '../../shared/machine-path.ts'
 import { MAX_CANVAS_ITEMS } from '../../shared/system-canvases.ts'
 
 export const nameSchema = z.object({ name: z.string().trim().min(1).max(100) }).strict()
@@ -78,9 +78,7 @@ export const pick = <Value extends object, Key extends keyof Value>(
 ) => Object.fromEntries(keys.map((key) => [key, value[key]])) as Pick<Value, Key>
 export const composerSchema = z.object({ content: z.string().max(200_000) }).strict()
 /** A file on a connection: absolute, or under its home directory, without control characters. */
-export const connectionPathSchema = z
-  .string()
-  .refine((path) => isAbsolutePath(path.replace(/^~(?=\/)/u, '')))
+export const connectionPathSchema = z.string().refine(isConnectionPath)
 /** The file whose bytes an upload carries. */
 export const fileQuerySchema = z
   .object({

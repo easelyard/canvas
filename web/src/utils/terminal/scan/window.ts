@@ -1,14 +1,10 @@
-import type {
-  ContentPane,
-  PaneMap,
-  WindowContentOpen,
-  WindowContentScan,
-} from '../../../../shared/window-content.ts'
-import { scanContent } from '../../../../shared/content-candidates.ts'
-import { mirrorTextWidth, paneContent, windowText } from '../../../../shared/pane-content.ts'
-import type { CellMirror } from '../../../../shared/cell-wire.ts'
-import { api, apiUrl, requireCurrentApi, type ApiContext } from '../../api/api.ts'
-import { t } from '../../plugins/i18n.ts'
+// Reading a window's screen, with what only its server and connection know.
+import type { CellMirror } from '../../../../../shared/cell-wire.ts'
+import type { PaneMap, WindowContentOpen } from '../../../../../shared/window-content.ts'
+import { api, apiUrl, requireCurrentApi, type ApiContext } from '../../../api/api.ts'
+import { t } from '../../../plugins/i18n.ts'
+import { scanPanes, type WindowScan } from './scan.ts'
+import { mirrorTextWidth, paneContent, windowText, type ContentPane } from './screen.ts'
 
 /** The screen a window shows in this browser, and the layout token of its painted panes. */
 export interface ShownScreen {
@@ -59,18 +55,18 @@ export async function scanWindow(
   shown: () => ShownScreen | undefined,
   context: ApiContext,
   signal?: AbortSignal,
-): Promise<WindowContentScan> {
+): Promise<WindowScan> {
   const { panes, mirror } = await readWindowPanes(windowPath, shown, context, signal)
-  return scanContent(
+  return scanPanes(
     panes,
     mirrorTextWidth(mirror),
-    async (paths) => {
-      const { files } = await api<{ files: Record<string, string> }>(
+    async (candidates) => {
+      const { files } = await api<{ files: Array<string | null> }>(
         `${windowPath}/files/check`,
-        { method: 'POST', body: JSON.stringify({ paths }), signal },
+        { method: 'POST', body: JSON.stringify({ candidates }), signal },
         context,
       )
-      return new Map(Object.entries(files))
+      return files
     },
     signal,
   )

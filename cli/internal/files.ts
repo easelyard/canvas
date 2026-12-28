@@ -40,8 +40,8 @@ export async function readFileTo(argument: string | undefined, output: NodeJS.Wr
 }
 
 /**
- * Which candidates name regular files: each candidate is a list of choices, and the first choice
- * that exists decides. Only metadata is read.
+ * Which candidates name regular files: each candidate is a list of choices, and the first that is
+ * a regular file counts. Only metadata is read.
  */
 export async function regularFiles(candidates: unknown): Promise<Array<[number, number]>> {
   if (
@@ -52,17 +52,14 @@ export async function regularFiles(candidates: unknown): Promise<Array<[number, 
   )
     throw new CanvasError('Invalid file candidates')
   const valid: Array<[number, number]> = []
-  for (const [index, choices] of (candidates as string[][]).entries()) {
+  for (const [index, choices] of (candidates as string[][]).entries())
     for (const [choice, path] of choices.entries()) {
       const resolved = expandHome(path)
-      try {
-        if (isAbsolute(resolved) && (await stat(resolved)).isFile()) valid.push([index, choice])
-        break
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
-        break
-      }
+      if (!isAbsolute(resolved)) continue
+      const found = await stat(resolved).catch(() => undefined)
+      if (!found?.isFile()) continue
+      valid.push([index, choice])
+      break
     }
-  }
   return valid
 }

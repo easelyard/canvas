@@ -6,7 +6,7 @@ import {
   type CellStyle,
 } from '../../../../shared/cell-wire.ts'
 import { isDrawnGlyph } from '../../utils/terminal/cell-glyphs.ts'
-import { detectLinks } from '../../utils/terminal/cell-links.ts'
+import { detectLinks } from '../../utils/terminal/scan/targets.ts'
 import {
   cellFromPoint,
   columnEdge,

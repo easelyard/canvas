@@ -1,12 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { contentCandidates } from '../shared/content-candidates.ts'
-import { paneContent } from '../shared/pane-content.ts'
+import { paneContent } from '../web/src/utils/terminal/scan/screen.ts'
 import { cellWidth } from './ghostty/module.ts'
 import { composedFrame } from './herdr/screen.ts'
 import type { ClientShellSnapshot, FrameData, PaneSurfaceFrame } from './herdr/wire.ts'
 import { surfacePaneMap } from './pane-map.ts'
-import { gridMirror } from './test-grid.ts'
+import { askedPaths, gridMirror } from './test-grid.ts'
 import { textGrid } from './test-window.ts'
 
 /** What a browser reads of a window: its pane map over the frame it was painted. */
@@ -103,6 +102,7 @@ test('native snapshot scan reads pane inner rectangles and their OSC 8 targets o
     columns: 29,
     lines: ['./left.txt', 'Open'],
     links: [{ label: 'Open', url: 'https://example.test/original' }],
+    coloured: [],
   })
   assert.equal(panes[1]!.cwd, undefined)
   assert(!JSON.stringify(panes).includes('/outside.txt'))
@@ -165,7 +165,7 @@ test('native content paths prefer the foreground process directory and validate 
   assert.equal(windowContent(surface, snapshot, 'window')[0]!.cwd, undefined)
 })
 
-test('color runs retain filename punctuation, join at pane edges and reject concealed hints', () => {
+test('coloured names keep their punctuation and spaces, and join at the pane edge', async () => {
   const { surface, snapshot } = nativeFrame()
   const first = 'docs/视频（最终）(一).mp',
     last = '4'
@@ -196,17 +196,12 @@ test('color runs retain filename punctuation, join at pane edges and reject conc
   put(1, 2, last, 0x0200aa55)
   put(1, 3, ')', 0)
   put(2, 0, 'docs/real name(1).mp4', 0x0200aa55)
-  const [pane] = windowContent(surface, snapshot, 'window')
-  assert(pane!.coloredText?.includes(first + last))
-  assert(
-    pane!.coloredText?.includes(first),
-    'a joined hint does not replace its original exact run',
-  )
-  const paths = contentCandidates([pane!], cellWidth).panes[0]!.items.flatMap((item) =>
-    item.kind === 'file' ? [item.path] : [],
-  )
-  assert(paths.includes('/one/' + first + last))
+  const name = first + last,
+    shown = () => windowContent(surface, snapshot, 'window')
+  assert.deepEqual(shown()[0]!.coloured, ['docs/real name(1).mp4'], 'only a run with spaces')
+  const paths = await askedPaths(shown())
+  assert(paths.includes('/one/' + name))
   assert(paths.includes('/one/docs/real name(1).mp4'))
   surface.frame.cells[0]!.modifier = 128
-  assert(!windowContent(surface, snapshot, 'window')[0]!.coloredText?.includes(first + last))
+  assert(!(await askedPaths(shown())).includes('/one/' + name))
 })

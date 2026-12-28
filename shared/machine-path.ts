@@ -11,6 +11,9 @@ export const isAbsolutePath = (value: unknown): value is string =>
   value.length <= 8192 &&
   !/[\x00-\x1f\x7f]/u.test(value)
 
+/** An absolute path, or one under the home directory of whoever runs `canvas connect`. */
+export const isConnectionPath = (value: string) => isAbsolutePath(value.replace(/^~(?=\/)/u, ''))
+
 /** The path a `file:` URL names, from its encoded path: `/C:/a%20b` → `C:/a b`. */
 export function fileUrlPath(encoded: string): string | undefined {
   try {
@@ -46,14 +49,4 @@ export function normalizePath(path: string): string {
 export function resolvePath(base: string, relative: string): string {
   const resolved = normalizePath(isAbsolutePath(relative) ? relative : `${base}/${relative}`)
   return /^(?:[A-Za-z]:)?\/$/u.test(resolved) ? resolved : resolved.replace(/\/$/u, '')
-}
-
-/**
- * The last part's extension, as `path.posix.extname` gives it: from its last dot, except a dot that
- * starts the name (`.bashrc`) and the name `..`.
- */
-export function pathExtension(path: string): string {
-  const name = path.replace(/\/+$/u, '').split('/').at(-1) ?? ''
-  const dot = name.lastIndexOf('.')
-  return dot <= 0 || name === '..' ? '' : name.slice(dot)
 }

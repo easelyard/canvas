@@ -144,17 +144,22 @@ export const windowsApi = new Hono<AppEnv>()
   })
   .post(`${terminalPath}/files/check`, async (c) => {
     const { windowFiles } = c.var.app
-    const { paths } = z
-      .object({ paths: z.array(connectionPathSchema).min(1).max(MAX_CHECKED_PATHS) })
+    const { candidates } = z
+      .object({
+        candidates: z
+          .array(z.array(connectionPathSchema).min(1))
+          .min(1)
+          .refine((candidates) => candidates.flat().length <= MAX_CHECKED_PATHS),
+      })
       .strict()
       .parse(await c.req.json())
     const files = await windowFiles.check(
       c.req.param('terminalId'),
-      paths,
+      candidates,
       c.var.session,
       c.req.raw.signal,
     )
-    return c.json({ files: Object.fromEntries(files) })
+    return c.json({ files })
   })
   .post(`${terminalPath}/files/open`, async (c) => {
     const { windowFiles } = c.var.app

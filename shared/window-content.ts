@@ -27,34 +27,6 @@ export interface PaneMap {
   panes: PaneMapPane[]
 }
 
-/** What one pane shows: its logical lines, coloured runs and OSC 8 links. */
-export interface ContentPane {
-  id: string
-  name: string
-  cwd?: string
-  columns?: number
-  lines: string[]
-  coloredText?: string[]
-  links: Array<{ label: string; url: string }>
-}
-
-export type WindowContentItem =
-  | { id: string; kind: 'file'; label: string; path: string | null }
-  | { id: string; kind: 'link'; label: string; url: string }
-
-export interface WindowContentPane {
-  id: string
-  name: string
-  cwd?: string
-  items: WindowContentItem[]
-}
-
-export interface WindowContentScan {
-  panes: WindowContentPane[]
-  truncated: boolean
-  incomplete?: boolean
-}
-
 export interface WindowContentOpen {
   id: string
   filename: string
@@ -65,4 +37,4 @@ export interface WindowContentOpen {
 }
 
 /** At most this many paths are checked on the connection for one scan. */
-export const MAX_CHECKED_PATHS = 200
+export const MAX_CHECKED_PATHS = 1000

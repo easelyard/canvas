@@ -9,11 +9,11 @@ import {
   terminalNoteClipboard,
   type NoteClipboard,
 } from '../../utils/notes/note-clipboard.ts'
-import { openWindowFile } from '../../utils/terminal/content-scan.ts'
+import { openWindowFile } from '../../utils/terminal/scan/window.ts'
 import { captureRichPaste, type RichPaste } from '../../utils/terminal/rich-paste.ts'
 import { CANVAS_ASSET_TYPE, readAssetPull } from '../files/asset-transfer.ts'
 import { clipboardFormat } from '../../utils/clipboard-formats.ts'
-import { activateTerminalLink } from '../../utils/terminal/terminal-links.ts'
+import { activateLink } from '../../utils/terminal/scan/targets.ts'
 import { presentDownload } from '../files/downloads.ts'
 import { errorMessage, notify } from '../notify.ts'
 import { chooseRichPaste } from './dialogs.ts'
@@ -118,7 +118,7 @@ async function pasteRich(session: Session, paste: RichPaste, usable: () => boole
  * only after showing the real URL; a local one is forwarded from the connection; a file is previewed.
  */
 export function openTerminalLink(session: Session, uri: string) {
-  activateTerminalLink(uri, {
+  activateLink(uri, {
     openWeb: (url) => presentUrl({ id: uuid(), url, forwarded: false }),
     forwardWeb: (url) => {
       const connectionId = useWorkspaceStore().runtimes.find(
