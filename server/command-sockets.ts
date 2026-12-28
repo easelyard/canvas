@@ -11,7 +11,7 @@ import { buildInfo } from './build-info.ts'
 import { captureRefusal, serveCaptureRequest, type CaptureService } from './capture.ts'
 import { serveAssetRequest } from './cli-assets.ts'
 import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
-import { commandOrigin, type OriginServices } from './command-origin.ts'
+import { commandOrigin, type Origin, type OriginServices } from './command-origin.ts'
 import { directoryPath } from './directory-path.ts'
 import type { DownloadService } from './downloads.ts'
 import { jsonLine, LineSplitter } from './lines.ts'
@@ -56,6 +56,7 @@ const requestSchema = z.discriminatedUnion('kind', [
   }),
 ])
 type DoctorRequest = Extract<z.output<typeof requestSchema>, { kind: 'doctor' }>
+type CommandRequest = z.output<typeof requestSchema>
 
 /** A header as a request; undefined for anything that is not exactly one. */
 function requestOf(header: unknown) {
@@ -64,6 +65,22 @@ function requestOf(header: unknown) {
   } catch {
     return undefined
   }
+}
+
+/** The header line as a request together with its raw fields; undefined for a bad one. */
+function parseCommandHeader(line: Buffer) {
+  let header: Record<string, unknown>
+  try {
+    header = JSON.parse(line.toString('utf8'))
+  } catch {
+    return undefined
+  }
+  const request = requestOf(header)
+  return request ? { header, request } : undefined
+}
+
+function endWithRefusal(socket: Duplex, refusal?: Refusal) {
+  void socket.end(jsonLine({ ok: false, ...refusal }))
 }
 
 export interface CommandServices extends OriginServices {
@@ -120,28 +137,38 @@ export class CommandSockets {
   }
 
   private async accept(connection: Connection, socket: Duplex, line: Buffer): Promise<void> {
-    const { store, assets, automation, browsers, captures, downloads, references } = this.services
-    const refuse = (refusal?: Refusal) => void socket.end(jsonLine({ ok: false, ...refusal }))
-    let header: Record<string, unknown>
-    try {
-      header = JSON.parse(line.toString('utf8'))
-    } catch {
-      return refuse()
-    }
-    const request = requestOf(header)
-    if (!request) return refuse()
+    const { store } = this.services
+    const parsed = parseCommandHeader(line)
+    if (!parsed) return endWithRefusal(socket)
+    const { header, request } = parsed
     if (request.kind === 'doctor')
       return void socket.end(jsonLine({ ok: true, ...(await this.examine(connection, request)) }))
     const off = cliRefusal(cliSettingsOf(store, connection), request.kind)
-    if (off) return refuse({ reason: off })
-    const { runtime, window, refused } = await commandOrigin(this.services, connection, request)
-    const unavailable = refused && { reason: refused, connection: connection.name }
+    if (off) return endWithRefusal(socket, { reason: off })
+    const origin = await commandOrigin(this.services, connection, request)
     // A terminal named is the one meant: nothing goes on without it.
-    if (unavailable && request.terminalId !== undefined) return refuse(unavailable)
+    if (origin.refused && request.terminalId !== undefined)
+      return endWithRefusal(socket, { reason: origin.refused, connection: connection.name })
+    await this.dispatch(connection, socket, header, request, origin)
+  }
+
+  private async dispatch(
+    connection: Connection,
+    socket: Duplex,
+    header: Record<string, unknown>,
+    request: CommandRequest,
+    origin: Origin,
+  ): Promise<void> {
+    const { store, assets, automation } = this.services
+    const { runtime, window, refused } = origin
+    const unavailable: Refusal | undefined = refused && {
+      reason: refused,
+      connection: connection.name,
+    }
     if (request.kind === 'asset') {
       // Assets need no window, but herdr knows every pane a command can come from.
       if (unavailable && runtime && !(runtime.runtime === 'hc' && refused === 'pane-not-found'))
-        return refuse(unavailable)
+        return endWithRefusal(socket, unavailable)
       return serveAssetRequest(
         { store, files: assets, connection, runtimeId: runtime?.id, window, automation },
         header,
@@ -150,18 +177,32 @@ export class CommandSockets {
     }
     if (request.kind === 'automation' && header.action === 'upload') {
       // Without a target it goes to whoever controls the terminal it comes from.
-      if (unavailable && header.target === undefined) return refuse(unavailable)
+      if (unavailable && header.target === undefined) return endWithRefusal(socket, unavailable)
       return automation.upload(connection, window?.id, header, socket)
     }
-    if (!runtime) return refuse(unavailable ?? { reason: 'runtime-not-found' })
+    if (!runtime) return endWithRefusal(socket, unavailable ?? { reason: 'runtime-not-found' })
     if (request.kind === 'automation') {
-      if (header.action === 'start' && refused === 'runtime-offline') return refuse(unavailable)
+      if (header.action === 'start' && refused === 'runtime-offline')
+        return endWithRefusal(socket, unavailable)
       return automation.serve(runtime, window, header, socket)
     }
-    if (!window) return refuse(unavailable ?? { reason: 'pane-not-found' })
+    await this.windowCommand(connection, socket, header, request, runtime, window, unavailable)
+  }
+
+  private async windowCommand(
+    connection: Connection,
+    socket: Duplex,
+    header: Record<string, unknown>,
+    request: CommandRequest,
+    runtime: RuntimeConnection,
+    window: Origin['window'],
+    unavailable: Refusal | undefined,
+  ): Promise<void> {
+    const { browsers, captures, downloads, references } = this.services
+    if (!window) return endWithRefusal(socket, unavailable ?? { reason: 'pane-not-found' })
     const recipient = await browsers.recipient(window.id)
     if (socket.destroyed) return
-    if (!recipient?.isCurrent()) return refuse(notAttached(window))
+    if (!recipient?.isCurrent()) return endWithRefusal(socket, notAttached(window))
     switch (request.kind) {
       case 'capture':
         return serveCaptureRequest(captures, socket, header, {
