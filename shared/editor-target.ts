@@ -5,39 +5,46 @@ export interface EditorAuthority {
   port?: number
 }
 
+function ipv6Host(hostName: string) {
+  // URL implements the IPv6 parser in both browser and server runtimes.
+  try {
+    const address = new URL(`http://[${hostName}]/`)
+    return (
+      address.hostname.startsWith('[') &&
+      !address.username &&
+      !address.password &&
+      !address.port &&
+      address.pathname === '/'
+    )
+  } catch {
+    return false
+  }
+}
+function editorHost(value: unknown) {
+  if (typeof value !== 'string') throw new Error('Invalid editor host')
+  const hostName = value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value
+  if (!/^[a-z\d](?:[a-z\d._-]*[a-z\d])?$/iu.test(hostName) && !ipv6Host(hostName))
+    throw new Error('Invalid editor host')
+  return hostName
+}
+function validUser(user: unknown) {
+  return user === undefined || (typeof user === 'string' && /^[a-z_][a-z\d_.-]*\$?$/iu.test(user))
+}
+function validPort(port: unknown) {
+  return (
+    port === undefined ||
+    (typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535)
+  )
+}
+
 /** Validate once at each trust boundary, and never forward arbitrary SSH fields. */
 export function sanitizeEditorAuthority(value: unknown): EditorAuthority {
   if (!value || typeof value !== 'object') throw new Error('Invalid editor address')
   const input = value as Partial<EditorAuthority>
-  if (typeof input.hostName !== 'string') throw new Error('Invalid editor host')
-  const hostName =
-    input.hostName.startsWith('[') && input.hostName.endsWith(']')
-      ? input.hostName.slice(1, -1)
-      : input.hostName
-  if (!/^[a-z\d](?:[a-z\d._-]*[a-z\d])?$/iu.test(hostName)) {
-    // URL implements the IPv6 parser in both browser and server runtimes.
-    try {
-      const address = new URL(`http://[${hostName}]/`)
-      if (
-        !address.hostname.startsWith('[') ||
-        address.username ||
-        address.password ||
-        address.port ||
-        address.pathname !== '/'
-      )
-        throw new Error()
-    } catch {
-      throw new Error('Invalid editor host')
-    }
-  }
+  const hostName = editorHost(input.hostName)
   const { user, port } = input
-  if (user !== undefined && (typeof user !== 'string' || !/^[a-z_][a-z\d_.-]*\$?$/iu.test(user)))
-    throw new Error('Invalid editor user')
-  if (
-    port !== undefined &&
-    (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535)
-  )
-    throw new Error('Invalid editor port')
+  if (!validUser(user)) throw new Error('Invalid editor user')
+  if (!validPort(port)) throw new Error('Invalid editor port')
   return {
     hostName,
     ...(user === undefined ? {} : { user }),

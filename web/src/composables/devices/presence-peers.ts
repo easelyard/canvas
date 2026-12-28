@@ -29,21 +29,23 @@ export function usePeers(scene: CanvasScene) {
   )
 
   // A missing target is activity only. Never substitute a different page or canvas.
-  function destination(view: DeviceView, fitCard = false): CanvasTarget | undefined {
-    const canvas = view.canvas.id,
-      frameId = view.card?.id ?? ''
-    if (isSystemCanvas(canvas)) {
-      if (!(canvas === 'overview' ? overviewIds.value : workspace.workingSetIds).has(frameId))
-        return
-      const paged =
-        canvas === 'working-set' ||
-        (canvas === route.canvasId.value
-          ? paging.active.value
-          : recallCanvasLocation(localStorage, route.instanceId.value, canvas)?.view === 'paged')
-      return paged
-        ? { page: frameId, frameId, view: 'paged' as const }
-        : { fitNodeId: frameId, frameId }
-    }
+  function systemDestination(canvas: string, frameId: string): CanvasTarget | undefined {
+    if (!(canvas === 'overview' ? overviewIds.value : workspace.workingSetIds).has(frameId)) return
+    const paged =
+      canvas === 'working-set' ||
+      (canvas === route.canvasId.value
+        ? paging.active.value
+        : recallCanvasLocation(localStorage, route.instanceId.value, canvas)?.view === 'paged')
+    return paged
+      ? { page: frameId, frameId, view: 'paged' as const }
+      : { fitNodeId: frameId, frameId }
+  }
+  function customDestination(
+    view: DeviceView,
+    canvas: string,
+    frameId: string,
+    fitCard: boolean,
+  ): CanvasTarget | undefined {
     const nodes = workspace.canvases.find((c) => c.id === canvas)?.nodes
     if (!nodes?.length) return
     const assets = scene.view.features.includes('assets')
@@ -54,6 +56,13 @@ export function usePeers(scene: CanvasScene) {
     // A saved view stays put even when its card has moved or disappeared.
     const rect = card?.type === 'terminal' ? { ...card, ...workspace.windowSize(card.id) } : card
     return { region, frameId: rect && scene.flow.isNodeIntersecting(rect, region) ? frameId : '' }
+  }
+  function destination(view: DeviceView, fitCard = false): CanvasTarget | undefined {
+    const canvas = view.canvas.id,
+      frameId = view.card?.id ?? ''
+    return isSystemCanvas(canvas)
+      ? systemDestination(canvas, frameId)
+      : customDestination(view, canvas, frameId, fitCard)
   }
   function link(view: DeviceView, fitCard = false) {
     const target = destination(view, fitCard)

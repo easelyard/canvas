@@ -65,37 +65,44 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
     }
   }
 
+  function startOnCard(event: TouchEvent, target: Element | undefined) {
+    const { touches } = event
+    if (
+      !scene.layout.editing.value ||
+      gesture ||
+      !target?.closest('.card-layout-mask, .layout-resize-control')
+    )
+      return false
+    if (!onCard && touches.length === 1) {
+      onCard = { id: touches[0]!.identifier, start: at(touches[0]!), moved: false }
+      return true
+    }
+    if (onCard?.moved) {
+      event.stopPropagation()
+      return true
+    }
+    // A second finger takes an unmoved card's touch over for the canvas.
+    if (touches.length > 1) {
+      releaseCard()
+      event.stopPropagation()
+    }
+    return false
+  }
+  function beginTouch(touches: TouchList, target: Element | undefined) {
+    // A fresh touch is an independent tap, even immediately after panning.
+    if (touches.length === 1) noClickUntil = 0
+    if (keepsTouch(target, 'button, a, input, select, .file-preview-host')) return false
+    moved = false
+    if (scene.paging.active.value) page.hold()
+    else scene.camera.manipulate()
+    return true
+  }
   function start(event: TouchEvent) {
     const { touches } = event
     if (!shell.mobile || gesturesBlocked(scene) || !surface.value || !touches.length) return
     const target = event.target instanceof Element ? event.target : undefined
-    if (
-      scene.layout.editing.value &&
-      !gesture &&
-      target?.closest('.card-layout-mask, .layout-resize-control')
-    ) {
-      if (!onCard && touches.length === 1) {
-        onCard = { id: touches[0]!.identifier, start: at(touches[0]!), moved: false }
-        return
-      }
-      if (onCard?.moved) {
-        event.stopPropagation()
-        return
-      }
-      // A second finger takes an unmoved card's touch over for the canvas.
-      if (touches.length > 1) {
-        releaseCard()
-        event.stopPropagation()
-      }
-    }
-    if (!gesture) {
-      // A fresh touch is an independent tap, even immediately after panning.
-      if (touches.length === 1) noClickUntil = 0
-      if (keepsTouch(target, 'button, a, input, select, .file-preview-host')) return
-      moved = false
-      if (scene.paging.active.value) page.hold()
-      else scene.camera.manipulate()
-    }
+    if (startOnCard(event, target)) return
+    if (!gesture && !beginTouch(touches, target)) return
     if (!gesture?.paged) gesture = { ...measure(touches), paged: scene.paging.active.value }
     if (touches.length > 1) {
       claim()
