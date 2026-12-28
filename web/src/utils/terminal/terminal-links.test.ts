@@ -41,6 +41,10 @@ test('terminal hyperlinks resolve web and connection file targets', () => {
     kind: 'file',
     path: '/work/b.txt',
   })
+  assert.deepEqual(terminalLinkTarget('file:///C:/My%20Notes/a.md'), {
+    kind: 'file',
+    path: 'C:/My Notes/a.md',
+  })
   assert.deepEqual(terminalLinkTarget('file:///srv/app.ts#L12'), {
     kind: 'file',
     path: '/srv/app.ts',

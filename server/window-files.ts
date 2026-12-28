@@ -39,9 +39,15 @@ export interface WindowFileOptions {
 function assetPlaces(paths: string[]): [path: string, place: string][] {
   const files = [...new Set(paths)]
   const named = Map.groupBy(files, (path) => posix.basename(path))
+  /** An Asset has no root and no drive: `C:/a` lies in `C`. */
+  const split = (path: string) =>
+    path
+      .replace(/^([A-Za-z]):/u, '$1')
+      .split('/')
+      .filter(Boolean)
   return files.map((path) => {
-    const parts = path.split('/')
-    const same = named.get(posix.basename(path))!.map((other) => other.split('/'))
+    const parts = split(path)
+    const same = named.get(posix.basename(path))!.map(split)
     const shared =
       same.length > 1
         ? parts.findIndex((part, index) => same.some((other) => other[index] !== part))

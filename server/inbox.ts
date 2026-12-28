@@ -1,4 +1,5 @@
 // Files Canvas places on the machine for a terminal to read, and their cleanup.
+import { isAbsolutePath } from '../shared/machine-path.ts'
 import { writable } from '../shared/stream.ts'
 import { LineSplitter } from './lines.ts'
 import { machines } from './machine.ts'
@@ -63,12 +64,7 @@ export async function writeInboxFile(
       try {
         const message = JSON.parse(line.toString('utf8')) as { path?: unknown; error?: unknown }
         if (typeof message?.error === 'string') settle(undefined, new Error('failed'))
-        else if (
-          typeof message.path === 'string' &&
-          (message.path.startsWith('/') || /^[a-z]:[\\/]/iu.test(message.path)) &&
-          !/[\x00-\x1f\x7f]/u.test(message.path)
-        )
-          settle(message.path)
+        else if (isAbsolutePath(message.path)) settle(message.path)
         else throw new Error()
       } catch {
         settle(undefined, new Error('invalidResponse'))

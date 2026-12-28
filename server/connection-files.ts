@@ -10,11 +10,6 @@ export interface ConnectionFile {
   close(): Promise<void>
 }
 
-const validPath = (path: string) =>
-  (path.startsWith('/') || path.startsWith('~/')) &&
-  path.length <= 8192 &&
-  !/[\x00-\x1f\x7f-\x9f]/u.test(path)
-
 /** A single bounded metadata check; no candidate file is opened or read. */
 export async function regularConnectionFiles(
   connection: Connection,
@@ -22,8 +17,6 @@ export async function regularConnectionFiles(
   signal: AbortSignal,
 ): Promise<Map<string, string>> {
   signal.throwIfAborted()
-  if (paths.length > 200 || paths.some((path) => !validPath(path)))
-    throw new Error('Invalid file candidates')
   const candidates = paths.map((path) => {
     const bare = withoutFileLocation(path)
     return path === bare ? [path] : [path, bare]
@@ -67,7 +60,6 @@ export async function readConnectionFile(
   path: string,
   signal: AbortSignal,
 ): Promise<ConnectionFile> {
-  if (!validPath(path)) throw new Error('Invalid file path')
   signal.throwIfAborted()
   const stream = await machines().stream(connection, { kind: 'file', path }, { signal })
   const close = async () => {

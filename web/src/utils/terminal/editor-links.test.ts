@@ -19,6 +19,8 @@ test('browser editor links preserve the existing VS Code host and literal Unicod
   assert.equal(uri.hash, '')
   assert.deepEqual(decodeAuthority(uri), authority)
   assert.equal(decodeURIComponent(uri.pathname.slice(uri.pathname.indexOf('/', 1))), path)
+  const drive = new URL(vscodeDirectoryUri(authority, 'C:\\work\\a b'))
+  assert.equal(decodeURIComponent(drive.pathname).split('/').slice(2).join('/'), 'C:/work/a b')
   assert(!uri.href.includes(' '))
   assert(!uri.href.includes("'"))
   assert.deepEqual(

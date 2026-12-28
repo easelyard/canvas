@@ -1,18 +1,16 @@
 import { sanitizeEditorAuthority } from '../../../../shared/editor-target.ts'
+import { isAbsolutePath, normalizePath } from '../../../../shared/machine-path.ts'
 
 /** Opening an external editor is browser presentation, not a backend command. */
 export function vscodeDirectoryUri(authority: unknown, path: string): string {
-  if (
-    !path.startsWith('/') ||
-    new TextEncoder().encode(path).length > 8192 ||
-    /[\x00-\x1f\x7f]/u.test(path)
-  )
-    throw new Error('Invalid directory path')
+  if (!isAbsolutePath(path)) throw new Error('Invalid directory path')
   const destination = sanitizeEditorAuthority(authority)
   const remote = Array.from(new TextEncoder().encode(JSON.stringify(destination)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
-  const encodedPath = path
+  // VS Code names a drive below the root: `/C:/project`.
+  const encodedPath = normalizePath(path)
+    .replace(/^(?!\/)/u, '/')
     .split('/')
     .map((segment) =>
       encodeURIComponent(segment).replace(

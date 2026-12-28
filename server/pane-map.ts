@@ -2,7 +2,8 @@
 import type { ClientShellSnapshot, PaneSurfaceFrame, SurfaceRect } from './herdr/wire.ts'
 import { popupInnerRect } from './herdr/screen.ts'
 import type { PaneRef } from '../shared/pane-context.ts'
-import { validCwd, type PaneMap, type PaneMapPane } from '../shared/window-content.ts'
+import { isAbsolutePath } from '../shared/machine-path.ts'
+import type { PaneMap, PaneMapPane } from '../shared/window-content.ts'
 
 const clean = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')
 
@@ -14,9 +15,9 @@ export function paneDetails(
 ): Pick<PaneMapPane, 'name' | 'cwd'> | undefined {
   const metadata = snapshot.panes.find((item) => item.pane_id === paneId && item.tab_id === tabId)
   if (!metadata) return
-  const cwd = validCwd(metadata.foreground_cwd)
+  const cwd = isAbsolutePath(metadata.foreground_cwd)
     ? metadata.foreground_cwd
-    : validCwd(metadata.cwd)
+    : isAbsolutePath(metadata.cwd)
       ? metadata.cwd
       : undefined
   const name = typeof metadata.label === 'string' ? clean(metadata.label).slice(0, 200) : ''

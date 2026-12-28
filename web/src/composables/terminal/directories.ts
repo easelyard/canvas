@@ -1,6 +1,6 @@
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import { vscodeDirectoryUri } from '../../utils/terminal/editor-links.ts'
-import { validCwd } from '../../../../shared/window-content.ts'
+import { isAbsolutePath } from '../../../../shared/machine-path.ts'
 import { createRequestQueue } from '../request-queue.ts'
 
 interface DirectoryRequest {
@@ -16,7 +16,7 @@ export const {
 } = queue
 
 function request(id: string, path: string, authority?: unknown): DirectoryRequest {
-  if (!validCwd(path)) throw new Error('Invalid directory path')
+  if (!isAbsolutePath(path)) throw new Error('Invalid directory path')
   return {
     id,
     path,

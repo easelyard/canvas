@@ -14,6 +14,7 @@ import {
   MAX_ASSET_FILES,
   type AssetView,
 } from '../shared/assets.ts'
+import { isAbsolutePath } from '../shared/machine-path.ts'
 import { assetInScope, cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 
 export interface CliAssetsContext {
@@ -228,14 +229,11 @@ export async function serveAssetRequest(
           list as Array<{ path: string; size: number; originPath?: unknown }>
         ).entries()) {
           const { hash } = await context.files.receive(take(file.size), file.size)
-          const originPath =
-            typeof file.originPath === 'string' && file.originPath.startsWith('/')
-              ? file.originPath.slice(0, 8192)
-              : undefined
+          const { originPath } = file
           files.push({
             path: paths[index]!,
             hash,
-            ...(originPath
+            ...(isAbsolutePath(originPath)
               ? {
                   originPath,
                   origin: {

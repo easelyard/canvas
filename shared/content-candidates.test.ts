@@ -66,6 +66,20 @@ test('candidate scan preserves pane cwd, quoted spaces, Unicode, OSC 8 and liter
   )
 })
 
+test('candidate scan reads Windows drive paths and names relative to a Windows folder', () => {
+  const lines = [
+    'saved C:\\work\\app\\图像.png and D:/build/app.log:12',
+    '"C:\\My Files\\a b.txt" src\\main.ts ./out.png',
+  ]
+  assert.deepEqual(files(pane(lines, 'C:\\work')), [
+    'C:/work/app/图像.png',
+    'D:/build/app.log:12',
+    'C:/My Files/a b.txt',
+    'C:/work/src/main.ts',
+    'C:/work/out.png',
+  ])
+})
+
 test('candidate scan bounds results and never joins separate lines or panes', () => {
   assert.deepEqual(
     files(pane(['/tmp/long', 'file.png'], '/a'), pane(['./part', 'two.txt'], '/b')),

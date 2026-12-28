@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { duplexPair } from 'node:stream'
+import { duplexPair, Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { scanContent } from '../shared/content-candidates.ts'
 import { cellWidth } from './ghostty/module.ts'
@@ -291,6 +291,8 @@ test('file checks and opens authenticate, check only metadata and stage download
     check = `${f.windowPath}/files/check`
   assert.equal((await f.call(check, { paths: [path] }, 'missing')).status, 401)
   assert.equal((await f.call(check, { paths: ['relative.txt'] })).status, 400)
+  assert.equal((await f.call(check, { paths: ['/tmp/a\nb'] })).status, 400)
+  assert.equal((await f.call(check, { paths: ['~/missing.txt', 'C:/missing.txt'] })).status, 200)
   assert.equal((await f.call(check, { paths: [] })).status, 400)
   const checked = await f.call(check, { paths: [path, join(f.root, 'missing.txt')] })
   assert.deepEqual(await checked.json(), { files: { [path]: path } })
@@ -444,6 +446,24 @@ test('a staged preview becomes an Asset of its terminal, or joins an existing on
     'identical content changes nothing',
   )
   assert.equal(f.store.assets.get(asset.id)!.files[0]!.versions.length, 1)
+})
+
+test('files of one name on different drives or below home are told apart in one Asset', async (t) => {
+  const f = await fixture(t, {
+    readFile: async (_source, path) => ({
+      filename: 'x.txt',
+      size: Buffer.byteLength(path),
+      chunks: Readable.from([Buffer.from(path)]),
+      close: async () => {},
+    }),
+  })
+  const paths = ['C:/x.txt', 'D:/x.txt', '~/x.txt', '/a/x.txt']
+  const saved = await f.call(`${f.windowPath}/files/save`, { paths })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(
+    ((await saved.json()) as AssetView).files.map((file) => file.path),
+    ['C/x.txt', 'D/x.txt', '~/x.txt', 'a/x.txt'],
+  )
 })
 
 test('connection file reader streams exact binary bytes and treats names literally', async (t) => {

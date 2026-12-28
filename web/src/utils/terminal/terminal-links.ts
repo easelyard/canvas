@@ -1,3 +1,5 @@
+import { fileUrlPath, normalizePath } from '../../../../shared/machine-path.ts'
+
 export type TerminalLinkTarget =
   { kind: 'web'; url: string; loopback: boolean } | { kind: 'file'; path: string }
 
@@ -22,17 +24,6 @@ export function publicWebUrl(value: string): string | undefined {
   return target?.kind === 'web' && !target.loopback ? target.url : undefined
 }
 
-function absolutePath(path: string) {
-  const segments: string[] = []
-  for (const segment of path.split('/')) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') segments.pop()
-    else segments.push(segment)
-  }
-  // Match the server's posix.normalize, including a trailing slash.
-  return `/${segments.join('/')}${segments.length && path.endsWith('/') ? '/' : ''}`
-}
-
 /**
  * Hyperlink URIs follow the window-content scan rules: http(s) opens on the
  * web, while a file URI names a path on the terminal's own connection. The OSC 8
@@ -50,15 +41,8 @@ export function terminalLinkTarget(uri: string): TerminalLinkTarget | undefined 
   if (url.protocol === 'http:' || url.protocol === 'https:')
     return { kind: 'web', url: url.href, loopback: loopback(url) }
   if (url.protocol !== 'file:' || url.port) return
-  let path: string
-  try {
-    path = decodeURIComponent(url.pathname)
-  } catch {
-    return
-  }
-  if (!path.startsWith('/') || path.startsWith('//') || path.length > 8192 || controls.test(path))
-    return
-  return { kind: 'file', path: absolutePath(path) }
+  const path = fileUrlPath(url.pathname)
+  return path ? { kind: 'file', path: normalizePath(path) } : undefined
 }
 
 export interface TerminalLinkActions {

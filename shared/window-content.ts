@@ -66,10 +66,3 @@ export interface WindowContentOpen {
 
 /** At most this many paths are checked on the connection for one scan. */
 export const MAX_CHECKED_PATHS = 200
-
-/** An absolute directory path without control characters, as a window's working directory. */
-export const validCwd = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.startsWith('/') &&
-  value.length <= 8192 &&
-  !/[\x00-\x1f\x7f-\x9f]/u.test(value)

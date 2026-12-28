@@ -1,4 +1,10 @@
-import { normalizePath, pathExtension, resolvePath } from './posix-path.ts'
+import {
+  fileUrlPath,
+  isAbsolutePath,
+  normalizePath,
+  pathExtension,
+  resolvePath,
+} from './machine-path.ts'
 import {
   MAX_CHECKED_PATHS,
   type ContentPane,
@@ -48,10 +54,8 @@ function linkedFile(value: string): string | undefined {
     if (url.protocol !== 'file:' || url.username || url.password || url.port) return
     // The terminal's connection owns the path. OSC 8 hostnames never create a
     // separate connection; SSH aliases need not match a machine's own name.
-    const path = decodeURIComponent(url.pathname)
-    if (!path.startsWith('/') || path.startsWith('//') || path.length > 8192 || controls.test(path))
-      return
-    return normalizePath(path)
+    const path = fileUrlPath(url.pathname)
+    return path && normalizePath(path)
   } catch {
     return
   }
@@ -71,13 +75,14 @@ function filePath(value: string, cwd?: string, reference = false): string | null
   if ((!reference && value.startsWith('@')) || value.includes('<') || value.includes('>')) return
   if (
     !reference &&
-    !/^(?:\/|~\/|\.{1,2}\/)/u.test(value) &&
+    !isAbsolutePath(value) &&
+    !/^(?:~|\.{1,2})\//u.test(value) &&
     !/(?:^|\/)[^/]+\.[\p{L}][\p{L}\p{N}_-]{0,15}$/u.test(withoutFileLocation(value))
   )
     return
   if (value === '/' || value === './' || value === '../' || value === '~/') return
-  if (value.startsWith('/')) return normalizePath(value)
   if (value.startsWith('~/')) return value
+  if (isAbsolutePath(value)) return normalizePath(value)
   return cwd ? resolvePath(cwd, value) : null
 }
 

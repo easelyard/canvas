@@ -28,7 +28,7 @@ const chosen = defineModel<string[]>('chosen', { required: true })
 const { t } = useI18n()
 const touch = useMobileLayout()
 /** A file's name; the path below it says the rest. */
-const name = computed(() => item.label.split('/').filter(Boolean).at(-1) || item.label)
+const name = computed(() => item.label.split(/[\\/]/u).filter(Boolean).at(-1) || item.label)
 /** A public link opens in the browser; any other goes through the window's connection. */
 const href = computed(() => (item.kind === 'link' ? publicWebUrl(item.url) : undefined))
 const copyLabel = computed(() =>

@@ -10,7 +10,7 @@ import {
 } from '../../shared/terminal-graphics.ts'
 import type { WindowProgress } from '../../shared/window-metadata.ts'
 import type { PointerShape } from '../../shared/terminal-mouse.ts'
-import { validCwd } from '../../shared/window-content.ts'
+import { fileUrlPath, isAbsolutePath } from '../../shared/machine-path.ts'
 
 /** The modifier bits of a key or mouse event, as libghostty-vt numbers them. */
 export const MODS = { shift: 1, ctrl: 2, alt: 4, super: 8 } as const
@@ -43,20 +43,17 @@ const PROGRESS: Record<string, WindowProgress['state']> = {
  * host, percent-decoded, or a plain absolute path. Anything else is not a directory here.
  */
 export function reportedCwd(value: string): string | undefined {
-  let path = value.trim()
+  const path = value.trim()
   if (path.startsWith('file://')) {
     const rest = path.slice(7),
       slash = rest.indexOf('/')
     if (slash < 0) return
     const host = rest.slice(0, slash)
     if (host && host.toLowerCase() !== 'localhost') return
-    try {
-      path = decodeURIComponent(rest.slice(slash))
-    } catch {
-      return
-    }
-  } else path = path.replace(/^"+|"+$/g, '')
-  return validCwd(path) ? path : undefined
+    return fileUrlPath(rest.slice(slash))
+  }
+  const bare = path.replace(/^"+|"+$/g, '')
+  return isAbsolutePath(bare) ? bare : undefined
 }
 /** One row of the viewport. A row that did not change keeps its cells from one read to the next. */
 export interface ScreenRow {

@@ -256,6 +256,8 @@ test('reported working directories are read as herdr reads them', () => {
   assert.equal(reportedCwd('file:///tmp/x'), '/tmp/x')
   assert.equal(reportedCwd('file://LOCALHOST/tmp/%E4%B8%AD'), '/tmp/中')
   assert.equal(reportedCwd('"/srv/app"'), '/srv/app')
+  assert.equal(reportedCwd('file:///C:/work/a%20b'), 'C:/work/a b')
+  assert.equal(reportedCwd('C:\\work\\a b'), 'C:\\work\\a b')
   for (const value of ['file://host/tmp', 'relative/path', 'file:///bad%zz', '/a\nb', 'file://x'])
     assert.equal(reportedCwd(value), undefined, value)
 })
