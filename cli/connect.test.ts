@@ -6,12 +6,15 @@ import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { json } from 'node:stream/consumers'
+import { build } from 'esbuild'
 import { WebSocketServer } from 'ws'
 import { CONNECT_PATH } from '../shared/connect.ts'
+import { bundleOptions } from '../server/cli-bundle.ts'
 import { ConnectService } from '../server/connect.ts'
 import { buildInfo } from '../server/build-info.ts'
 import { pairCanvas } from './connect.ts'
@@ -154,28 +157,36 @@ test('two initial configurations cannot both claim a machine', async (t) => {
 test('a source CLI has no build hash, and a built one hashes its own entry', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'canvas-own-build-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const report = `import { ownBuild } from ${JSON.stringify(import.meta.resolve('./internal/socket.ts'))}\nconsole.log(JSON.stringify(await ownBuild()))\n`
-  const run = async (extension: '.mjs' | '.mts') => {
-    const shim = join(root, `own-build${extension}`)
-    await writeFile(shim, report)
-    const { code, stdout, stderr } = await runNode([shim], {
+  const socket = fileURLToPath(import.meta.resolve('./internal/socket.ts'))
+  const report = `import { ownBuild } from ${JSON.stringify(socket)}\nconsole.log(JSON.stringify(await ownBuild()))\n`
+  const run = async (file: string) => {
+    const result = await runNode([file], {
       cwd: root,
       env: { PATH: process.env.PATH, HOME: root },
     })
-    assert.equal(code, 0, stderr)
-    return { shim, build: JSON.parse(stdout) as { version: string; hash: string } }
+    assert.equal(result.code, 0, result.stderr)
+    return JSON.parse(result.stdout) as { version: string; hash: string }
   }
-  const built = await run('.mjs')
-  assert.equal(built.build.version, buildInfo.version)
-  assert.equal(
-    built.build.hash,
-    hash('sha256', await readFile(built.shim)),
-    'a deployed .mjs CLI names itself by its content',
-  )
   // A source entry is TypeScript, which no build hash names: the server's build is the machine's.
-  const source = await run('.mts')
-  assert.equal(source.build.version, buildInfo.version)
-  assert.equal(source.build.hash, '')
+  const sourceFile = join(root, 'source.mts')
+  await writeFile(sourceFile, report)
+  const source = await run(sourceFile)
+  assert.equal(source.version, buildInfo.version)
+  assert.equal(source.hash, '')
+  // A deployed CLI is one `.mjs` bundle; an npm bin link named `canvas` still finds that file.
+  const entry = join(root, 'entry.ts')
+  await writeFile(entry, report)
+  const built = join(root, 'canvas.mjs')
+  await build({ ...bundleOptions(), entryPoints: [entry], outfile: built, logLevel: 'silent' })
+  const link = join(root, 'canvas')
+  await symlink(built, link)
+  const result = await run(link)
+  assert.equal(result.version, buildInfo.version)
+  assert.equal(
+    result.hash,
+    hash('sha256', await readFile(built)),
+    'a deployed CLI names itself by its content, even when invoked by a bare bin link',
+  )
 })
 
 /** A Canvas machine endpoint the CLI dials: it answers auth and hello, then one command or a build. */
@@ -451,10 +462,22 @@ test(
   'successive foreground upgrades preserve the original POSIX process',
   { skip: process.platform === 'win32' },
   async (t) => {
-    const entry = JSON.stringify(import.meta.resolve('./main.ts'))
+    const bundle = (
+      await build({
+        ...bundleOptions(),
+        entryPoints: ['cli/main.ts'],
+        write: false,
+        outfile: 'canvas.mjs',
+        logLevel: 'silent',
+      })
+    ).outputFiles[0]!.contents
+    const text = Buffer.from(bundle).toString('utf8')
+    const shebang = text.startsWith('#!') ? text.indexOf('\n') + 1 : 0
     const builds = [1, 2].map((version) => {
       const bytes = Buffer.from(
-        `// version ${version}\nconsole.log(process.pid)\nawait import(${entry})\n`,
+        text.slice(0, shebang) +
+          `// version ${version}\nconsole.log(process.pid)\n` +
+          text.slice(shebang),
       )
       return { bytes, hash: hash('sha256', bytes) }
     })

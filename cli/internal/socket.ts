@@ -18,7 +18,7 @@ import { CanvasError } from '../errors.ts'
 
 /** The build this process runs, as the server compares it: a source checkout has none. */
 export async function ownBuild(): Promise<Build> {
-  const entry = process.argv[1] ?? ''
+  const entry = import.meta.filename
   if (!entry.endsWith('.mjs') && !entry.endsWith('.js'))
     return { version: buildInfo.version, hash: '' }
   try {
