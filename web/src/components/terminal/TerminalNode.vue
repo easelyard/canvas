@@ -618,9 +618,6 @@ function keepKeyboard(event: PointerEvent) {
 .terminal-mobile:not(.card-focused) .terminal-host :deep(.terminal-surface) {
   pointer-events: none;
 }
-.closed .terminal-host {
-  opacity: 0.45;
-}
 .terminal-host.terminal-paused {
   visibility: hidden;
   pointer-events: none;

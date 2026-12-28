@@ -165,6 +165,45 @@ export interface Session {
 }
 
 export const sessions = new Map<string, Session>()
+/** Names of terminals that closed, for cards that still show them. */
+const closedViews = new Map<string, { runtimeId: string; name?: string }>()
+export function cachedTerminalView(terminalId: string) {
+  const session = sessions.get(terminalId)
+  if (session) return { name: session.lastName }
+  const closed = closedViews.get(terminalId)
+  return closed ? { name: closed.name } : undefined
+}
+export function rememberClosedView(session: Session) {
+  closedViews.set(session.target.terminalId, {
+    runtimeId: session.target.runtimeId,
+    name: session.lastName,
+  })
+}
+/** The connections changed: names of closed terminals on removed or changed ones are forgotten. */
+export function forgetClosedViews(runtimeIds: ReadonlySet<string>, changed: readonly string[]) {
+  for (const [id, view] of closedViews)
+    if (!runtimeIds.has(view.runtimeId) || changed.includes(view.runtimeId)) closedViews.delete(id)
+}
+export function clearClosedViews() {
+  closedViews.clear()
+}
+/** Ends a session for good: its devices, transfers and connection. */
+export function disposeSession(session: Session) {
+  session.fileRead?.abort()
+  session.uploads.clear()
+  session.releaseHost?.()
+  session.host = undefined
+  session.touch.dispose()
+  session.touchpad.dispose()
+  session.mouse.dispose()
+  session.keyboard?.dispose()
+  session.mobileInput?.dispose()
+  session.desktopInput?.dispose()
+  session.reconnect.pause()
+  session.clipboard.dispose()
+  session.painter.dispose()
+  session.surface.remove()
+}
 export function contentFocusable(session: Session) {
   return !session.editing && !session.appShowing && (!session.mobile || session.magnified)
 }

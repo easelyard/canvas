@@ -240,20 +240,3 @@ export function createSession(
   }
   return session
 }
-
-/** Ends a session for good: its devices, transfers and connection. */
-export function disposeSession(session: Session) {
-  session.fileRead?.abort()
-  session.uploads.clear()
-  session.releaseHost?.()
-  session.host = undefined
-  session.touch.dispose()
-  session.touchpad.dispose()
-  session.mouse.dispose()
-  session.keyboard?.dispose()
-  session.mobileInput?.dispose()
-  session.desktopInput?.dispose()
-  session.reconnect.pause()
-  session.clipboard.dispose()
-  session.painter.dispose()
-}

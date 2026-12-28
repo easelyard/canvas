@@ -8,7 +8,6 @@ import { isReachable } from '../../utils/workspace/runtime-status.ts'
 import { clearDownloads } from '../files/downloads.ts'
 import { clearWindowStates, removeWindowStates } from './window-states.ts'
 import { clearDirectories } from './directories.ts'
-import { disposeSession } from './terminal-create.ts'
 import {
   liveTerminalMetadata,
   metadataPublishedAt,
@@ -17,7 +16,15 @@ import {
 } from './terminal-metadata.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
 import { terminalSocketsShown } from './terminal-connection.ts'
-import { online, sessions, setState, type Session } from './terminal-session.ts'
+import {
+  clearClosedViews,
+  disposeSession,
+  forgetClosedViews,
+  online,
+  sessions,
+  setState,
+  type Session,
+} from './terminal-session.ts'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
 import { clearUrls } from './urls.ts'
 import { windowPath } from './terminal-files.ts'
@@ -38,11 +45,6 @@ export function hasLiveTerminal(terminalId: string): boolean {
 /** The window already has a painted terminal that a new card only adopts. */
 export function hasTerminalFrame(target: Session['target']): boolean {
   return !!sessions.get(target.terminalId)?.state.screenReady
-}
-/** What a terminal that has been shown remembers of a window its connection no longer lists. */
-export function cachedTerminalView(terminalId: string) {
-  const session = sessions.get(terminalId)
-  return session ? { name: session.lastName } : undefined
 }
 /** Request native focus. Only the terminal stream confirms the new pane. */
 export async function focusPane(terminalId: string, paneId: string) {
@@ -65,6 +67,7 @@ export function retainTerminalMetadata(
 ) {
   metadataRuntimes.clear()
   for (const runtimeId of runtimeIds) metadataRuntimes.add(runtimeId)
+  forgetClosedViews(metadataRuntimes, changedRuntimes)
   const next = new Map(liveTerminalMetadata.value)
   for (const session of sessions.values()) {
     const { runtimeId } = session.target
@@ -109,9 +112,7 @@ export function acknowledgeTerminalMetadata(
       space.terminals.some((window) => window.id === session.target.terminalId),
     )
     if (present) {
-      if (session.state.status === 'closed' && next.get(key) !== null)
-        session.reconnect.resume(true)
-      else if (recovered.has(runtime.id)) session.reconnect.recovered()
+      if (recovered.has(runtime.id)) session.reconnect.recovered()
     } else if (!next.has(key)) windowRemoved(session, runtime.readAt)
   }
 }
@@ -152,6 +153,7 @@ function clearTerminals() {
   clearDirectories()
   clearUrls()
   clearWindowStates()
+  clearClosedViews()
   for (const session of sessions.values()) {
     disconnect(session)
     disposeSession(session)

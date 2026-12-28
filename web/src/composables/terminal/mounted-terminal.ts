@@ -10,7 +10,7 @@ import { capturedApp } from './capture.ts'
 import { mountTerminal, type CardView, type TerminalHandle } from './terminal-mount.ts'
 import { initialStatus, type TerminalStatus } from './terminal-session.ts'
 import type { TerminalSettings } from './terminal-settings.ts'
-import { cachedTerminalView, hasTerminalFrame } from './terminals.ts'
+import { hasTerminalFrame } from './terminals.ts'
 
 export type MountedTerminal = ReturnType<typeof useMountedTerminal>
 
@@ -31,15 +31,12 @@ export function useMountedTerminal(
 
   const connected = computed(() => status.value.status === 'connected')
   const closed = computed(() => data().closed || status.value.status === 'closed')
-  /** The card has a terminal to show: a live one, or the last screen of one that is gone. */
+  /** The card has a terminal to show: a closed one has only its state, never a host. */
   const kept = computed(() => {
-    const { available, runtimeOffline, terminalId } = data()
+    if (closed.value) return false
+    const { available, runtimeOffline } = data()
     const reconnecting = status.value.status === 'connecting' && !!status.value.retryAttempt
-    return (
-      (closed.value && !!cachedTerminalView(terminalId)) ||
-      available ||
-      (runtimeOffline && (connected.value || reconnecting))
-    )
+    return available || (runtimeOffline && (connected.value || reconnecting))
   })
   /** Another view of the window, here or in another browser, is maximized. */
   const elsewhere = computed(() => {

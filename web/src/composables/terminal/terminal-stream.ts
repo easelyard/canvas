@@ -30,8 +30,11 @@ import {
   afterPaint,
   anyShown,
   claimFocus,
+  disposeSession,
   inputElement,
   online,
+  rememberClosedView,
+  sessions,
   setState,
   isShown,
   takenOver,
@@ -149,6 +152,12 @@ export function windowRemoved(session: Session, at?: unknown) {
     const next = new Map(liveTerminalMetadata.value)
     next.set(key, null)
     liveTerminalMetadata.value = next
+  }
+  // A closed terminal keeps no screen or listeners; only its name remains for the card showing it.
+  if (sessions.get(key) === session) {
+    rememberClosedView(session)
+    sessions.delete(key)
+    disposeSession(session)
   }
 }
 
