@@ -99,7 +99,14 @@
     "dist/canvas.mjs",
     "dist/web"
   ],
-  "description": "A browser workspace for herdr terminals over local, SSH and Canvas Connect connections",
+  "description": "A browser workspace for your herdr terminals across machines",
+  "homepage": "https://canvas.easelyard.com",
+  "keywords": [
+    "terminal",
+    "herdr",
+    "ssh",
+    "self-hosted"
+  ],
   "license": "Apache-2.0",
   "bin": {
     "canvas": "dist/canvas.mjs"

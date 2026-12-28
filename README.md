@@ -27,7 +27,7 @@ when the browser closes.
 
 ## Quick start
 
-Node.js 26.15.1 or newer is required.
+Node.js 26.15.1 or newer and [herdr](https://herdr.dev), the terminal workspace manager that runs your terminals, are required.
 
 ```sh
 npm install --global @easelyard/canvas
