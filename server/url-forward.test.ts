@@ -7,7 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { WebSocket, WebSocketServer } from 'ws'
-import { UrlForwardService, loopbackHost, webUrl } from './url-forward.ts'
+import { UrlForwardService, loopbackHost, tlsOptions, webUrl } from './url-forward.ts'
 import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
 import type { Connection } from './model.ts'
@@ -376,4 +376,10 @@ test('HTTP upgrade rejection closes the pending proxy handshake', async (t) => {
     })
   })
   assert.equal(rejected, 502)
+})
+
+test('TLS to a forwarded service names a host name, never an IP address', () => {
+  assert.deepEqual(tlsOptions('https://example.test/'), { servername: 'example.test' })
+  assert.deepEqual(tlsOptions('https://127.0.0.1:8443/'), {})
+  assert.deepEqual(tlsOptions('https://[::1]:8443/'), {})
 })

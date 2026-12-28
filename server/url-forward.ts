@@ -5,8 +5,10 @@ import type {
   OutgoingHttpHeaders,
   ServerResponse,
 } from 'node:http'
+import { isIP } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import type { Duplex } from 'node:stream'
+import { RequestError } from './errors.ts'
 import { machines } from './machine.ts'
 import { isLoopbackHost } from '../shared/loopback.ts'
 import { connectionKey, type Connection } from './model.ts'
@@ -34,10 +36,10 @@ const EMBEDDING_POLICY = [
 ]
 export function webUrl(value: unknown): URL {
   if (typeof value !== 'string' || value.length > 8192 || /[\x00-\x20\x7f]/u.test(value))
-    throw new Error('Invalid web address')
+    throw new RequestError(400, 'Invalid web address')
   const url = new URL(value)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
-    throw new Error('Use an HTTP or HTTPS address')
+    throw new RequestError(400, 'Use an HTTP or HTTPS address')
   return url
 }
 export function loopbackHost(url: URL): string | undefined {
@@ -65,6 +67,12 @@ export interface OpenedUrl {
 }
 
 /** Only a registered connection's loopback service is reachable through a scoped grant. */
+/** TLS to a forwarded service: a host name names itself, an IP address has no server name. */
+export function tlsOptions(origin: string): { servername?: string } {
+  const host = new URL(origin).hostname.replace(/^\[|\]$/gu, '')
+  return isIP(host) ? {} : { servername: host }
+}
+
 export class UrlForwardService {
   private grants = new Map<string, Grant>()
   private timer: ReturnType<typeof setInterval>
@@ -81,11 +89,11 @@ export class UrlForwardService {
     this.timer.unref()
   }
   open(connection: Connection, value: unknown, session: string): OpenedUrl {
-    if (this.closed) throw new Error('Web service closed')
-    if (!this.store.access.hasSession(session)) throw new Error('Please sign in')
+    if (this.closed) throw new RequestError(503, 'Web service closed')
+    if (!this.store.access.hasSession(session)) throw new RequestError(401, 'Please sign in')
     const current = this.store.get<Connection>('connection', connection.id)
     if (!current || connectionKey(current) !== connectionKey(connection))
-      throw new Error('Connection changed')
+      throw new RequestError(409, 'Connection changed')
     this.prune()
     const url = webUrl(value),
       host = loopbackHost(url)
@@ -102,7 +110,7 @@ export class UrlForwardService {
           g.origin === url.origin,
       )
     if (!grant) {
-      if (this.grants.size >= 64) throw new Error('Too many open web services')
+      if (this.grants.size >= 64) throw new RequestError(429, 'Too many open web services')
       grant = {
         id: randomBytes(32).toString('base64url'),
         session,
@@ -182,10 +190,7 @@ export class UrlForwardService {
     const { host, port } = grant
     const stream = await machines().stream(connection, { kind: 'url', host, port })
     if (grant.protocol !== 'https:') return stream
-    return tlsConnect({
-      socket: stream,
-      servername: new URL(grant.origin).hostname.replace(/^\[|\]$/gu, ''),
-    })
+    return tlsConnect({ socket: stream, ...tlsOptions(grant.origin) })
   }
   private requestHeaders(request: IncomingMessage, grant: Grant): OutgoingHttpHeaders {
     const headers = forwardedHeaders(request.headers)
