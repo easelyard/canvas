@@ -14,6 +14,9 @@ import type {
 } from './wire.ts'
 
 type Point = { row: number; col: number }
+type ScrollKind = 'ScrollUp' | 'ScrollDown' | 'ScrollLeft' | 'ScrollRight'
+const scrollKind = (kind: Mouse['kind']): kind is ScrollKind =>
+  typeof kind === 'string' && kind.startsWith('Scroll')
 
 interface RouterOptions {
   tabId: string
@@ -107,6 +110,84 @@ function scrollOffset(pane: PaneSurfacePane, row: number, grab?: number) {
     : 0
 }
 
+type Finish = (start: number, end: number) => [number, number] | undefined
+
+const URL_PREFIXES = ['https://', 'http://']
+const URL_OPEN: Record<string, string> = { ')': '(', ']': '[', '}': '{' }
+const URL_TRAILING = '"\'`.,;:!?'
+
+/** The URL or path that starts at `start` and touches `index`, if one does. */
+function urlBounds(chars: string[], index: number, finish: Finish) {
+  for (let start = 0; start < chars.length; start++) {
+    const joined = chars.slice(start, start + 8).join('')
+    if (!URL_PREFIXES.some((prefix) => joined.startsWith(prefix))) continue
+    let end = start
+    while (end + 1 < chars.length && !/\s/u.test(chars[end + 1]!)) end++
+    if (index < start || index > end) {
+      start = end
+      continue
+    }
+    end = trimUrl(chars, start, end)
+    const bounds = finish(start, end)
+    if (bounds) return bounds
+  }
+}
+
+/** A URL loses trailing punctuation and unbalanced closing brackets; an open bracket inside stays. */
+function trimUrl(chars: string[], start: number, end: number) {
+  while (end >= start) {
+    const ch = chars[end]!,
+      open = URL_OPEN[ch]
+    const balance = open
+      ? chars
+          .slice(start, end)
+          .reduce((n, value) => n + (value === open ? 1 : value === ch ? -1 : 0), 0)
+      : 0
+    if (!URL_TRAILING.includes(ch) && (!open || balance > 0)) break
+    end--
+  }
+  return end
+}
+
+/** Whether an odd run of backslashes precedes `index`, so what follows is escaped. */
+function escaped(chars: string[], index: number) {
+  let slashes = 0
+  for (let j = index - 1; j >= 0 && chars[j] === '\\'; j++) slashes++
+  return slashes % 2 === 1
+}
+
+/** A quoted string holding a `/`, as a path written in quotes. */
+function quoteBounds(chars: string[], index: number, finish: Finish) {
+  for (const quote of ['"', "'", '`']) {
+    let start: number | undefined
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i] !== quote || escaped(chars, i)) continue
+      if (start === undefined) start = i
+      else {
+        if (index > start && index < i && chars.slice(start + 1, i).includes('/'))
+          return finish(start + 1, i - 1)
+        start = undefined
+      }
+    }
+  }
+}
+
+const isSeparator = (ch: string) => /\s/u.test(ch) || '|()[]{},;!（）\uff1a、。，'.includes(ch)
+const isTrailing = (ch: string) => ')]}>"\'`.,;:!?'.includes(ch)
+
+/** The word around `index`, without its brackets and trailing punctuation. */
+function plainBounds(chars: string[], index: number, finish: Finish) {
+  if (isSeparator(chars[index]!)) return
+  let start = index,
+    end = index
+  while (start > 0 && !isSeparator(chars[start - 1]!)) start--
+  while (end + 1 < chars.length && !isSeparator(chars[end + 1]!)) end++
+  while (start <= end && '([{<"\'`'.includes(chars[start]!)) start++
+  if (start < end && chars[end] === '$' && isTrailing(chars[end - 1]!)) end--
+  while (end >= start && isTrailing(chars[end]!)) end--
+  return finish(start, end)
+}
+
 /** Inclusive display columns, matching native word selection for URLs and paths. */
 export function wordBounds(text: string, column: number): [number, number] | undefined {
   let nextColumn = 0
@@ -123,64 +204,11 @@ export function wordBounds(text: string, column: number): [number, number] | und
   const chars = cells.map((cell) => cell.ch)
   const finish = (start: number, end: number): [number, number] | undefined =>
     start <= index && end >= index ? [cells[start]!.start, cells[end]!.end] : undefined
-  for (let start = 0; start < chars.length; start++) {
-    if (
-      !chars
-        .slice(start, start + 8)
-        .join('')
-        .startsWith('https://') &&
-      !chars
-        .slice(start, start + 7)
-        .join('')
-        .startsWith('http://')
-    )
-      continue
-    let end = start
-    while (end + 1 < chars.length && !/\s/u.test(chars[end + 1]!)) end++
-    if (index < start || index > end) {
-      start = end
-      continue
-    }
-    while (end >= start) {
-      const ch = chars[end]!,
-        open = ({ ')': '(', ']': '[', '}': '{' } as Record<string, string>)[ch]
-      const balance = open
-        ? chars
-            .slice(start, end)
-            .reduce((n, value) => n + (value === open ? 1 : value === ch ? -1 : 0), 0)
-        : 0
-      if (!'"\'`.,;:!?'.includes(ch) && (!open || balance > 0)) break
-      end--
-    }
-    const bounds = finish(start, end)
-    if (bounds) return bounds
-  }
-  for (const quote of ['"', "'", '`']) {
-    let start: number | undefined
-    for (let i = 0; i < chars.length; i++) {
-      if (chars[i] !== quote) continue
-      let slashes = 0
-      for (let j = i - 1; j >= 0 && chars[j] === '\\'; j--) slashes++
-      if (slashes % 2) continue
-      if (start === undefined) start = i
-      else {
-        if (index > start && index < i && chars.slice(start + 1, i).includes('/'))
-          return finish(start + 1, i - 1)
-        start = undefined
-      }
-    }
-  }
-  const separator = (ch: string) => /\s/u.test(ch) || '|()[]{},;!（）\uff1a、。，'.includes(ch)
-  if (separator(chars[index]!)) return
-  let start = index,
-    end = index
-  while (start > 0 && !separator(chars[start - 1]!)) start--
-  while (end + 1 < chars.length && !separator(chars[end + 1]!)) end++
-  const trailing = (ch: string) => ')]}>"\'`.,;:!?'.includes(ch)
-  while (start <= end && '([{<"\'`'.includes(chars[start]!)) start++
-  if (start < end && chars[end] === '$' && trailing(chars[end - 1]!)) end--
-  while (end >= start && trailing(chars[end]!)) end--
-  return finish(start, end)
+  return (
+    urlBounds(chars, index, finish) ??
+    quoteBounds(chars, index, finish) ??
+    plainBounds(chars, index, finish)
+  )
 }
 
 interface PendingFocus {
@@ -224,6 +252,8 @@ type Drag =
     }
   | { kind: 'scrollbar'; pane: string; boot: string; grab: number }
   | { kind: 'select'; selection: SelectionState }
+
+type Context = NonNullable<ReturnType<HerdrInputRouter['context']>>
 
 /** Per connection/tab ownership; async endpoint replies cannot retarget queued input. */
 export class HerdrInputRouter implements Disposable {
@@ -429,39 +459,42 @@ export class HerdrInputRouter implements Disposable {
     if (this.disposed) return
     const context = this.context(),
       snapshot = this.options.getSnapshot()
-    if (this.focus && snapshot) {
-      if (
-        snapshot.boot_id !== this.focus.boot ||
-        snapshot.focused_tab_id !== this.options.tabId ||
-        !snapshot.panes.some(
-          (pane) => pane.pane_id === this.focus!.pane && pane.tab_id === this.options.tabId,
-        )
-      ) {
-        this.focus.failed = true
-        this.focus = undefined
-      } else if (
-        snapshot.revision > this.focus.snapshot &&
-        snapshot.focused_pane_id === this.focus.pane
-      )
-        this.focus = undefined
-    }
+    this.refreshFocus(snapshot)
     // Snapshot and surface arrive separately. Preserve gestures through a short
     // projection gap; later input still requires a valid matching surface.
     if (!context && snapshot?.focused_tab_id === this.options.tabId && !this.options.getSurface())
       return
     if (this.drag && !this.followDrag(this.drag, context)) this.drag = undefined
-    if (this.selection) {
-      if (!this.selectionValid(this.selection)) this.clearSelection()
-      else {
-        const selection = this.selection,
-          pane = context!.panes.find((pane) => pane.pane_id === selection.pane_id)!
-        if (top(pane) !== top(selection.pane)) {
-          selection.pane = pane
-          if (selection.pointer) this.moveSelection(selection, pane, selection.pointer)
-          else this.highlight(selection)
-        }
-      }
-    }
+    if (this.selection) this.refreshSelection(context, this.selection)
+    this.forgetSettledScrolls(context)
+  }
+  /** A focus request is done once the snapshot shows it, or gone when the pane or tab is. */
+  private refreshFocus(snapshot: ClientShellSnapshot | undefined) {
+    const focus = this.focus
+    if (!focus || !snapshot) return
+    if (
+      snapshot.boot_id !== focus.boot ||
+      snapshot.focused_tab_id !== this.options.tabId ||
+      !snapshot.panes.some(
+        (pane) => pane.pane_id === focus.pane && pane.tab_id === this.options.tabId,
+      )
+    ) {
+      focus.failed = true
+      this.focus = undefined
+    } else if (snapshot.revision > focus.snapshot && snapshot.focused_pane_id === focus.pane)
+      this.focus = undefined
+  }
+  /** A selection survives while its pane and view are unchanged; a scroll follows its pane. */
+  private refreshSelection(context: Context | undefined, selection: SelectionState) {
+    if (!this.selectionValid(selection)) return this.clearSelection()
+    const pane = context!.panes.find((pane) => pane.pane_id === selection.pane_id)!
+    if (top(pane) === top(selection.pane)) return
+    selection.pane = pane
+    if (selection.pointer) this.moveSelection(selection, pane, selection.pointer)
+    else this.highlight(selection)
+  }
+  /** Scroll requests are done once the pane has moved elsewhere or redrawn. */
+  private forgetSettledScrolls(context: Context | undefined) {
     for (const [id, target] of this.scrollTargets) {
       const pane = context?.panes.find((pane) => pane.pane_id === id)
       if (
@@ -473,7 +506,7 @@ export class HerdrInputRouter implements Disposable {
     }
   }
   /** Keeps a drag on what it holds as the surface changes, or says that it cannot. */
-  private followDrag(drag: Drag, context: ReturnType<HerdrInputRouter['context']>) {
+  private followDrag(drag: Drag, context: Context | undefined) {
     if (drag.kind === 'mouse') {
       if (!this.valid(drag.target)) return false
       drag.rect = this.rect(drag.target, context!.surface)
@@ -551,7 +584,7 @@ export class HerdrInputRouter implements Disposable {
       },
     }
   }
-  private topology(context: NonNullable<ReturnType<HerdrInputRouter['context']>>) {
+  private topology(context: Context) {
     return JSON.stringify([
       context.panes.map((pane) => pane.pane_id),
       context.surface.splits.map((split) => [split.direction, split.path]),
@@ -706,202 +739,248 @@ export class HerdrInputRouter implements Disposable {
     return wordBounds(text, point.col)
   }
   /** A held button moved or went up. */
-  private moveDrag(
-    drag: Drag,
+  private moveDrag(drag: Drag, event: Mouse, context: Context, up: boolean) {
+    if (up) this.drag = undefined
+    switch (drag.kind) {
+      case 'mouse':
+        return this.moveMouseDrag(drag, event, context, up)
+      case 'scrollbar':
+        return this.moveScrollbarDrag(drag, event, context)
+      case 'split':
+        return this.moveSplitDrag(drag, event, context)
+      case 'select':
+        return this.moveSelectionDrag(drag.selection, event, context, up)
+    }
+  }
+  private moveMouseDrag(
+    drag: Extract<Drag, { kind: 'mouse' }>,
     event: Mouse,
-    context: NonNullable<ReturnType<HerdrInputRouter['context']>>,
+    context: Context,
     up: boolean,
   ) {
-    if (up) this.drag = undefined
-    if (drag.kind === 'mouse') {
-      if (!this.valid(drag.target)) {
-        this.drag = undefined
-        return
-      }
-      drag.rect = this.rect(drag.target, context.surface)
-      drag.last = event
-      const message = this.mouseEvent(
-        drag.rect,
-        event,
-        up ? { Up: drag.button } : { Drag: drag.button },
-      )
-      if (message) this.send(drag.target, message)
-    } else if (drag.kind === 'scrollbar') {
-      const pane = context.panes.find((pane) => pane.pane_id === drag.pane)
-      if (pane && context.snapshot.boot_id === drag.boot)
-        this.scroll(pane, scrollOffset(pane, event.row, drag.grab))
-    } else if (drag.kind === 'split') {
-      if (drag.boot !== context.snapshot.boot_id || drag.topology !== this.topology(context)) return
-      const split = drag.split,
-        horizontal = split.direction === 'Horizontal'
-      const pointer = horizontal ? event.column : event.row,
-        origin = horizontal ? split.area.x : split.area.y,
-        length = horizontal ? split.area.width : split.area.height
-      const ratio = Math.max(
-        0.1,
-        Math.min(0.9, (pointer + drag.offset - origin) / Math.max(1, length)),
-      )
-      if (ratio === drag.last) return
-      drag.last = ratio
-      this.endpointLatest(
-        'split:' + JSON.stringify(split.path),
-        'layout.set_split_ratio',
-        { tab_id: this.options.tabId, path: split.path, ratio },
-        () => {
-          const current = this.context()
-          return (
-            !!current &&
-            !current.surface.popup &&
-            current.snapshot.boot_id === drag.boot &&
-            this.topology(current) === drag.topology
-          )
-        },
-      )
-    } else {
-      const { selection } = drag,
-        pane = context.panes.find((pane) => pane.pane_id === selection.pane_id)!
-      const point = local(pane.inner_rect, event)
-      this.moveSelection(selection, pane, event)
-      if (!up) {
-        this.selectionScroll(selection)
-        if (this.lastClick && !same(this.lastClick.point, point)) this.lastClick = undefined
-        return
-      }
-      this.stopSelectionScroll()
-      if (same(selection.anchor, selection.cursor) && !selection.word) this.clearSelection()
-      else this.copySelection(selection)
+    if (!this.valid(drag.target)) {
+      this.drag = undefined
+      return
     }
+    drag.rect = this.rect(drag.target, context.surface)
+    drag.last = event
+    const message = this.mouseEvent(
+      drag.rect,
+      event,
+      up ? { Up: drag.button } : { Drag: drag.button },
+    )
+    if (message) this.send(drag.target, message)
+  }
+  private moveScrollbarDrag(
+    drag: Extract<Drag, { kind: 'scrollbar' }>,
+    event: Mouse,
+    context: Context,
+  ) {
+    const pane = context.panes.find((pane) => pane.pane_id === drag.pane)
+    if (pane && context.snapshot.boot_id === drag.boot)
+      this.scroll(pane, scrollOffset(pane, event.row, drag.grab))
+  }
+  private moveSplitDrag(drag: Extract<Drag, { kind: 'split' }>, event: Mouse, context: Context) {
+    if (drag.boot !== context.snapshot.boot_id || drag.topology !== this.topology(context)) return
+    const split = drag.split,
+      horizontal = split.direction === 'Horizontal'
+    const pointer = horizontal ? event.column : event.row,
+      origin = horizontal ? split.area.x : split.area.y,
+      length = horizontal ? split.area.width : split.area.height
+    const ratio = Math.max(
+      0.1,
+      Math.min(0.9, (pointer + drag.offset - origin) / Math.max(1, length)),
+    )
+    if (ratio === drag.last) return
+    drag.last = ratio
+    this.endpointLatest(
+      'split:' + JSON.stringify(split.path),
+      'layout.set_split_ratio',
+      { tab_id: this.options.tabId, path: split.path, ratio },
+      () => {
+        const current = this.context()
+        return (
+          !!current &&
+          !current.surface.popup &&
+          current.snapshot.boot_id === drag.boot &&
+          this.topology(current) === drag.topology
+        )
+      },
+    )
+  }
+  private moveSelectionDrag(
+    selection: SelectionState,
+    event: Mouse,
+    context: Context,
+    up: boolean,
+  ) {
+    const pane = context.panes.find((pane) => pane.pane_id === selection.pane_id)!
+    const point = local(pane.inner_rect, event)
+    this.moveSelection(selection, pane, event)
+    if (!up) {
+      this.selectionScroll(selection)
+      if (this.lastClick && !same(this.lastClick.point, point)) this.lastClick = undefined
+      return
+    }
+    this.stopSelectionScroll()
+    if (same(selection.anchor, selection.cursor) && !selection.word) this.clearSelection()
+    else this.copySelection(selection)
   }
   private routeMouse(event: Mouse) {
     const context = this.context()
     if (!context) return
     const kind = event.kind
-    const up = kind === 'Release' || (typeof kind === 'object' && 'Up' in kind)
-    const drag = typeof kind === 'object' && 'Drag' in kind
     const down = typeof kind === 'object' && 'Down' in kind
     if (down) this.endDrag()
-    const held = this.drag
-    if (held && (up || drag)) {
-      const button = held.kind === 'mouse' ? held.button : 'Left',
-        pressed = typeof kind !== 'object' ? undefined : 'Up' in kind ? kind.Up : kind.Drag
-      if (pressed === undefined || pressed === button) this.moveDrag(held, event, context, up)
+    if (this.routedDrag(event, context)) return
+    if (context.surface.popup) return this.popupMouse(context.surface.popup, context, event)
+    if (!down) {
+      const pane = context.panes.find((pane) => contains(pane.rect, event))
+      if (pane) this.paneMouse(pane, context, event)
       return
     }
-    if (context.surface.popup) {
-      const popup = context.surface.popup,
-        rect = popupInputRect(context.surface)!
-      if (
-        !rect ||
-        !contains(rect, event) ||
-        (!popup.mouse_reporting && !(typeof kind === 'string' && kind.startsWith('Scroll')))
-      )
-        return
-      if (up || drag) return
-      const target: InputTarget = {
-          kind: 'popup',
-          id: popup.terminal_id,
-          boot: context.snapshot.boot_id,
-        },
-        message = this.mouseEvent(rect, event)
-      if (message) this.send(target, message)
-      if (down) this.drag = { kind: 'mouse', target, rect, button: kind.Down, last: event }
-      return
-    }
-    if (down) this.clearSelection()
-    if (down && kind.Down === 'Left') {
-      const barPane = context.panes.find(
-        (pane) => pane.scrollbar_rect && contains(pane.scrollbar_rect, event) && thumb(pane),
-      )
-      if (barPane) {
-        this.lastClick = undefined
-        this.focusPane(barPane)
-        const bar = thumb(barPane)!
-        if (event.row >= bar.top && event.row < bar.top + bar.length)
-          this.drag = {
-            kind: 'scrollbar',
-            pane: barPane.pane_id,
-            boot: context.snapshot.boot_id,
-            grab: event.row - bar.top,
-          }
-        else this.scroll(barPane, scrollOffset(barPane, event.row))
-        return
-      }
-      const split = context.surface.splits.find((split) => contains(split.hit_rect, event))
-      if (split) {
-        this.lastClick = undefined
-        this.drag = {
-          kind: 'split',
-          split,
-          offset: split.pos - (split.direction === 'Horizontal' ? event.column : event.row),
-          topology: this.topology(context),
-          boot: context.snapshot.boot_id,
-        }
-        return
-      }
-    }
+    this.clearSelection()
+    if (kind.Down === 'Left' && this.startLeftDown(context, event)) return
     const pane = context.panes.find((pane) => contains(pane.rect, event))
-    if (!pane) return
+    if (pane) this.paneMouse(pane, context, event)
+  }
+  /** A button already held moves or goes up; nothing else starts a gesture. */
+  private routedDrag(event: Mouse, context: Context): boolean {
+    const held = this.drag
+    if (!held) return false
+    const kind = event.kind
+    const up = kind === 'Release' || (typeof kind === 'object' && 'Up' in kind)
+    const drag = typeof kind === 'object' && 'Drag' in kind
+    if (!up && !drag) return false
+    const button = held.kind === 'mouse' ? held.button : 'Left'
+    const pressed = typeof kind === 'object' ? ('Up' in kind ? kind.Up : kind.Drag) : undefined
+    if (pressed === undefined || pressed === button) this.moveDrag(held, event, context, up)
+    return true
+  }
+  /** The popup takes the mouse itself while it is open, as a program would. */
+  private popupMouse(
+    popup: NonNullable<PaneSurfaceFrame['popup']>,
+    context: Context,
+    event: Mouse,
+  ) {
+    const kind = event.kind,
+      rect = popupInputRect(context.surface)!
+    if (!rect || !contains(rect, event) || (!popup.mouse_reporting && !scrollKind(kind))) return
+    const up = kind === 'Release' || (typeof kind === 'object' && 'Up' in kind)
+    if (up || (typeof kind === 'object' && 'Drag' in kind)) return
+    const target: InputTarget = {
+        kind: 'popup',
+        id: popup.terminal_id,
+        boot: context.snapshot.boot_id,
+      },
+      message = this.mouseEvent(rect, event)
+    if (message) this.send(target, message)
+    if (typeof kind === 'object' && 'Down' in kind)
+      this.drag = { kind: 'mouse', target, rect, button: kind.Down, last: event }
+  }
+  /** A left press takes a scrollbar or a split first; anything else falls through to its pane. */
+  private startLeftDown(context: Context, event: Mouse): boolean {
+    const barPane = context.panes.find(
+      (pane) => pane.scrollbar_rect && contains(pane.scrollbar_rect, event) && thumb(pane),
+    )
+    if (barPane) {
+      this.lastClick = undefined
+      this.focusPane(barPane)
+      const bar = thumb(barPane)!
+      if (event.row >= bar.top && event.row < bar.top + bar.length)
+        this.drag = {
+          kind: 'scrollbar',
+          pane: barPane.pane_id,
+          boot: context.snapshot.boot_id,
+          grab: event.row - bar.top,
+        }
+      else this.scroll(barPane, scrollOffset(barPane, event.row))
+      return true
+    }
+    const split = context.surface.splits.find((split) => contains(split.hit_rect, event))
+    if (!split) return false
+    this.lastClick = undefined
+    this.drag = {
+      kind: 'split',
+      split,
+      offset: split.pos - (split.direction === 'Horizontal' ? event.column : event.row),
+      topology: this.topology(context),
+      boot: context.snapshot.boot_id,
+    }
+    return true
+  }
+  private paneMouse(pane: PaneSurfacePane, context: Context, event: Mouse) {
+    const kind = event.kind,
+      down = typeof kind === 'object' && 'Down' in kind
     if (down) this.focusPane(pane)
     if (!contains(pane.inner_rect, event)) return
-    if (typeof kind === 'string' && kind.startsWith('Scroll')) {
-      this.clearSelection()
-      this.lastClick = undefined
-      if (
-        !pane.mouse_reporting &&
-        !pane.alternate_screen_active &&
-        pane.scroll &&
-        (kind === 'ScrollUp' || kind === 'ScrollDown')
-      ) {
-        const old = this.scrollTargets.get(pane.pane_id)
-        const offset = Math.max(
-          0,
-          Math.min(
-            pane.scroll.max_offset_from_bottom,
-            (old && old.revision >= pane.content_revision
-              ? old.offset
-              : pane.scroll.offset_from_bottom) + (kind === 'ScrollUp' ? 3 : -3),
-          ),
-        )
-        this.scroll(pane, offset)
-      } else {
-        const message = this.mouseEvent(pane.inner_rect, event)
-        if (message) this.send(this.paneTarget(pane), message)
-      }
-      return
+    if (scrollKind(kind)) return this.scrollPane(pane, event, kind)
+    if (pane.mouse_reporting) return this.reportedMouse(pane, event)
+    if (down && kind.Down === 'Left') this.startSelection(pane, context, event)
+  }
+  /** A program that takes the mouse is sent presses, moves and releases inside its pane. */
+  private reportedMouse(pane: PaneSurfacePane, event: Mouse) {
+    const kind = event.kind
+    const up = kind === 'Release' || (typeof kind === 'object' && 'Up' in kind)
+    if (up || (typeof kind === 'object' && 'Drag' in kind)) return
+    const target = this.paneTarget(pane),
+      message = this.mouseEvent(pane.inner_rect, event)
+    if (message) this.send(target, message)
+    if (typeof kind === 'object' && 'Down' in kind)
+      this.drag = { kind: 'mouse', target, rect: pane.inner_rect, button: kind.Down, last: event }
+  }
+  /** A wheel scrolls a shell pane's own viewport, or goes to the program like any other mouse. */
+  private scrollPane(pane: PaneSurfacePane, event: Mouse, kind: ScrollKind) {
+    this.clearSelection()
+    this.lastClick = undefined
+    if (
+      !pane.mouse_reporting &&
+      !pane.alternate_screen_active &&
+      pane.scroll &&
+      (kind === 'ScrollUp' || kind === 'ScrollDown')
+    ) {
+      const old = this.scrollTargets.get(pane.pane_id)
+      const offset = Math.max(
+        0,
+        Math.min(
+          pane.scroll.max_offset_from_bottom,
+          (old && old.revision >= pane.content_revision
+            ? old.offset
+            : pane.scroll.offset_from_bottom) + (kind === 'ScrollUp' ? 3 : -3),
+        ),
+      )
+      this.scroll(pane, offset)
+    } else {
+      const message = this.mouseEvent(pane.inner_rect, event)
+      if (message) this.send(this.paneTarget(pane), message)
     }
-    if (pane.mouse_reporting) {
-      if (up || drag) return
-      const target = this.paneTarget(pane),
-        message = this.mouseEvent(pane.inner_rect, event)
-      if (message) this.send(target, message)
-      if (down)
-        this.drag = { kind: 'mouse', target, rect: pane.inner_rect, button: kind.Down, last: event }
-    } else if (down && kind.Down === 'Left') {
-      const point = local(pane.inner_rect, event),
-        at = Date.now(),
-        previous = this.lastClick
-      const double =
-        !event.modifiers &&
-        previous?.pane === pane.pane_id &&
-        at - previous.at <= 350 &&
-        Math.abs(previous.point.row - point.row) <= 1 &&
-        Math.abs(previous.point.col - point.col) <= 1
-      this.lastClick = !event.modifiers && !double ? { pane: pane.pane_id, point, at } : undefined
-      const bounds = double ? this.bounds(pane, point) : undefined
-      this.selection = {
-        pane_id: pane.pane_id,
-        pane,
-        anchor: bounds ? { row: point.row, col: bounds[0] } : point,
-        cursor: bounds ? { row: point.row, col: bounds[1] } : point,
-        boot: context.snapshot.boot_id,
-        generation: this.selectionRevision,
-        base: top(pane),
-        scrollOffsets: new Set(),
-        word: bounds ? { anchor: point, bounds } : undefined,
-      }
-      this.drag = { kind: 'select', selection: this.selection }
-      if (bounds) this.highlight(this.selection)
+  }
+  /** A left press in a shell pane starts a selection; a quick second press selects a word. */
+  private startSelection(pane: PaneSurfacePane, context: Context, event: Mouse) {
+    const point = local(pane.inner_rect, event),
+      at = Date.now(),
+      previous = this.lastClick
+    const double =
+      !event.modifiers &&
+      previous?.pane === pane.pane_id &&
+      at - previous.at <= 350 &&
+      Math.abs(previous.point.row - point.row) <= 1 &&
+      Math.abs(previous.point.col - point.col) <= 1
+    this.lastClick = !event.modifiers && !double ? { pane: pane.pane_id, point, at } : undefined
+    const bounds = double ? this.bounds(pane, point) : undefined
+    this.selection = {
+      pane_id: pane.pane_id,
+      pane,
+      anchor: bounds ? { row: point.row, col: bounds[0] } : point,
+      cursor: bounds ? { row: point.row, col: bounds[1] } : point,
+      boot: context.snapshot.boot_id,
+      generation: this.selectionRevision,
+      base: top(pane),
+      scrollOffsets: new Set(),
+      word: bounds ? { anchor: point, bounds } : undefined,
     }
+    this.drag = { kind: 'select', selection: this.selection }
+    if (bounds) this.highlight(this.selection)
   }
   [Symbol.dispose]() {
     this.disposed = true
