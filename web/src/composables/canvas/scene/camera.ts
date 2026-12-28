@@ -32,6 +32,13 @@ import type { CanvasScene } from './scene.ts'
 
 type FrameArea = { width: number; height: number }
 
+/** Two viewports that would put the camera in the same place, within a hundredth of a pixel. */
+function sameView(a: Viewport, b: Viewport) {
+  return (
+    Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.zoom - b.zoom) < 0.00001
+  )
+}
+
 function cameraCore(scene: CanvasScene) {
   const { workspace, flow } = scene
   const { setViewport, getViewport } = flow
@@ -75,12 +82,10 @@ function cameraCore(scene: CanvasScene) {
     return done
   }
   function panTo(viewport: Viewport, animate = true) {
-    const { x, y, zoom } = view()
-    const same =
-      Math.abs(x - viewport.x) < 0.01 &&
-      Math.abs(y - viewport.y) < 0.01 &&
-      Math.abs(zoom - viewport.zoom) < 0.00001
-    return move((options) => setView(viewport, options), animate && !same ? 200 : 0)
+    return move(
+      (options) => setView(viewport, options),
+      animate && !sameView(view(), viewport) ? 200 : 0,
+    )
   }
   /** A gesture's own view, already in the screen pixels of its events. */
   const setScreenView = (viewport: Viewport) => move(() => setViewport(viewport), 0)
@@ -685,13 +690,34 @@ async function resetZoom(
   if (await panTo({ x: area.width / 2 - x, y: area.height / 2 - y, zoom: 1 }, true)) landed()
 }
 
+/** Whether the camera already places a card exactly where showing it would: centred at 100 % or at fit zoom, on its page. */
+function cardInPlace(scene: CanvasScene, view: () => Viewport, id: string) {
+  const node = scene.nodes.find(id)
+  if (!node || !isCard(node) || scene.focus.maximized.value) return false
+  const area = scene.paging.frame()
+  if (!area) return false
+  if (scene.paging.active.value) {
+    const page = scene.paging.pages.value.find((candidate) => candidate.id === id)
+    return (
+      !!page && scene.paging.current.value?.id === id && sameView(view(), pageViewport(page, area))
+    )
+  }
+  return sameView(view(), pageViewport(nodeBounds(node), area))
+}
+
 async function showCard(
   scene: CanvasScene,
   locate: (target: CanvasTarget, animate?: boolean) => Promise<boolean>,
+  view: () => Viewport,
   node: GraphNode,
   animate: boolean,
 ) {
   if (!isCard(node) || scene.focus.maximized.value) return false
+  // Already where showing it would put it: keep the camera and any typing focus.
+  if (cardInPlace(scene, view, node.id)) {
+    scene.windows.cancelReveal()
+    return true
+  }
   scene.focus.clearContent()
   scene.windows.cancelReveal()
   // Blurring can remove a focus-exempt terminal from a filtered overview.
@@ -758,8 +784,9 @@ export function useCanvasCamera(scene: CanvasScene) {
     )
   }
   function show(node: GraphNode, animate = true) {
-    return showCard(scene, locate, node, animate)
+    return showCard(scene, locate, view, node, animate)
   }
+  const inPlace = (id: string) => cardInPlace(scene, view, id)
   watchFitted(scene, { find, navigationFit, panTo })
   const restoreView = (
     request: CanvasRequest | undefined,
@@ -845,6 +872,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     zoomIn: () => zoom(zoomIn),
     zoomOut: () => zoom(zoomOut),
     show,
+    inPlace,
     /** Any user input ends a navigation fit; the camera is theirs again. */
     release() {
       navigationFit.value = undefined

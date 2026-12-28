@@ -109,18 +109,8 @@ function choose(node?: CardNode) {
     !node.data.closed &&
     !scene.layout.editing.value
   const paneId = terminal ? preferredPane(node.data.panes)?.id : undefined
-  // The card the user already reads stays focused: closing the map returns to it as it was.
-  if (
-    terminal &&
-    scene.focus.selected.value?.terminalId === node.id &&
-    scene.reveal.cardInView(node.id)
-  ) {
-    expanded.value = false
-    scene.focus.requestFocus({ kind: 'terminal', id: node.id }, 'canvas', { paneId })
-    return
-  }
   // Closing a preview must not briefly resume reading the previous terminal.
-  if (expanded.value) scene.focus.clearContent()
+  if (expanded.value && !camera.inPlace(node.id)) scene.focus.clearContent()
   if (terminal) void scene.reveal.goTo(scene.route.canvasId.value, { terminalId: node.id, paneId })
   else void camera.show(node)
   expanded.value = false
