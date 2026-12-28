@@ -1,7 +1,7 @@
 /** The same terminal can be shown on any number of canvases and move between spaces. */
 export const terminalIdentityKey = (instance: string, terminalId: string) =>
   `${instance}:${terminalId}`
-const prefixes = ['canvas:terminal-settings:', 'canvas:window-canvas:']
+const prefixes = ['canvas:terminal-settings:', 'canvas:window-canvas:', 'canvas:capture-view:']
 /** Prune only from an instance's complete terminal directory, including offline terminals. */
 export function pruneTerminalPreferences(
   instance: string,

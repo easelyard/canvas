@@ -128,14 +128,20 @@ test('native identities isolate overrides across tabs and runtimes while default
 test('confirmed native closure removes its overrides; offline discovery and other instances do not', () => {
   const store = storage(),
     key = (instance: string, tab: string) => terminalSettingsKey(terminalIdentityKey(instance, tab))
-  for (const id of [key('backend', 'keep'), key('backend', 'closed'), key('other', 'closed')])
+  for (const id of [
+    key('backend', 'keep'),
+    key('backend', 'closed'),
+    key('other', 'closed'),
+    'canvas:capture-view:backend:closed',
+  ])
     store.setItem(id, '{"maximizedZoom":125}')
   store.setItem(terminalDefaultsKey, '{"mouseHover":false}')
   store.setItem('unrelated', 'keep')
   pruneTerminalPreferences('backend', new Set(['keep', 'closed']), store)
-  assert.equal(store.length, 5)
+  assert.equal(store.length, 6)
   pruneTerminalPreferences('backend', new Set(['keep']), store)
   assert.equal(store.getItem(key('backend', 'closed')), null)
+  assert.equal(store.getItem('canvas:capture-view:backend:closed'), null)
   assert(store.getItem(key('backend', 'keep')))
   assert(store.getItem(key('other', 'closed')))
   assert(store.getItem(terminalDefaultsKey))

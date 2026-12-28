@@ -137,16 +137,3 @@ export function removeCaptures(terminalId: string) {
   forgetCaptureTrust(terminalId)
   forget(terminalId)
 }
-export function pruneCaptureViews(instance: string, ids: ReadonlySet<string>, storage?: Storage) {
-  try {
-    storage ||= localStorage
-    const prefix = viewPrefix(instance)
-    for (let index = storage.length - 1; index >= 0; index--) {
-      const entry = storage.key(index)
-      if (!entry?.startsWith(prefix)) continue
-      if (!ids.has(entry.slice(prefix.length))) storage.removeItem(entry)
-    }
-  } catch {
-    /* A connection outage must not prevent local presentation. */
-  }
-}

@@ -4,7 +4,6 @@ import { pruneCanvasLocations } from '../../utils/local-preferences.ts'
 import { pruneCardZooms } from '../../utils/canvas/card-zoom.ts'
 import { pruneFileViews } from '../files/file-view.ts'
 import { pruneNoteScrolls } from '../notes/note-scroll.ts'
-import { pruneCaptureViews } from '../terminal/capture.ts'
 import { pruneTerminalPreferences } from '../../utils/terminal/terminal-identity.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 
@@ -49,7 +48,6 @@ export function usePreferencePruning(retained: () => ReadonlySet<string> | undef
       const keep = new Set(ids.split(','))
       const instance = activeInstance.value.id
       pruneTerminalPreferences(instance, keep)
-      pruneCaptureViews(instance, keep)
     },
     { immediate: true },
   )
