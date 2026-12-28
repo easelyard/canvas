@@ -9,6 +9,7 @@ import { CoreRpc, CoreRpcError, CoreStream, type CoreNotification } from './rpc.
 import { SELECTED } from '../herdr/screen.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { MouseArea } from '../../shared/terminal-mouse.ts'
+import { GhosttyTerminal } from '../ghostty/terminal.ts'
 import { askedPaths, gridColumns, shownContent, watch } from '../test-grid.ts'
 
 function fixture(split = false, subscriptionSeq = 0) {
@@ -1261,4 +1262,17 @@ test('the pane a split makes gets the keyboard, though its event arrives first',
   })
   await client.paneAction({ bootId, paneId: 'second', name: '' }, { action: 'split-right' })
   assert.equal(focused, 'third')
+})
+
+test('an engine that traps while freeing does not stop the client from finishing', async (t) => {
+  const f = fixture()
+  const client = await open(t, f)
+  const free = GhosttyTerminal.prototype.free
+  t.after(() => {
+    GhosttyTerminal.prototype.free = free
+  })
+  GhosttyTerminal.prototype.free = () => {
+    throw new Error('engine trap')
+  }
+  assert.doesNotThrow(() => client.kill())
 })

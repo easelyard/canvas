@@ -456,7 +456,12 @@ class CoreWindowClient implements WindowTransport {
       place: { width, height: rows },
       wanted: { cols, rows },
     }
-    pane.resources.defer(() => engine.free())
+    pane.resources.defer(() => {
+      // A trapped engine is unusable either way; freeing it must not hold up the teardown.
+      try {
+        engine.free()
+      } catch {}
+    })
     return pane
   }
 
