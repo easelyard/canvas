@@ -286,9 +286,6 @@ export class AutomationService implements Disposable {
   forgetHistory(): number {
     return this.records.forgetHistory()
   }
-  revokeGrant(sessionId: string, window: TerminalRef, access: AutomationAccess) {
-    return this.records.revokeGrant(sessionId, window, access)
-  }
   /**
    * What a session may do on a window, set by a person from the session's page: nothing, reading
    * it, or taking it over. The session did not have to ask first; a take grant reads too.

@@ -512,11 +512,6 @@ export class AutomationRecords {
     if (add || revoked.length) this.changed()
     return true
   }
-  revokeGrant(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
-    const revoked = this.deleteGrant(sessionId, window, access)
-    if (revoked) this.changed()
-    return revoked
-  }
   private deleteGrant(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
     const row = this.db
       .prepare(

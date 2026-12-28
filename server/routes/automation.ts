@@ -112,15 +112,6 @@ export const automationApi = new Hono<AppEnv>()
       ? c.json({ ok: true })
       : c.json({ error: 'Session not found' }, 404)
   })
-  .post('/api/automation/sessions/:id/revoke-grant', async (c) => {
-    const { automation } = c.var.app
-    const { access, ...window } = windowSchema
-      .extend({ access: z.enum(['read', 'take']) })
-      .strict()
-      .parse(await c.req.json())
-    automation.revokeGrant(c.req.param('id'), window, access)
-    return c.json({ ok: true })
-  })
   // 收回 enters it too: a person keeps the window, and any takeover of it ends.
   .post('/api/automation/exclusive', async (c) => {
     const { automation } = c.var.app

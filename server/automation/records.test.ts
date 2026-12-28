@@ -179,7 +179,7 @@ test('grants last for the session; a take grant also reads', async (t) => {
   records.grant(session.id, target('w2'), 'read')
   assert.equal(records.granted(session.id, window('w1'), 'read'), true)
   assert.equal(records.granted(session.id, window('w2'), 'take'), false)
-  assert.equal(records.revokeGrant(session.id, window('w1'), 'take'), true)
+  records.setGrant(session.id, target('w1'), null)
   assert.equal(records.granted(session.id, window('w1'), 'read'), false)
   records.end((item) => item.id === session.id, 'end')
   assert.deepEqual(records.grants(session.id), [], 'grants end with their session')

@@ -2,7 +2,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { idPattern } from '../shared/ids.ts'
-import { testApp } from './test-app.ts'
 import { automationFixture, prompted, target } from './test-automation.ts'
 
 test('reads ask a person, each answer applies as named, and silence denies', async (t) => {
@@ -327,32 +326,4 @@ test('View suspends one-time and persistent takeovers, including explicit grants
   f.automation.setPreset(other, 'view')
   const seeing = await f.run(['terminals', 'send', f.terminalId('docs'), 'x'], 'build-pane')
   assert.match(seeing.stderr, /taken over by "agent"/u)
-})
-
-test('the page revokes a grant as the page lists it', async (t) => {
-  const f = await automationFixture(t)
-  const session = await f.start()
-  f.store.automation.grant(session, target(f, 'docs'), 'read')
-  f.store.access.addSession('fixture')
-  const app = testApp(f.store, { automation: f.automation })
-  const api = (path: string, body?: unknown) =>
-    app.request(`http://localhost/api/automation${path}`, {
-      method: body ? 'POST' : 'GET',
-      headers: {
-        Host: 'localhost',
-        Origin: 'http://localhost',
-        Authorization: 'Bearer fixture',
-        'Content-Type': 'application/json',
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    })
-  const page = (await (await api('/sessions?size=15')).json()) as {
-    items: Array<{ id: string; grants: Array<Record<string, string>> }>
-  }
-  const [grant] = page.items.find((item) => item.id === session)!.grants
-  // As the page sends it: the grant's identity, from the grant the page was given.
-  const { terminalId, access } = grant!
-  const revoked = await api(`/sessions/${session}/revoke-grant`, { terminalId, access })
-  assert.equal(revoked.status, 200)
-  assert.deepEqual(f.store.automation.grants(session), [])
 })
