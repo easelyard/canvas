@@ -14,6 +14,19 @@ export function listenHosts(): string[] {
   return [...new Set(hosts)]
 }
 
+/** `CANVAS_PORT`: the port Canvas listens on. */
+export function listenPort(value = process.env.CANVAS_PORT): number {
+  if (value === undefined) return 3010
+  const port = Number(value)
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new CanvasError('CANVAS_PORT must be a port from 1 to 65535')
+  return port
+}
+
+/** A host and port as a URL authority, bracketing an IPv6 address. */
+export const authority = (host: string, port: number) =>
+  `${host.includes(':') ? `[${host}]` : host}:${port}`
+
 /** The first address that other machines can reach, if the server listens on one. */
 export const reachableHost = (hosts: string[]) =>
   hosts.find((host) => !loopback.includes(host) && !wildcard.includes(host))

@@ -1,11 +1,12 @@
 import { stat } from 'node:fs/promises'
-import { createServer, type IncomingMessage } from 'node:http'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { CanvasError } from '../cli/errors.ts'
 import { captureToolbarHeight, type CaptureState } from '../shared/capture.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { AccountStore } from './account.ts'
@@ -23,7 +24,7 @@ import { ConnectionWatchers } from './connection-watchers.ts'
 import { DownloadService } from './downloads.ts'
 import { refuseUpgrade } from './http-proxy.ts'
 import { releaseConnection } from './lifecycle.ts'
-import { listenHosts, machineHost } from './listen.ts'
+import { authority, listenHosts, listenPort, machineHost } from './listen.ts'
 import { LiveService } from './live.ts'
 import { announceLogging, log, watchEventLoop } from './log.ts'
 import { MachineSockets } from './machine-sockets.ts'
@@ -41,7 +42,7 @@ import { UrlForwardService } from './url-forward.ts'
 import { WindowFileService } from './window-files.ts'
 
 const hosts = listenHosts()
-const port = Number(process.env.CANVAS_PORT ?? 3010)
+const port = listenPort()
 const dataDir = process.env.CANVAS_DATA_DIR ?? join(homedir(), '.local/share/canvas')
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
 const allowedTransports = parseAllowedTransports(process.env.CANVAS_ALLOWED_TRANSPORTS)
@@ -225,8 +226,9 @@ announceLogging()
 const eventLoop = watchEventLoop()
 // Before anyone can start a stream of a window whose dashcam goes on.
 await recordings.resume()
-const servers = hosts.map((host) => {
-  const server = createServer((request, response) => {
+// A request body may stream for as long as an upload takes; the headers still arrive in time.
+async function listenOn(host: string): Promise<Server> {
+  const server = createServer({ requestTimeout: 0 }, (request, response) => {
     // Public path proxies expose the API, never another site's executable UI.
     if (request.headers['x-forwarded-prefix'] && !request.url?.startsWith('/api/')) {
       response.writeHead(404).end('Not found')
@@ -240,11 +242,28 @@ const servers = hosts.map((host) => {
       void requestListener(request, response)
   })
   server.on('upgrade', upgrade)
-  server.listen(port, host, () =>
-    console.log(`Canvas listening on http://${host.includes(':') ? `[${host}]` : host}:${port}`),
-  )
+  const failed = (error: NodeJS.ErrnoException) =>
+    new CanvasError(
+      `Canvas cannot listen on ${authority(host, port)}: ${error.code === 'EADDRINUSE' ? 'the address is already in use' : error.message}`,
+    )
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: NodeJS.ErrnoException) => reject(failed(error))
+    server.once('error', onError)
+    server.listen(port, host, () => {
+      server.off('error', onError)
+      console.log(`Canvas listening on http://${authority(host, port)}`)
+      resolve()
+    })
+  })
   return server
-})
+}
+const servers: Server[] = []
+try {
+  for (const host of hosts) servers.push(await listenOn(host))
+} catch (error) {
+  for (const server of servers) server.close()
+  throw error
+}
 // Machines connect to a server that is already listening.
 machines.sync()
 async function stop() {
