@@ -106,40 +106,34 @@ async function transferFile(
     failure ??= error
     wake?.()
   }
-  const handle = (result: unknown) => {
-    if (!result || typeof result !== 'object' || Array.isArray(result)) throw invalid()
-    const reply = result as Record<string, unknown>
-    if (reply.ok === false) {
-      const error = rejectedResponse(identity, reply, started)
-      // A preview needs a browser showing this terminal; a kept copy does not.
-      if (reply.reason === 'not-attached')
-        error.message += ' To keep the file instead, run `canvas assets push`.'
-      throw error
-    }
-    const state = reply.state
-    if (!started) {
-      if (
-        reply.ok !== true ||
-        state !== 'transferring' ||
-        reply.transferred !== 0 ||
-        reply.size !== size
-      )
-        throw invalid()
-      started = true
-      deadline = Date.now() + timeouts.idle
-      progress.update(0, size)
-      wake?.()
-      return
-    }
-    if (reply.ok === true && state === 'completed') {
-      if (sent !== size || reply.transferred !== size || reply.size !== size) throw invalid()
-      progress.update(size, size)
-      done = true
-      return
-    }
-    const transferred = reply.transferred
+  const rejected = (reply: Record<string, unknown>) => {
+    const error = rejectedResponse(identity, reply, started)
+    // A preview needs a browser showing this terminal; a kept copy does not.
+    if (reply.reason === 'not-attached')
+      error.message += ' To keep the file instead, run `canvas assets push`.'
+    return error
+  }
+  const begin = (reply: Record<string, unknown>) => {
     if (
-      state !== 'transferring' ||
+      reply.ok !== true ||
+      reply.state !== 'transferring' ||
+      reply.transferred !== 0 ||
+      reply.size !== size
+    )
+      throw invalid()
+    started = true
+    deadline = Date.now() + timeouts.idle
+    progress.update(0, size)
+    wake?.()
+  }
+  const complete = (reply: Record<string, unknown>) => {
+    if (sent !== size || reply.transferred !== size || reply.size !== size) throw invalid()
+    progress.update(size, size)
+    done = true
+  }
+  const advance = (reply: Record<string, unknown>, transferred: unknown) => {
+    if (
+      reply.state !== 'transferring' ||
       'ok' in reply ||
       !Number.isSafeInteger(transferred) ||
       (transferred as number) < acknowledged ||
@@ -152,6 +146,14 @@ async function transferFile(
       deadline = Date.now() + timeouts.idle
       progress.update(acknowledged, size)
     }
+  }
+  const handle = (result: unknown) => {
+    if (!result || typeof result !== 'object' || Array.isArray(result)) throw invalid()
+    const reply = result as Record<string, unknown>
+    if (reply.ok === false) throw rejected(reply)
+    if (!started) return begin(reply)
+    if (reply.ok === true && reply.state === 'completed') return complete(reply)
+    advance(reply, reply.transferred)
   }
   socket.on('data', (chunk: Buffer) => {
     replies += chunk.toString('utf8')
