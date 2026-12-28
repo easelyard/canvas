@@ -357,7 +357,7 @@ export class LiveTerminal {
       view.clipboard.due = data
       return
     }
-    const sending = (view.clipboard = {})
+    const sending: { due?: string } = (view.clipboard = {})
     ws.send({ type: 'clipboard', data }, () => {
       view.clipboard = undefined
       if (sending.due !== undefined && !this.closed && this.canRender(ws))
