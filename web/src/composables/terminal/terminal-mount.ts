@@ -65,14 +65,10 @@ export interface CardView {
 }
 export type TerminalHandle = ReturnType<typeof mountTerminal>
 
-/**
- * Shows a window in a card's host and returns the card's handle on it. The session is created
- * on first use and adopted, screen and connection intact, by whichever card mounts it next.
- */
-export function mountTerminal(
+function startSession(
   host: HTMLElement,
   target: Session['target'],
-  { magnified, mobile }: { magnified: boolean; mobile: boolean },
+  flags: { magnified: boolean; mobile: boolean },
   view: CardView,
   listener: (state: TerminalStatus) => void,
 ) {
@@ -90,8 +86,8 @@ export function mountTerminal(
   session.host = host
   session.viewVisible = true
   session.onScreen = false
-  session.mobile = mobile
-  session.magnified = magnified
+  session.mobile = flags.mobile
+  session.magnified = flags.magnified
   session.resizing = false
   session.cardGrid = view.cardGrid
   session.settings = view.settings
@@ -126,8 +122,11 @@ export function mountTerminal(
   if (!view.closed && !session.connection)
     session.reconnect.resume(liveTerminalMetadata.value.get(target.terminalId) !== null)
   else if (session.state.status === 'connected') session.reconnect.connected()
+  return { session, context, usable, mine, window }
+}
 
-  const mouseDefaults = bindTerminalMouseDefaults(
+function bindRightClick(session: Session, usable: () => boolean) {
+  return bindTerminalMouseDefaults(
     session.surface,
     usable,
     () => session.settings.rightClick,
@@ -149,14 +148,9 @@ export function mountTerminal(
       return true
     },
   )
-  const removeFileInput = bindFileInput(
-    host,
-    session.uploads,
-    (draggingFile) => {
-      if (session.host === host) setState(session, { draggingFile })
-    },
-    (data) => receivePaste(session, data, usable),
-  )
+}
+
+function observeHost(session: Session, host: HTMLElement, window: Window) {
   const observer = new window.ResizeObserver((entries) => {
     const box = entries.at(-1)?.contentRect
     if (session.host !== host || !box) return
@@ -185,7 +179,20 @@ export function mountTerminal(
     refreshReadFocus()
   })
   onScreen.observe(host)
-  session.releaseHost = () => {
+  return { observer, intersection, onScreen }
+}
+
+interface HostCleanup {
+  mouseDefaults: ReturnType<typeof bindTerminalMouseDefaults>
+  removeFileInput: () => void
+  observer: ResizeObserver
+  intersection: IntersectionObserver
+  onScreen: IntersectionObserver
+  listener: (state: TerminalStatus) => void
+}
+
+function releaseHostOf(session: Session, cleanup: HostCleanup) {
+  return () => {
     session.releaseHost = undefined
     session.cancelPresentation?.()
     session.mouse.cancel()
@@ -194,16 +201,218 @@ export function mountTerminal(
     session.clipboard.reset()
     session.desktopInput?.cancel()
     session.painter.detach()
-    mouseDefaults.dispose()
+    cleanup.mouseDefaults.dispose()
     session.keyboardLock?.dispose()
     session.keyboardLock = undefined
-    removeFileInput()
-    observer.disconnect()
-    intersection.disconnect()
-    onScreen.disconnect()
+    cleanup.removeFileInput()
+    cleanup.observer.disconnect()
+    cleanup.intersection.disconnect()
+    cleanup.onScreen.disconnect()
     session.onScreen = false
-    session.listeners.delete(listener)
+    session.listeners.delete(cleanup.listener)
   }
+}
+
+async function paneContextAt(
+  at: {
+    session: Session
+    host: HTMLElement
+    usable: () => boolean
+    target: Session['target']
+    context: ReturnType<typeof apiContext>
+  },
+  x: number,
+  y: number,
+  signal: AbortSignal,
+): Promise<PaneContext | null> {
+  const { session, host, usable, target, context } = at
+  // A screen still on its way to the page has no usable layout yet. A menu asked for in
+  // that moment waits for it, for a second at most, instead of reporting nothing there.
+  const settled = () =>
+    !!session.completion?.layout &&
+    !session.resizing &&
+    !session.state.transitioning &&
+    session.shown === session.mirror.revision
+  for (let frames = 0; !settled() && frames < 60 && !signal.aborted; frames++)
+    await new Promise((resolve) => host.ownerDocument.defaultView?.requestAnimationFrame(resolve))
+  const layout = session.completion?.layout
+  if (!usable() || !layout || !settled() || signal.aborted) return null
+  const rect = session.painter.element.getBoundingClientRect()
+  if (x < rect.left || y < rect.top || x >= rect.right || y >= rect.bottom) return null
+  const point = {
+    ...session.painter.cellAt(x, y),
+    cols: session.mirror.cols,
+    rows: session.mirror.rows,
+    layout,
+  }
+  return (
+    await api<{ pane: PaneContext | null }>(
+      `${windowPath(target)}/pane-context`,
+      { method: 'POST', body: JSON.stringify(point), signal },
+      context,
+    )
+  ).pane
+}
+
+async function paneActionOn(
+  session: Session,
+  usable: () => boolean,
+  target: Session['target'],
+  context: ReturnType<typeof apiContext>,
+  pane: PaneContext,
+  command: PaneAction,
+) {
+  if (!usable()) throw new Error(t('terminal.unavailable'))
+  try {
+    await api(
+      `${windowPath(target)}/pane-action`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ pane: { paneId: pane.paneId, bootId: pane.bootId }, command }),
+      },
+      context,
+    )
+  } catch (reason) {
+    // A refusal the server names by its code is said in the reader's language.
+    throw new Error(transferError(errorMessage(reason)))
+  }
+}
+
+function prepareFilesFor(session: Session, host: HTMLElement) {
+  const revision = session.selectionRevision
+  const finishKeyboard = session.keyboard?.filePicker()
+  let selected = false
+  return {
+    complete(files: File[]) {
+      if (selected) return
+      selected = true
+      const valid = session.host === host && revision === session.selectionRevision
+      finishKeyboard?.(valid)
+      if (!valid || !files.length) return
+      session.uploadUnverified = true
+      session.uploads.enqueue(files)
+      refreshUploads(session)
+    },
+    dispose() {
+      selected = true
+      finishKeyboard?.(false)
+    },
+  }
+}
+
+function cancelMaximizedOn(session: Session, mine: () => boolean) {
+  const presentation = session.state.presentation
+  if (
+    !mine() ||
+    !presentation?.maximized ||
+    presentation.lease === undefined ||
+    !presentation.token ||
+    session.state.presentationCancelling ||
+    !online(session)
+  )
+    return
+  setState(session, { presentationCancelling: true })
+  session.connection!.send({ type: 'presentation-cancel', lease: presentation.lease })
+}
+
+function sendComposerDraft(
+  session: Session,
+  holdInput: () => () => void,
+  composer: string,
+  version: number,
+  offset: number,
+  files: string[],
+) {
+  if (session.state.composerSending) return
+  setState(session, { composerSending: true, composerError: undefined })
+  const name =
+    files.length === 1
+      ? files[0]!
+      : files.length
+        ? t('terminal.upload.files', { count: files.length })
+        : ''
+  // Keystrokes typed while the send runs follow its paste. The hold starts only when the send
+  // itself starts (not while it waits behind another upload) and never outlasts a few seconds.
+  let release: (() => void) | undefined, limit: ReturnType<typeof setTimeout> | undefined
+  const settle = () => {
+    clearTimeout(limit)
+    release?.()
+    release = undefined
+  }
+  session.uploads.enqueueStored(
+    { type: 'composer-send', composer, version, offset },
+    {
+      name,
+      fileCount: files.length,
+      started: () => {
+        release = holdInput()
+        limit = setTimeout(settle, COMPOSER_INPUT_HOLD_MS)
+      },
+      done: (error) => {
+        settle()
+        setState(session, { composerSending: false, composerError: error })
+      },
+    },
+  )
+}
+
+function disposeMount(session: Session) {
+  session.releaseHost?.()
+  session.selectionRevision++
+  session.uploads.invalidate(t('terminal.upload.targetChanged'))
+  session.uploadUnverified = false
+  session.pasteChoice?.abort()
+  endFocusSize(session)
+  session.keyboard?.blur()
+  session.host = undefined
+  // A cached terminal must never keep a dismissed window alive.
+  if (session.surface.ownerDocument !== document) {
+    document.adoptNode(session.surface)
+    session.painter.documentChanged()
+  }
+  syncViewVisibility(session)
+
+  session.magnified = false
+  session.reconnect.pause()
+  if (session.state.status !== 'connected') disconnect(session)
+}
+
+/**
+ * Shows a window in a card's host and returns the card's handle on it. The session is created
+ * on first use and adopted, screen and connection intact, by whichever card mounts it next.
+ */
+export function mountTerminal(
+  host: HTMLElement,
+  target: Session['target'],
+  { magnified, mobile }: { magnified: boolean; mobile: boolean },
+  view: CardView,
+  listener: (state: TerminalStatus) => void,
+) {
+  const { session, context, usable, mine, window } = startSession(
+    host,
+    target,
+    { magnified, mobile },
+    view,
+    listener,
+  )
+  const mouseDefaults = bindRightClick(session, usable)
+  const removeFileInput = bindFileInput(
+    host,
+    session.uploads,
+    (draggingFile) => {
+      if (session.host === host) setState(session, { draggingFile })
+    },
+    (data) => receivePaste(session, data, usable),
+  )
+  const { observer, intersection, onScreen } = observeHost(session, host, window)
+  session.releaseHost = releaseHostOf(session, {
+    mouseDefaults,
+    removeFileInput,
+    observer,
+    intersection,
+    onScreen,
+    listener,
+  })
   syncViewVisibility(session)
   schedulePresentation(session)
 
@@ -238,50 +447,10 @@ export function mountTerminal(
     },
     /** The pane under a viewport point, once the screen that shows it has settled. */
     async paneContext(x: number, y: number, signal: AbortSignal): Promise<PaneContext | null> {
-      // A screen still on its way to the page has no usable layout yet. A menu asked for in
-      // that moment waits for it, for a second at most, instead of reporting nothing there.
-      const settled = () =>
-        !!session.completion?.layout &&
-        !session.resizing &&
-        !session.state.transitioning &&
-        session.shown === session.mirror.revision
-      for (let frames = 0; !settled() && frames < 60 && !signal.aborted; frames++)
-        await new Promise((resolve) =>
-          host.ownerDocument.defaultView?.requestAnimationFrame(resolve),
-        )
-      const layout = session.completion?.layout
-      if (!usable() || !layout || !settled() || signal.aborted) return null
-      const rect = session.painter.element.getBoundingClientRect()
-      if (x < rect.left || y < rect.top || x >= rect.right || y >= rect.bottom) return null
-      const point = {
-        ...session.painter.cellAt(x, y),
-        cols: session.mirror.cols,
-        rows: session.mirror.rows,
-        layout,
-      }
-      return (
-        await api<{ pane: PaneContext | null }>(
-          `${windowPath(target)}/pane-context`,
-          { method: 'POST', body: JSON.stringify(point), signal },
-          context,
-        )
-      ).pane
+      return paneContextAt({ session, host, usable, target, context }, x, y, signal)
     },
     async paneAction(pane: PaneContext, command: PaneAction) {
-      if (!usable()) throw new Error(t('terminal.unavailable'))
-      try {
-        await api(
-          `${windowPath(target)}/pane-action`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ pane: { paneId: pane.paneId, bootId: pane.bootId }, command }),
-          },
-          context,
-        )
-      } catch (reason) {
-        // A refusal the server names by its code is said in the reader's language.
-        throw new Error(transferError(errorMessage(reason)))
-      }
+      return paneActionOn(session, usable, target, context, pane, command)
     },
     focus(options: { keyboard?: boolean } = {}) {
       if (mine()) focusTerminal(session, options.keyboard)
@@ -323,40 +492,10 @@ export function mountTerminal(
       sendTerminalKey(session, key, modifiers)
     },
     prepareFiles() {
-      if (!mine()) return
-      const revision = session.selectionRevision
-      const finishKeyboard = session.keyboard?.filePicker()
-      let selected = false
-      return {
-        complete(files: File[]) {
-          if (selected) return
-          selected = true
-          const valid = session.host === host && revision === session.selectionRevision
-          finishKeyboard?.(valid)
-          if (!valid || !files.length) return
-          session.uploadUnverified = true
-          session.uploads.enqueue(files)
-          refreshUploads(session)
-        },
-        dispose() {
-          selected = true
-          finishKeyboard?.(false)
-        },
-      }
+      if (mine()) return prepareFilesFor(session, host)
     },
     cancelMaximized() {
-      const presentation = session.state.presentation
-      if (
-        !mine() ||
-        !presentation?.maximized ||
-        presentation.lease === undefined ||
-        !presentation.token ||
-        session.state.presentationCancelling ||
-        !online(session)
-      )
-        return
-      setState(session, { presentationCancelling: true })
-      session.connection!.send({ type: 'presentation-cancel', lease: presentation.lease })
+      cancelMaximizedOn(session, mine)
     },
     readText(signal: AbortSignal) {
       return readWindowText(windowPath(target), () => shownScreen(target), context, signal)
@@ -377,37 +516,7 @@ export function mountTerminal(
     holdInput,
     /** Deliver the stored draft version the user saw; Canvas streams its files to the native inbox. */
     sendComposer(composer: string, version: number, offset: number, files: string[]) {
-      if (session.state.composerSending) return
-      setState(session, { composerSending: true, composerError: undefined })
-      const name =
-        files.length === 1
-          ? files[0]!
-          : files.length
-            ? t('terminal.upload.files', { count: files.length })
-            : ''
-      // Keystrokes typed while the send runs follow its paste. The hold starts only when the send
-      // itself starts (not while it waits behind another upload) and never outlasts a few seconds.
-      let release: (() => void) | undefined, limit: ReturnType<typeof setTimeout> | undefined
-      const settle = () => {
-        clearTimeout(limit)
-        release?.()
-        release = undefined
-      }
-      session.uploads.enqueueStored(
-        { type: 'composer-send', composer, version, offset },
-        {
-          name,
-          fileCount: files.length,
-          started: () => {
-            release = holdInput()
-            limit = setTimeout(settle, COMPOSER_INPUT_HOLD_MS)
-          },
-          done: (error) => {
-            settle()
-            setState(session, { composerSending: false, composerError: error })
-          },
-        },
-      )
+      sendComposerDraft(session, holdInput, composer, version, offset, files)
     },
     /** The window is gone. */
     closed: () => session.state.status === 'closed',
@@ -420,25 +529,7 @@ export function mountTerminal(
       session.reconnect.restart()
     },
     dispose() {
-      if (session.host !== host) return
-      session.releaseHost?.()
-      session.selectionRevision++
-      session.uploads.invalidate(t('terminal.upload.targetChanged'))
-      session.uploadUnverified = false
-      session.pasteChoice?.abort()
-      endFocusSize(session)
-      session.keyboard?.blur()
-      session.host = undefined
-      // A cached terminal must never keep a dismissed window alive.
-      if (session.surface.ownerDocument !== document) {
-        document.adoptNode(session.surface)
-        session.painter.documentChanged()
-      }
-      syncViewVisibility(session)
-
-      session.magnified = false
-      session.reconnect.pause()
-      if (session.state.status !== 'connected') disconnect(session)
+      if (session.host === host) disposeMount(session)
     },
   }
 }
