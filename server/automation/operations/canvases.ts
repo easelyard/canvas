@@ -141,7 +141,10 @@ export const canvases = {
         }
         return resizing
       }
-      const verify = (now: number, resizing: Map<string, boolean>) => {
+      const verify = (
+        now: ReturnType<OperationRequest['current']>,
+        resizing: Map<string, boolean>,
+      ) => {
         for (const [id, once] of resizing) {
           const policy = records.decision(now, 'terminals.resize', id)
           if (!store.directory.find(id) || policy === 'deny' || (policy === 'ask' && !once))

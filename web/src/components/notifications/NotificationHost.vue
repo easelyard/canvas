@@ -32,7 +32,8 @@ function caretRect(element: Element) {
   if (element.matches('input, textarea')) return element.getBoundingClientRect()
 }
 
-function outsideCaret(caret: DOMRect, area: DOMRect, line: number) {
+type CaretRect = { left: number; right: number; top: number; bottom: number }
+function outsideCaret(caret: CaretRect, area: CaretRect, line: number) {
   return (
     caret.right + line < area.left ||
     caret.left > area.right ||

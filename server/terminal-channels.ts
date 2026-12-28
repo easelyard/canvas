@@ -241,7 +241,7 @@ export interface Recipient {
 
 type OpenChannel = (channel: TerminalChannel, terminalId: string) => void
 
-function parseFrame(bytes: unknown): Record<string, unknown> | undefined {
+function parseFrame(bytes: { toString(): string }): Record<string, unknown> | undefined {
   try {
     const message = JSON.parse(bytes.toString())
     return message && typeof message === 'object' ? message : undefined
@@ -351,7 +351,7 @@ function receiveFrame(
   channels: Map<number, TerminalChannel>,
   socketName: ReturnType<typeof logIdentifier>,
   open: OpenChannel,
-  bytes: unknown,
+  bytes: { toString(): string },
 ) {
   const message = parseFrame(bytes)
   if (!message) return

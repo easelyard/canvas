@@ -268,7 +268,7 @@ export class Presence {
 
 function nextView(
   previous: DeviceView | undefined,
-  view: DeviceView | undefined,
+  view: DeviceReport['view'],
   interaction: DeviceReport['interaction'],
 ) {
   if (!view) return undefined

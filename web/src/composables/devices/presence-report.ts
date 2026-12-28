@@ -23,7 +23,7 @@ export function usePresenceReport(scene: CanvasScene) {
     if (pip.type === 'asset') return pip.asset.name
     return workspace.terminalFor(pip.id)?.window.name
   }
-  function shownCard(id: string, kind: string | undefined, name: string | undefined) {
+  function shownCard(id: string | undefined, kind: string | undefined, name: string | undefined) {
     if (!id || !kind || !['terminal', 'note', 'asset'].includes(kind)) return undefined
     return { id, kind: kind as 'terminal' | 'note' | 'asset', name: name?.slice(0, 500) }
   }

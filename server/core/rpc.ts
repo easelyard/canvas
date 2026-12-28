@@ -74,17 +74,21 @@ function validCore(core: unknown): boolean {
   )
 }
 function validHello(hello: unknown): hello is CoreHello {
+  if (
+    !object(hello) ||
+    hello.generation !== 1 ||
+    hello.framed !== true ||
+    !validCore(hello.core) ||
+    typeof hello.version !== 'string' ||
+    !/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/u.test(hello.version) ||
+    !strings(hello.methods) ||
+    !strings(hello.features)
+  )
+    return false
+  const { methods, features } = hello
   return (
-    object(hello) &&
-    hello.generation === 1 &&
-    hello.framed === true &&
-    validCore(hello.core) &&
-    typeof hello.version === 'string' &&
-    /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/u.test(hello.version) &&
-    strings(hello.methods) &&
-    strings(hello.features) &&
-    REQUIRED_FEATURES.every((feature) => hello.features.includes(feature)) &&
-    REQUIRED_METHODS.every((method) => hello.methods.includes(method))
+    REQUIRED_FEATURES.every((feature) => features.includes(feature)) &&
+    REQUIRED_METHODS.every((method) => methods.includes(method))
   )
 }
 

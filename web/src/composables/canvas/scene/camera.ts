@@ -34,6 +34,8 @@ import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
 import { isCard, nodeBounds, type GraphNode } from './nodes.ts'
 import type { CanvasScene } from './scene.ts'
 
+type FrameArea = { width: number; height: number }
+
 /**
  * Where the canvas is looking: restoring a view, following the user, and fitting cards.
  *
@@ -243,7 +245,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   async function moveCamera(
     target: CanvasTarget,
     node: GraphNode | undefined,
-    area: Rect,
+    area: FrameArea,
     animate: boolean,
   ) {
     if (target.page && node) {
@@ -360,7 +362,11 @@ export function useCanvasCamera(scene: CanvasScene) {
   const hasTarget = (request: CanvasRequest) =>
     !!(request.fitNodeId || request.region || request.page)
   // A shared terminal already has a position. Align it before the first paint.
-  async function initialAnchor(anchor: CanvasAnchor, anchored: GraphNode, area: Rect | undefined) {
+  async function initialAnchor(
+    anchor: CanvasAnchor,
+    anchored: GraphNode,
+    area: FrameArea | undefined,
+  ) {
     if (area && flow.viewportInitialized.value) {
       await setViewport(anchoredViewport(anchor, anchored.position))
       return true
@@ -371,7 +377,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     request: CanvasRequest | undefined,
     instance: string,
     id: string,
-    area: Rect,
+    area: FrameArea,
     animate: boolean,
   ) {
     const own = scene.route.current()
@@ -417,7 +423,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     request: CanvasRequest | undefined,
     instance: string,
     id: string,
-    area: Rect,
+    area: FrameArea,
     animate: boolean,
     current: () => boolean,
   ) {
