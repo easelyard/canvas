@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FONT_CATALOG, contentFontCss, fontChain } from './font-catalog.ts'
+import { FONT_CATALOG, contentFontCss, fontChain, fontFeatures } from './font-catalog.ts'
 
 test('all known fallback combinations use exact half-width advances; local fonts retain their own metrics', () => {
   for (const primary of FONT_CATALOG) {
@@ -20,4 +20,27 @@ test('all known fallback combinations use exact half-width advances; local fonts
   const local = fontChain({ stack: [{ family: 'Local Font' }, ...FONT_CATALOG], ligatures: false })
   assert(local.every((font) => font.sizeAdjust === undefined))
   assert.equal(local[0]!.family, 'Local Font')
+})
+
+test('Maple slices declare their ranges and the Normal entry selects its design with features', () => {
+  const maple = FONT_CATALOG.find((font) => font.family === 'Maple Mono NF CN')!
+  const normal = FONT_CATALOG.find((font) => font.family === 'Maple Mono Normal NF CN')!
+  assert.deepEqual(normal.faces, maple.faces)
+  assert.equal(maple.features, undefined)
+  assert.equal(
+    normal.features,
+    '"cv01" 1, "cv02" 1, "cv61" 1, "cv62" 1, "cv33" 1, "cv34" 1, "cv35" 1, "cv36" 1',
+  )
+  const css = contentFontCss((file) => `/src/assets/fonts/${file}`)
+  for (const face of maple.faces) assert(css.includes(`unicode-range:${face.unicodeRange};`))
+  assert.deepEqual(
+    maple.faces.map((face) => face.onDemand ?? false),
+    maple.faces.map((_, index) => index % 3 !== 0),
+    'only the text slice of each style is loaded before content renders',
+  )
+  assert.equal(
+    fontFeatures(false, normal.features),
+    `"calt" 0, "liga" 0, "dlig" 0, ${normal.features}`,
+  )
+  assert.equal(fontFeatures(true), '"calt" 1, "liga" 1')
 })

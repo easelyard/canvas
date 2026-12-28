@@ -427,9 +427,7 @@ export class CellPainter {
     style.fontFamily = options.family
     style.fontSize = `${options.size}px`
     style.fontVariantLigatures = options.ligatures ? 'normal' : 'none'
-    style.fontFeatureSettings = options.ligatures
-      ? '"calt" 1, "liga" 1'
-      : '"calt" 0, "liga" 0, "dlig" 0'
+    style.fontFeatureSettings = options.features
     style.letterSpacing = `${font.spacing}px`
     style.setProperty('--tg-h', `${unitsToCss(Math.round(font.height * font.units), font.units)}px`)
     style.setProperty(

@@ -68,7 +68,7 @@ function copy() {
       </div>
       <span class="min-w-0 py-1.5" :title="item.path">
         <span
-          class="font-(family-name:--content-font-family) block truncate text-sm text-highlighted"
+          class="font-(family-name:--content-font-family) [font-feature-settings:var(--content-font-features)] block truncate text-sm text-highlighted"
         >
           {{ name }}
         </span>
@@ -91,7 +91,7 @@ function copy() {
     >
       <span class="min-w-0 flex-1">
         <span
-          class="font-(family-name:--content-font-family) block truncate text-sm text-highlighted"
+          class="font-(family-name:--content-font-family) [font-feature-settings:var(--content-font-features)] block truncate text-sm text-highlighted"
         >
           {{ item.label }}
         </span>

@@ -246,6 +246,9 @@ onBeforeUnmount(() => {
   font-size: var(--text-xs);
 }
 /* The player's `canvas` theme: Canvas's terminal colours, read by the player from these. */
+.cast-player :deep(div.ap-term) {
+  font-feature-settings: var(--content-font-features);
+}
 .cast-player :deep(.ap-player.asciinema-player-theme-canvas) {
   --term-color-foreground: var(--cast-foreground);
   --term-color-background: var(--cast-background);

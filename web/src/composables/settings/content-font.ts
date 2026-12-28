@@ -39,7 +39,11 @@ export function applyContentFont(settings: GlobalSettings['contentFont']) {
       '--content-font-features': presentation.features,
     }
     appliedContentFont.value = config.stack[0]?.family || ''
-    setTerminalFont({ family: presentation.family, ligatures: config.ligatures })
+    setTerminalFont({
+      family: presentation.family,
+      ligatures: config.ligatures,
+      features: presentation.features,
+    })
     contentFontReady.value = true
   }
   void ensureContentFont(config, apply).then(apply, (reason) => {

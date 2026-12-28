@@ -11,6 +11,8 @@ export interface CellFontOptions {
   /** A multiple of the font's own height. */
   lineHeight: number
   ligatures: boolean
+  /** CSS font-feature-settings for the text, including any family-specific features. */
+  features: string
 }
 
 /** Everything measured for one font at one layout ratio; painters share it. */
@@ -22,6 +24,11 @@ export interface CellFont extends CellGeometry, RowFont {
 }
 
 const fonts = new Map<string, CellFont>()
+
+/** A font slice finished loading: measured advances may now differ from the fallback's. */
+export function clearFontMeasurements() {
+  fonts.clear()
+}
 // Characters of different shapes: a face in which they advance alike is monospace.
 const SAMPLE = 'iW@. '
 

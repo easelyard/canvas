@@ -9,6 +9,7 @@ import {
   type TerminalGrid,
 } from '../../utils/terminal/terminal-geometry.ts'
 import { normalizeContentZoom } from '../canvas/content-zoom.ts'
+import { fontFeatures } from '../../utils/settings/font-catalog.ts'
 import type { CellFontOptions } from '../../utils/terminal/cell-font.ts'
 import { takenOver, online, paused, sessions, setState, type Session } from './terminal-session.ts'
 
@@ -198,7 +199,7 @@ export function setTerminalTheme(mode: TerminalMode, appearance: TerminalMode) {
 }
 
 // The content font every terminal shows; the app loads it before any terminal mounts.
-let contentFont = { family: 'monospace', ligatures: false }
+let contentFont = { family: 'monospace', ligatures: false, features: fontFeatures(false) }
 /** The size terminal text has wherever it is shown unzoomed: a card, and a recording played back. */
 export const terminalTextSize = 12
 const fontSize = (session: Session, zoom: number) =>
@@ -217,7 +218,12 @@ function applyFont(session: Session, size: number) {
   present(session)
 }
 export function setTerminalFont(font: typeof contentFont) {
-  if (font.family === contentFont.family && font.ligatures === contentFont.ligatures) return
+  if (
+    font.family === contentFont.family &&
+    font.ligatures === contentFont.ligatures &&
+    font.features === contentFont.features
+  )
+    return
   contentFont = font
   for (const session of sessions.values()) applyFont(session, session.fontSize)
 }

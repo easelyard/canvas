@@ -83,10 +83,8 @@ test('a failed face retries alone at its immutable URL; successful native styles
   await loader.load(primary)
   assert.equal(loader.available(primary), true)
   assert.equal(created.length, 5)
-  assert.equal(
-    created[4]!.source,
-    `url(${JSON.stringify(url(primary.bundled!.faces[1]!.file))}) format("woff2")`,
-  )
+  const bold = primary.bundled!.faces.filter((face) => !face.onDemand)[1]!
+  assert.equal(created[4]!.source, `url(${JSON.stringify(url(bold.file))}) format("woff2")`)
   assert(created.every(({ face }) => face.calls === 1))
   await loader.load(primary)
   assert.equal(created.length, 5)
@@ -185,4 +183,27 @@ test('an optional failure preserves the usable primary and can recover on the ne
   await setImmediate()
   assert.equal(loader.available(chain[1]!), true)
   assert.equal(ready, 1)
+})
+test('readiness waits only for the text slices; icon and CJK slices load on demand', async () => {
+  const primary = chain[0]!
+  const created: { source: string; descriptors: FontFaceDescriptors }[] = []
+  const loader = createFontLoader({
+    fonts: new Set() as unknown as FontFaceSet,
+    url,
+    timeoutError,
+    createFace: (family, source, descriptors) => {
+      created.push({ source, descriptors })
+      return new Face(family, descriptors.style!, descriptors.weight!) as unknown as FontFace
+    },
+  })
+  await loader.load(primary)
+  assert.equal(loader.available(primary), true)
+  const files = created.map(({ source }) => /assets\/maple-(.+?)-A1b2C3d4\.woff2/.exec(source)![1]!)
+  assert.deepEqual(files.sort(), [
+    'bold-italic-text.woff2',
+    'bold-text.woff2',
+    'italic-text.woff2',
+    'regular-text.woff2',
+  ])
+  assert(created.every(({ descriptors }) => descriptors.unicodeRange === 'U+0000-2E7F'))
 })

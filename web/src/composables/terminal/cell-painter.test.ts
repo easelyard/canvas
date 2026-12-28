@@ -218,7 +218,13 @@ function runs(pieces: Piece[]): CellRun[] {
 }
 const line = (text: string, style = 0): CellRun[] => runs([{ style, text }])
 const options = (extra: Partial<CellPainterOptions> = {}): CellPainterOptions => ({
-  font: { family: 'monospace', size: 14, lineHeight: 1, ligatures: false },
+  font: {
+    family: 'monospace',
+    size: 14,
+    lineHeight: 1,
+    ligatures: false,
+    features: '"calt" 0, "liga" 0, "dlig" 0',
+  },
   theme: {
     foreground: 0xd5d7dd,
     background: 0x111317,
@@ -408,7 +414,13 @@ test('a new size keeps the rows it can and a new table replaces the old', (t) =>
 
 test('fonts are measured once, however many painters and paints', (t) => {
   const dom = page(t)
-  const font = { family: 'once', size: 14, lineHeight: 1, ligatures: false }
+  const font = {
+    family: 'once',
+    size: 14,
+    lineHeight: 1,
+    ligatures: false,
+    features: '"calt" 0, "liga" 0, "dlig" 0',
+  }
   const mounted = Array.from({ length: 40 }, () => mount(dom.body, { font }))
   const wide = runs([{ style: 0, text: ['中', '文'], wide: true }])
   for (const { frame } of mounted) frame([line('plain ascii'), wide])
@@ -419,6 +431,19 @@ test('fonts are measured once, however many painters and paints', (t) => {
   dom.frame()
   assert.equal(dom.measured.length, first)
   for (const { painter } of mounted) painter.dispose()
+})
+
+test('terminal text applies the combined font feature settings', (t) => {
+  const dom = page(t)
+  const features = '"calt" 0, "liga" 0, "dlig" 0, "cv01" 1'
+  const { painter, frame } = mount(dom.body, {
+    font: { family: 'monospace', size: 14, lineHeight: 1, ligatures: false, features },
+  })
+  frame([line('a')])
+  dom.frame()
+  assert.equal(fake(painter.element).style.fontFeatureSettings, features)
+  assert.equal(fake(painter.element).style.fontVariantLigatures, 'none')
+  painter.dispose()
 })
 
 test('rows are whole device pixels at a fractional ratio', (t) => {

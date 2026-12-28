@@ -18,7 +18,7 @@ export function createFontLoader(options: FontLoaderOptions) {
     ((family, source, descriptors) => new FontFace(family, source, descriptors))
 
   function loadFace(font: ResolvedFont, source: ContentFontFace): Promise<FontFace> {
-    const key = `${font.family}/${source.style}/${source.weight}`
+    const key = `${font.family}/${source.file}`
     const existing = requests.get(key)
     if (existing) return existing
     // A rejected FontFace cannot be retried. Replace only that face, retaining
@@ -31,6 +31,7 @@ export function createFontLoader(options: FontLoaderOptions) {
       {
         style: source.style,
         weight: source.weight,
+        ...(source.unicodeRange ? { unicodeRange: source.unicodeRange } : {}),
         ...(font.sizeAdjust ? { sizeAdjust: font.sizeAdjust } : {}),
       },
     )
@@ -53,8 +54,10 @@ export function createFontLoader(options: FontLoaderOptions) {
     if (!font.bundled || ready.has(font.family)) return
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
+      // Only the text slices hold readiness; the others load through their unicode-range.
+      const faces = font.bundled.faces.filter((face) => !face.onDemand)
       await Promise.race([
-        Promise.all(font.bundled.faces.map((face) => loadFace(font, face))),
+        Promise.all(faces.map((face) => loadFace(font, face))),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(options.timeoutError()), options.timeout ?? 45_000)
         }),

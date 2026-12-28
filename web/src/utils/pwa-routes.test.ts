@@ -20,7 +20,7 @@ test('API, private-document and capture URLs never get the shell fallback or a r
     '/api/forward/id/',
     '/api/terminal',
     '/prefix/api/events',
-    '/fonts/maple/regular.woff2',
+    '/fonts/maple/regular-text.woff2',
     '/private-document',
   ])
     assert(!shellNavigation.test(path), path)

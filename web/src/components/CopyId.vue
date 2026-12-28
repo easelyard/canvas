@@ -44,6 +44,7 @@ const label = computed(() => providedLabel ?? t('common.copyId'))
 .copy-id code {
   overflow: hidden;
   font-family: var(--content-font-family);
+  font-feature-settings: var(--content-font-features);
   font-size: var(--text-xs);
   text-overflow: ellipsis;
 }

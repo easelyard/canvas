@@ -4,6 +4,10 @@ export interface ContentFontFace {
   file: string
   weight: string
   style: 'normal' | 'italic'
+  /** The characters this face draws; absent for a font that is one file. */
+  unicodeRange?: string
+  /** A slice fetched only when rendered text needs it. */
+  onDemand?: true
 }
 export interface ContentFontCatalogEntry {
   family: string
@@ -11,15 +15,54 @@ export interface ContentFontCatalogEntry {
   /** Native half-width advance divided by units per em, not average glyph width. */
   latinAdvance: number
   faces: readonly ContentFontFace[]
+  /** OpenType features that give the family its chosen design. */
+  features?: string
 }
 
-function staticFaces(directory: string): ContentFontFace[] {
-  return [
-    { file: `${directory}/regular.woff2`, weight: '400', style: 'normal' },
-    { file: `${directory}/bold.woff2`, weight: '700', style: 'normal' },
-    { file: `${directory}/italic.woff2`, weight: '400', style: 'italic' },
-    { file: `${directory}/bold-italic.woff2`, weight: '700', style: 'italic' },
-  ]
+export interface ContentFontSlice {
+  suffix: string
+  unicodeRange: string
+  onDemand?: true
+}
+
+/** The four static styles every Maple family ships. */
+export const MAPLE_STYLES = [
+  { name: 'regular', weight: '400', style: 'normal' },
+  { name: 'bold', weight: '700', style: 'normal' },
+  { name: 'italic', weight: '400', style: 'italic' },
+  { name: 'bold-italic', weight: '700', style: 'italic' },
+] as const
+
+/**
+ * Maple's text, icon and CJK glyphs in separate WOFF2 slices: the text slice loads before content
+ * renders, and the other two load only when rendered text falls in their range.
+ */
+export const MAPLE_SLICES: readonly ContentFontSlice[] = [
+  { suffix: 'text', unicodeRange: 'U+0000-2E7F' },
+  { suffix: 'icons', unicodeRange: 'U+E000-F8FF, U+1F000-1FFFF, U+F0000-10FFFF', onDemand: true },
+  { suffix: 'cjk', unicodeRange: 'U+2E80-D7FF, U+F900-FFFF', onDemand: true },
+]
+
+/** Character variants that turn Maple's base forms into the Normal design. */
+const MAPLE_NORMAL_FEATURES =
+  '"cv01" 1, "cv02" 1, "cv61" 1, "cv62" 1, "cv33" 1, "cv34" 1, "cv35" 1, "cv36" 1'
+
+function slicedFaces(directory: string): ContentFontFace[] {
+  return MAPLE_STYLES.flatMap(({ name, weight, style }) =>
+    MAPLE_SLICES.map((slice) => ({
+      file: `${directory}/${name}-${slice.suffix}.woff2`,
+      weight,
+      style,
+      unicodeRange: slice.unicodeRange,
+      ...(slice.onDemand ? { onDemand: true as const } : {}),
+    })),
+  )
+}
+
+/** CSS font-feature-settings: the ligature switch, followed by the family's own features. */
+export function fontFeatures(ligatures: boolean, features?: string): string {
+  const settings = ligatures ? '"calt" 1, "liga" 1' : '"calt" 0, "liga" 0, "dlig" 0'
+  return features ? `${settings}, ${features}` : settings
 }
 
 /** One catalog supplies the font picker, asset declarations and terminal metrics. */
@@ -28,13 +71,14 @@ export const FONT_CATALOG: readonly ContentFontCatalogEntry[] = [
     family: 'Maple Mono NF CN',
     cssFamily: 'Canvas Maple Mono NF CN',
     latinAdvance: 600 / 1000,
-    faces: staticFaces('maple'),
+    faces: slicedFaces('maple'),
   },
   {
     family: 'Maple Mono Normal NF CN',
     cssFamily: 'Canvas Maple Mono Normal NF CN',
     latinAdvance: 600 / 1000,
-    faces: staticFaces('maple-normal'),
+    faces: slicedFaces('maple'),
+    features: MAPLE_NORMAL_FEATURES,
   },
   {
     family: 'Cascadia Code PL',
@@ -112,7 +156,7 @@ export function contentFontCss(assetUrl: (file: string) => string): string {
       const resolved = resolveFont(font, advance)
       return font.faces.map(
         (face) =>
-          `@font-face{font-family:${quoteFamily(resolved.family)};src:url(${JSON.stringify(assetUrl(face.file))}) format("woff2");font-weight:${face.weight};font-style:${face.style};font-display:swap;${resolved.sizeAdjust ? `size-adjust:${resolved.sizeAdjust};` : ''}}`,
+          `@font-face{font-family:${quoteFamily(resolved.family)};src:url(${JSON.stringify(assetUrl(face.file))}) format("woff2");font-weight:${face.weight};font-style:${face.style};font-display:swap;${face.unicodeRange ? `unicode-range:${face.unicodeRange};` : ''}${resolved.sizeAdjust ? `size-adjust:${resolved.sizeAdjust};` : ''}}`,
       )
     }),
   ).join('\n')

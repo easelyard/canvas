@@ -1,5 +1,5 @@
 import type { ContentFontSettings, TerminalCell } from '../../../../shared/settings.ts'
-import { fontChain, quoteFamily } from './font-catalog.ts'
+import { fontChain, fontFeatures, quoteFamily } from './font-catalog.ts'
 import { createFontLoader } from './font-loading.ts'
 import { measureCellFont } from '../terminal/cell-font.ts'
 import { t } from '../../plugins/i18n.ts'
@@ -21,14 +21,11 @@ export function shareContentFonts(target: FontFaceSet) {
 }
 
 export function buildFontPresentation(settings: ContentFontSettings): FontPresentation {
+  const usable = fontChain(settings).filter((font) => !font.bundled || loader?.available(font))
   return {
     // A newly ready fallback changes the actual family chain, and with it the terminal's cell.
-    family:
-      fontChain(settings)
-        .filter((font) => !font.bundled || loader?.available(font))
-        .map((font) => quoteFamily(font.family))
-        .join(', ') || 'monospace',
-    features: settings.ligatures ? '"calt" 1, "liga" 1' : '"calt" 0, "liga" 0, "dlig" 0',
+    family: usable.map((font) => quoteFamily(font.family)).join(', ') || 'monospace',
+    features: fontFeatures(settings.ligatures, usable[0]?.bundled?.features),
   }
 }
 
@@ -61,9 +58,11 @@ export async function measureTerminalCell(settings: ContentFontSettings): Promis
       .filter((font) => font.bundled)
       .map((font) => loader!.load(font)),
   )
+  const presentation = buildFontPresentation(settings)
   const font = measureCellFont(
     {
-      family: buildFontPresentation(settings).family,
+      family: presentation.family,
+      features: presentation.features,
       size: 12,
       lineHeight: 1,
       ligatures: settings.ligatures,

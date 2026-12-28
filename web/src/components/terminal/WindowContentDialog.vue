@@ -149,7 +149,7 @@ async function save(to?: AssetView, replace = false): Promise<void> {
           </strong>
           <span
             v-if="pane.cwd"
-            class="font-(family-name:--content-font-family) min-w-0 truncate"
+            class="font-(family-name:--content-font-family) [font-feature-settings:var(--content-font-features)] min-w-0 truncate"
             :title="pane.cwd"
           >
             {{ pane.cwd }}
