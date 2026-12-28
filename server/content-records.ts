@@ -13,6 +13,7 @@ import type {
   ComposerView,
   StoredFile,
 } from './model.ts'
+import { RequestError } from './errors.ts'
 import type { Store } from './state.ts'
 
 export const CONTENT_SCHEMA = [
@@ -218,7 +219,7 @@ export class ContentRecords {
   updateComposer(target: TerminalRef, content: string): ComposerView {
     const { terminalId } = target
     using transaction = this.store.begin()
-    if (!this.store.directory.find(terminalId)) throw new Error('Window not found')
+    if (!this.store.directory.find(terminalId)) throw new RequestError(404, 'Window not found')
     const current = this.currentComposer(target)
     if (current.content === content) return current
     const { attachments, ...composer } = {

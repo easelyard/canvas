@@ -1,6 +1,7 @@
 // The herdr runtime: its sockets, list, operations and windows.
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
+import { RequestError } from '../errors.ts'
 import type { RuntimeConnection } from '../model.ts'
 import { createHerdrClient } from './client.ts'
 import { PaneTitles, paneTitle, type PaneRecord } from './pane-titles.ts'
@@ -130,7 +131,7 @@ async function requestHerdr(
 
 function name(value: string): string {
   if (!value.trim() || value.length > 100 || /[\x00-\x1f\x7f]/u.test(value))
-    throw new Error('Name must contain 1–100 characters without control characters')
+    throw new RequestError(400, 'Name must contain 1–100 characters without control characters')
   return value.trim()
 }
 

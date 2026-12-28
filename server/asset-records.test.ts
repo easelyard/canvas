@@ -306,7 +306,7 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
         association: { runtimeId: testRuntimeId() },
       })
     ).status,
-    400,
+    404,
     'only an existing Runtime can own an Asset',
   )
   const cleared = await f.request(`/api/assets/${asset.id}`, 'PATCH', { association: null })

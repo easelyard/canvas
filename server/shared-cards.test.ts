@@ -187,7 +187,7 @@ test('a standalone note survives removing its last card until explicitly deleted
   assert.equal((await add()).status, 200)
   assert.equal((await f.request(path, 'DELETE')).status, 200)
   assert.deepEqual(f.store.canvases.get(f.a.id)!.nodes, [])
-  assert.equal((await add()).status, 400)
+  assert.equal((await add()).status, 404)
   assert.equal(f.store.snapshot().unplacedNotes.length, 0)
   assert.equal(f.store.canvases.restoreCard(f.a.id, removed.undo!.token, 'fixture'), undefined)
 })

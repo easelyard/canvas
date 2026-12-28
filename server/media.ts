@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
+import { RequestError } from './errors.ts'
 import { mediaPath } from '../shared/blob-url.ts'
 
 export function contentDisposition(
@@ -131,7 +132,7 @@ export class MediaTickets {
     const size = length === null ? NaN : Number(length)
     if (!Number.isSafeInteger(size) || size < 0) {
       media.body.destroy()
-      throw new Error('Invalid media length')
+      throw new RequestError(400, 'Invalid media length')
     }
     headers.set('Accept-Ranges', 'bytes')
     const applied = applyRange(headers, range, size)

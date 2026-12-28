@@ -19,6 +19,7 @@ import {
   provenanceKinds,
 } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
+import { RequestError } from './errors.ts'
 import type { PlacedCard } from './canvas-records.ts'
 import type { FileOrigin } from './model.ts'
 import type { Store } from './state.ts'
@@ -82,7 +83,7 @@ export function assetPath(value: string): string {
       .split('/')
       .some((part) => !part || part === '.' || part === '..' || Buffer.byteLength(part) > 255)
   )
-    throw new Error(`Invalid Asset path: ${JSON.stringify(value).slice(0, 200)}`)
+    throw new RequestError(400, `Invalid Asset path: ${JSON.stringify(value).slice(0, 200)}`)
   return value
 }
 
@@ -349,11 +350,11 @@ export class AssetRecords {
   private requireBlobs(files: NewFile[]) {
     for (const file of files)
       if (!this.store.contents.hasBlob(file.hash))
-        throw new Error('File content is no longer available')
+        throw new RequestError(400, 'File content is no longer available')
   }
 
   private checkFiles(files: NewFile[]) {
-    if (!files.length) throw new Error('An Asset needs at least one file')
+    if (!files.length) throw new RequestError(400, 'An Asset needs at least one file')
     const seen = new Set<string>()
     const repeated = new Set<string>()
     for (const file of files) {
@@ -378,14 +379,14 @@ export class AssetRecords {
     files: NewFile[]
   }): AssetView {
     this.checkFiles(input.files)
-    if (input.files.length > MAX_ASSET_FILES) throw new Error('Too many files for one Asset')
+    if (input.files.length > MAX_ASSET_FILES) throw new RequestError(400, 'Too many files for one Asset')
     refuseClashes(input.files.map((file) => file.path))
     const id = newId('asset', randomBytes(12)),
       now = Date.now(),
       provenance = this.provenance(input.provenance)
     const name =
       input.name === undefined ? assetDefaultName(input.files) : assetNameValue(input.name)
-    if (!name) throw new Error('Invalid Asset name')
+    if (!name) throw new RequestError(400, 'Invalid Asset name')
     using transaction = this.store.begin()
     this.requireBlobs(input.files)
     // The Asset's provenance is its first files': the write, and a path when it was one file.
@@ -445,7 +446,7 @@ export class AssetRecords {
 
   private live(id: string) {
     const row = this.db.prepare('SELECT * FROM assets WHERE id=? AND deleted_at IS NULL').get(id)
-    if (!row) throw new Error('Asset not found')
+    if (!row) throw new RequestError(404, 'Asset not found')
     return row
   }
 
@@ -491,7 +492,7 @@ export class AssetRecords {
     const taken = paths.filter((path) => present.has(path))
     const added = paths.filter((path) => !present.has(path))
     if (existing.length + added.length > MAX_ASSET_FILES)
-      throw new Error('Too many files for one Asset')
+      throw new RequestError(400, 'Too many files for one Asset')
     if (taken.length && !options.replace) throw new AssetConflict(taken)
     refuseClashes(added, existing)
     let position =
@@ -514,7 +515,7 @@ export class AssetRecords {
       this.db.prepare('UPDATE assets SET description=? WHERE id=?').run(options.description, id)
     if (options.name !== undefined) {
       const name = assetNameValue(options.name)
-      if (!name) throw new Error('Invalid Asset name')
+      if (!name) throw new RequestError(400, 'Invalid Asset name')
       this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
     }
     // Only content makes an Asset unread: a new name or description is not new material.
@@ -573,7 +574,7 @@ export class AssetRecords {
         'SELECT blob_hash, origin_connection_id, origin_connection_key, origin_path FROM asset_versions WHERE asset_id=? AND path=? AND version=?',
       )
       .get(id, path, version)
-    if (!row) throw new Error('Version not found')
+    if (!row) throw new RequestError(404, 'Version not found')
     if (this.current(id, path)?.hash === String(row.blob_hash)) return this.get(id)!
     // A restore is the user's own write, naming the version it brought back; the content keeps
     // where it was read, for previews. The Asset's provenance is untouched.
@@ -596,7 +597,7 @@ export class AssetRecords {
     this.live(id)
     if (patch.name !== undefined) {
       const name = assetNameValue(patch.name)
-      if (!name) throw new Error('Invalid Asset name')
+      if (!name) throw new RequestError(400, 'Invalid Asset name')
       this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
     }
     if (patch.description !== undefined)
@@ -633,7 +634,7 @@ export class AssetRecords {
     if (paths) {
       const wanted = paths.map((path) => assetPath(path.replace(/\/+$/u, '')))
       const missing = wanted.filter((path) => !selected(existing, path).length)
-      if (missing.length) throw new Error(`Not in this Asset: ${missing.join(', ')}`)
+      if (missing.length) throw new RequestError(400, `Not in this Asset: ${missing.join(', ')}`)
       removed = [...new Set(wanted.flatMap((path) => selected(existing, path)))]
     }
     if (removed.length === existing.length) {

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { newId } from '../shared/ids.ts'
 import { connectionKey, type RuntimeConnection } from './model.ts'
 import { serverTime } from './server-time.ts'
+import { RequestError } from './errors.ts'
 import type { Store } from './state.ts'
 
 interface Space {
@@ -46,7 +47,7 @@ export class TerminalDirectory {
 
   require(id: string): TerminalEntry {
     const terminal = this.find(id)
-    if (!terminal) throw new Error('Terminal not found')
+    if (!terminal) throw new RequestError(404, 'Terminal not found')
     return terminal
   }
 
@@ -76,7 +77,7 @@ export class TerminalDirectory {
       id: space.id,
       name: space.name,
       terminals: space.terminals.map(({ id: nativeTabId, name }) => {
-        if (seen.has(nativeTabId)) throw new Error('Duplicate native tab')
+        if (seen.has(nativeTabId)) throw new RequestError(400, 'Duplicate native tab')
         seen.add(nativeTabId)
         return { id: known.get(nativeTabId) ?? this.newId(), nativeTabId, name }
       }),
@@ -101,7 +102,7 @@ export class TerminalDirectory {
     space.terminals.push({ id: nativeTabId, name })
     this.reconcile(runtime, { readAt: serverTime(), spaces })
     const id = this.idOf(runtimeId, nativeTabId)
-    if (!id) throw new Error('Terminal not found')
+    if (!id) throw new RequestError(404, 'Terminal not found')
     return id
   }
 

@@ -1,3 +1,4 @@
+import { RequestError } from '../errors.ts'
 import { log, logging } from '../log.ts'
 import { logIdentifier } from '../../shared/log-line.ts'
 import type { Duplex } from 'node:stream'
@@ -290,7 +291,7 @@ class HerdrClient implements WindowTransport {
       .then(() => {
         if (boot !== this.snapshot?.boot_id)
           throw new Error('Herdr endpoint changed before request delivery')
-        if (valid && !valid()) throw new Error('Pane changed; open its menu again')
+        if (valid && !valid()) throw new RequestError(409, 'Pane changed; open its menu again')
         return this.sendRequest(method, params)
       })
       .finally(() => {
@@ -658,7 +659,7 @@ class HerdrClient implements WindowTransport {
       !!this.snapshot.panes.some(
         (pane) => pane.pane_id === context.paneId && pane.tab_id === this.options.tabId,
       )
-    if (!valid()) return Promise.reject(new Error('Pane changed; open its menu again'))
+    if (!valid()) return Promise.reject(new RequestError(409, 'Pane changed; open its menu again'))
     const pane_id = context.paneId
     if (action.action === 'focus') return this.request('pane.focus', { pane_id }, valid)
     if (action.action === 'rename')

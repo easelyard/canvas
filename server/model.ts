@@ -1,4 +1,5 @@
 // What Canvas stores and shows: the schemas of its records, and the shapes built from them.
+import { RequestError } from './errors.ts'
 import { z } from 'zod'
 import { idPattern, type TerminalRef } from '../shared/ids.ts'
 import { connectionIdentity, transports, type Transport } from '../shared/connection-endpoint.ts'
@@ -62,7 +63,7 @@ export type RuntimeConnection = Runtime & {
 }
 
 export function connectionRuntime(connection: Connection, runtime: Runtime): RuntimeConnection {
-  if (runtime.connectionId !== connection.id) throw new Error('Runtime not found')
+  if (runtime.connectionId !== connection.id) throw new RequestError(404, 'Runtime not found')
   return {
     ...runtime,
     connectionName: connection.name,

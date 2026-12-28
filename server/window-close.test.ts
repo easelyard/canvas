@@ -309,7 +309,7 @@ test('failed and unauthorized native closes preserve references and sizes', asyn
   )
   assert.deepEqual(f.requests, [])
   f.reject()
-  assert.equal((await f.close()).status, 400)
+  assert.equal((await f.close()).status, 500)
   assert.deepEqual(f.store.snapshot(), before)
   assert(f.tabs.some((tab) => tab.tab_id === 'closed'))
 })
@@ -355,7 +355,7 @@ test('a failed or unauthorized pane close and unavailable discovery never remove
     assert.deepEqual(f.requests, [])
     if (failure === 'close') f.reject()
     else f.rejectDiscovery()
-    assert.equal((await f.closePane()).status, failure === 'close' ? 400 : 200)
+    assert.equal((await f.closePane()).status, failure === 'close' ? 500 : 200)
     assert.deepEqual(f.store.snapshot(), before)
   }
 })

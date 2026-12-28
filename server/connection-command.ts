@@ -1,6 +1,7 @@
 // Running commands on a connection: locally or over its SSH target.
 import { execFile } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
+import { RequestError } from './errors.ts'
 import { listenHosts, reachableHost } from './listen.ts'
 import { transports, type RuntimeConnection, type Connection } from './model.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
@@ -9,7 +10,7 @@ import { validateCoreLocation } from './core/endpoint.ts'
 const COMMAND_TIMEOUT = 15_000
 
 export function shellQuote(value: string): string {
-  if (value.includes('\0')) throw new Error('NUL is not allowed in command arguments')
+  if (value.includes('\0')) throw new RequestError(400, 'NUL is not allowed in command arguments')
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
@@ -17,13 +18,13 @@ export function parseSshTarget(target: string): {
   destination: string
   port?: string
 } {
-  if (!target || /[\s\x00-\x1f\x7f]/u.test(target)) throw new Error('Invalid SSH target')
+  if (!target || /[\s\x00-\x1f\x7f]/u.test(target)) throw new RequestError(400, 'Invalid SSH target')
   if (target.startsWith('ssh://')) {
     let url: URL
     try {
       url = new URL(target)
     } catch {
-      throw new Error('Invalid SSH URI')
+      throw new RequestError(400, 'Invalid SSH URI')
     }
     if (
       url.protocol !== 'ssh:' ||
@@ -32,7 +33,7 @@ export function parseSshTarget(target: string): {
       url.search ||
       url.hash
     ) {
-      throw new Error('Use ssh://[user@]host[:port] without passwords or paths')
+      throw new RequestError(400, 'Use ssh://[user@]host[:port] without passwords or paths')
     }
     const user = decodeURIComponent(url.username)
     const host = url.hostname
@@ -41,23 +42,23 @@ export function parseSshTarget(target: string): {
       !/^(?:[a-zA-Z0-9_.-]+|\[[a-fA-F0-9:]+\])$/u.test(host) ||
       host.startsWith('-')
     ) {
-      throw new Error('Invalid SSH host or user')
+      throw new RequestError(400, 'Invalid SSH host or user')
     }
-    if (url.port && (+url.port < 1 || +url.port > 65535)) throw new Error('Invalid SSH port')
+    if (url.port && (+url.port < 1 || +url.port > 65535)) throw new RequestError(400, 'Invalid SSH port')
     return {
       destination: `${user ? `${user}@` : ''}${host}`,
       ...(url.port ? { port: url.port } : {}),
     }
   }
   if (!/^(?:[a-zA-Z0-9_.-]+@)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/u.test(target)) {
-    throw new Error('Use an SSH config alias, user@host, or ssh://[user@]host[:port]')
+    throw new RequestError(400, 'Use an SSH config alias, user@host, or ssh://[user@]host[:port]')
   }
   return { destination: target }
 }
 
 export function validateConnection(connection: Connection | RuntimeConnection): void {
   if (!connection.id || !connection.name || !transports.includes(connection.transport))
-    throw new Error('Invalid connection')
+    throw new RequestError(400, 'Invalid connection')
   if (connection.transport === 'ssh') parseSshTarget(connection.target ?? '')
   if ('runtime' in connection) {
     if (connection.runtime === 'hc') validateCoreLocation(connection)
@@ -69,7 +70,7 @@ export function validateConnection(connection: Connection | RuntimeConnection): 
     connection.sshKnownHostsFile,
   ]) {
     if (value && /[\x00-\x1f\x7f]/u.test(value))
-      throw new Error('Connection values cannot contain control characters')
+      throw new RequestError(400, 'Connection values cannot contain control characters')
   }
 }
 
@@ -110,7 +111,7 @@ export async function editorAuthority(
     }
   }
   // A paired Canvas Connect machine names no SSH address here: only its own people do.
-  if (connection.transport !== 'ssh') throw new Error('The machine has no SSH address to open')
+  if (connection.transport !== 'ssh') throw new RequestError(400, 'The machine has no SSH address to open')
   // Resolve an existing connection's SSH alias and defaults on the Canvas server.
   // Only these three non-secret fields leave this function; identity paths,
   // jump commands and the rest of the client's configuration never enter URLs.
@@ -125,7 +126,7 @@ export async function editorAuthority(
   const user = fields.get('user')
   const port = Number(fields.get('port'))
   if (!hostName || !user || !Number.isInteger(port) || port < 1 || port > 65535)
-    throw new Error('SSH editor address could not be resolved')
+    throw new RequestError(502, 'SSH editor address could not be resolved')
   return { hostName, user, port }
 }
 

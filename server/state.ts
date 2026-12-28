@@ -3,6 +3,7 @@
 // connections and runtimes, and the state every browser holds.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { CanvasError } from '../cli/errors.ts'
+import { RequestError } from './errors.ts'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -211,13 +212,13 @@ export class Store extends EventEmitter {
 
   requireRuntime(runtimeId: string): ResolvedRuntime {
     const resolved = this.resolveRuntime(runtimeId)
-    if (!resolved) throw new Error('Runtime not found')
+    if (!resolved) throw new RequestError(404, 'Runtime not found')
     return resolved
   }
 
   requireConnection(id: string): Connection {
     const connection = this.get<Connection>('connection', id)
-    if (!connection) throw new Error('Connection not found')
+    if (!connection) throw new RequestError(404, 'Connection not found')
     return connection
   }
 

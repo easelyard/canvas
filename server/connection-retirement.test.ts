@@ -95,7 +95,7 @@ for (const method of ['PATCH', 'DELETE'] as const)
       method,
       method === 'PATCH' ? { target: 'ssh://fixture@host-c' } : undefined,
     )
-    assert.equal(concurrent.status, 400)
+    assert.equal(concurrent.status, 409)
     assert.match((await concurrent.json()).error, /already changing/)
     if (method === 'PATCH')
       assert.equal((await request('PATCH', { name: 'Renamed while closing' })).status, 200)
@@ -144,7 +144,7 @@ test('failed connection cleanup retains configuration and releases the retiremen
     method: 'DELETE',
     headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
   })
-  assert.equal(response.status, 400)
+  assert.equal(response.status, 500)
   assert.deepEqual(store.get('connection', connection.id), connection)
   const replacement = entry(manager, key)
   await manager.connect(key, socket())

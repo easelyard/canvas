@@ -9,6 +9,7 @@ import { posix } from 'node:path'
 import { assetPath, type NewFile } from './asset-records.ts'
 import { connectionKey, type Connection } from './model.ts'
 import type { DownloadService } from './downloads.ts'
+import { RequestError } from './errors.ts'
 import type { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 
@@ -86,7 +87,7 @@ export class WindowFileService {
     signal: AbortSignal,
     task: (signal: AbortSignal, current: () => void) => Promise<T>,
   ): Promise<T> {
-    if (!this.options.store.access.hasSession(sessionId)) throw new Error('Please sign in')
+    if (!this.options.store.access.hasSession(sessionId)) throw new RequestError(401, 'Please sign in')
     const runtime = this.options.store.requireRuntime(runtimeId).runtime
     const access = { sessionId, runtimeId, runtimeKey: connectionKey(runtime) }
     if (
@@ -94,7 +95,7 @@ export class WindowFileService {
       [...this.active.values()].filter((item) => item.transfer && item.runtimeId === runtimeId)
         .length >= 4
     )
-      throw new Error('Too many file transfers; try again when one finishes')
+      throw new RequestError(429, 'Too many file transfers; try again when one finishes')
     const controller = new AbortController(),
       abort = () => controller.abort()
     signal.throwIfAborted()
@@ -103,7 +104,7 @@ export class WindowFileService {
     try {
       return await task(controller.signal, () => {
         controller.signal.throwIfAborted()
-        if (!this.valid(access)) throw new Error('Connection changed; scan again')
+        if (!this.valid(access)) throw new RequestError(409, 'Connection changed; scan again')
       })
     } finally {
       signal.removeEventListener('abort', abort)

@@ -209,7 +209,7 @@ test('failed removal/restore writes remain retryable without partial reference c
   f.store.db.exec(
     `CREATE TRIGGER refuse_restore BEFORE UPDATE ON documents WHEN OLD.kind='canvas' AND OLD.id='${f.canvas.id}' BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`,
   )
-  assert.equal((await f.undo(result.undo!.token)).status, 400)
+  assert.equal((await f.undo(result.undo!.token)).status, 500)
   assert(!f.current().nodes.some((node) => node.id === f.draft.id))
   f.store.db.exec('DROP TRIGGER refuse_restore')
   assert.equal((await f.undo(result.undo!.token)).status, 200)

@@ -383,7 +383,7 @@ test('a write without a valid order is refused', async (t) => {
   ] as const
   for (const mark of [undefined, 'page', 'page.x', '.1', 'page.1.2'])
     for (const [path, body] of writes)
-      assert.equal((await f.patch(path, body, mark)).status, 400, `${mark} ${path}`)
+      assert.equal((await f.patch(path, body, mark)).status, 409, `${mark} ${path}`)
   assert.deepEqual([f.note().content, f.note().x], ['A', 0])
 })
 

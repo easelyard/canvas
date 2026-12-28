@@ -1,4 +1,5 @@
 // Connections: their runtimes, web forwarding, readiness and settings.
+import { RequestError } from '../errors.ts'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
@@ -111,7 +112,7 @@ export const connectionsApi = new Hono<AppEnv>()
       await terminals.closeRuntime(id, () => {
         // A rename can complete while the previous endpoint is closing.
         const latest = store.get<Runtime>('runtime', id)
-        if (!latest) throw new Error('Runtime not found')
+        if (!latest) throw new RequestError(404, 'Runtime not found')
         if (updated.name === current.name) updated.name = latest.name
         store.saveRuntime(updated)
       })

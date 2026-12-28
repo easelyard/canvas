@@ -1,4 +1,5 @@
 // What Canvas asks of a runtime, and what it lists: Core and herdr each implement it.
+import { RequestError } from './errors.ts'
 import type { RuntimeConnection } from './model.ts'
 import type { StartWatch } from './runtime-follow.ts'
 import type { WindowTransport } from './transport.ts'
@@ -150,8 +151,8 @@ export function requireSpace(
   windowId?: string,
 ): SpaceSnapshot {
   const space = spaces.find((space) => space.id === spaceId)
-  if (!space) throw new Error('Space no longer exists; refresh the overview')
+  if (!space) throw new RequestError(409, 'Space no longer exists; refresh the overview')
   if (windowId && !space.terminals.some((window) => window.id === windowId))
-    throw new Error('Window no longer belongs to this space; refresh the overview')
+    throw new RequestError(409, 'Window no longer belongs to this space; refresh the overview')
   return space
 }

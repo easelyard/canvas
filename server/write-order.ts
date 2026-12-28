@@ -1,3 +1,4 @@
+import { RequestError } from './errors.ts'
 import { diff } from 'node:util'
 import { divider } from '../shared/sections.ts'
 
@@ -154,7 +155,7 @@ const markPattern = /^([A-Za-z0-9_-]{1,64})\.([1-9]\d{0,14})$/
 /** Read a `Canvas-Write` header: `<page>.<sequence>`. Every ordered write carries one. */
 export function parseWriteMark(header: string | undefined): WriteMark {
   const match = markPattern.exec(header ?? '')
-  if (!match) throw new Error('Invalid write order')
+  if (!match) throw new RequestError(409, 'Invalid write order')
   return { page: match[1]!, sequence: Number(match[2]) }
 }
 

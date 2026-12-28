@@ -181,7 +181,7 @@ test('the pane map route authenticates and names an unpainted window', async (t)
   assert.deepEqual(await response.json(), map)
   map = undefined
   assert.equal((await read()).status, 409)
-  assert.equal((await read('first-session', randomUUID())).status, 400)
+  assert.equal((await read('first-session', randomUUID())).status, 404)
 })
 
 test('a pending pane map is refused after logout or a changed connection', async (t) => {

@@ -4,6 +4,7 @@ import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:f
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { getMimeType } from 'hono/utils/mime'
+import { RequestError } from './errors.ts'
 import type { Attachment, AttachmentContext, FileOrigin, StagedFrom } from './model.ts'
 import type { Store } from './state.ts'
 
@@ -16,7 +17,7 @@ export function safeFilename(value: string): string {
     value === '.' ||
     value === '..'
   )
-    throw new Error('Invalid filename')
+    throw new RequestError(400, 'Invalid filename')
   return value
 }
 
@@ -110,13 +111,13 @@ export class AssetStore {
   }
 
   blobPath(hash: string) {
-    if (!isBlobHash(hash)) throw new Error('Invalid blob')
+    if (!isBlobHash(hash)) throw new RequestError(400, 'Invalid blob')
     return join(this.blobs, hash.slice(0, 2), hash)
   }
 
   /** Starts writing new content; nothing is visible until it is committed. */
   async beginBlob(): Promise<BlobWrite> {
-    if (this.closed) throw new Error('File storage is closed')
+    if (this.closed) throw new RequestError(503, 'File storage is closed')
     await this.initialize()
     const partial = join(this.temporary, `${randomUUID()}.part`)
     const file = await open(
@@ -136,14 +137,14 @@ export class AssetStore {
     }
     return {
       write: async (input) => {
-        if (!open_ || finished) throw new Error('Upload is closed')
+        if (!open_ || finished) throw new RequestError(400, 'Upload is closed')
         const chunk = Buffer.from(input)
         await writeAll(file, chunk, written)
         digest.update(chunk)
         written += chunk.length
       },
       finish: async () => {
-        if (!open_) throw new Error('Upload is closed')
+        if (!open_) throw new RequestError(400, 'Upload is closed')
         if (!finished) {
           await file.sync()
           await file.close()
@@ -152,12 +153,12 @@ export class AssetStore {
         return finished
       },
       commit: async (reference) => {
-        if (!open_) throw new Error('Upload is closed')
-        if (!finished) throw new Error('Upload is not finished')
+        if (!open_) throw new RequestError(400, 'Upload is closed')
+        if (!finished) throw new RequestError(400, 'Upload is not finished')
         const { hash, size } = finished
         try {
           return await this.locked(hash, async () => {
-            if (this.closed) throw new Error('File storage is closed')
+            if (this.closed) throw new RequestError(503, 'File storage is closed')
             const path = this.blobPath(hash)
             const existing = await lstat(path).catch(() => undefined)
             if (existing?.isFile() && existing.size === size) await rm(partial, { force: true })
@@ -193,17 +194,17 @@ export class AssetStore {
     size: number,
     signal?: AbortSignal,
   ): Promise<{ hash: string; size: number }> {
-    if (!Number.isSafeInteger(size) || size < 0) throw new Error('Invalid file size')
+    if (!Number.isSafeInteger(size) || size < 0) throw new RequestError(400, 'Invalid file size')
     const blob = await this.beginBlob()
     try {
       let written = 0
       for await (const chunk of chunks) {
         signal?.throwIfAborted()
         written += chunk.byteLength
-        if (written > size) throw new Error('File transfer exceeded declared length')
+        if (written > size) throw new RequestError(400, 'File transfer exceeded declared length')
         await blob.write(chunk)
       }
-      if (written !== size) throw new Error('File transfer ended before declared length')
+      if (written !== size) throw new RequestError(400, 'File transfer ended before declared length')
       await blob.finish()
       signal?.throwIfAborted()
       return await blob.commit((hash, size) => {
@@ -241,25 +242,25 @@ export class AssetStore {
   /** An attachment upload: one blob with a filename, owned by a note, a composer or a download. */
   async begin(input: { filename: string; size: number }): Promise<AttachmentUpload> {
     const filename = safeFilename(input.filename)
-    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new Error('Invalid file size')
+    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new RequestError(400, 'Invalid file size')
     const blob = await this.beginBlob()
     let written = 0
     return {
       write: async (chunk) => {
         if (written + chunk.byteLength > input.size)
-          throw new Error('File transfer exceeded declared length')
+          throw new RequestError(400, 'File transfer exceeded declared length')
         await blob.write(chunk)
         written += chunk.byteLength
       },
       complete: async (context, signal) => {
-        if (written !== input.size) throw new Error('File transfer ended before declared length')
+        if (written !== input.size) throw new RequestError(400, 'File transfer ended before declared length')
         try {
           signal?.throwIfAborted()
           await blob.finish()
           signal?.throwIfAborted()
           return await blob.commit((hash, size) => {
             signal?.throwIfAborted()
-            if (this.closed) throw new Error('Upload is closed')
+            if (this.closed) throw new RequestError(400, 'Upload is closed')
             const attachment: Attachment = {
               id: randomUUID(),
               filename,
@@ -271,7 +272,7 @@ export class AssetStore {
             }
             if ('staged' in context) this.stage(attachment, context.origin, context.staged)
             else if (!this.store.contents.commitAttachment(attachment, context))
-              throw new Error('File destination no longer exists')
+              throw new RequestError(409, 'File destination no longer exists')
             return attachment
           })
         } catch (error) {

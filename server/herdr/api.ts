@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
+import { RequestError } from '../errors.ts'
 import type { Duplex } from 'node:stream'
 import { jsonLine, LineSplitter } from '../lines.ts'
 import { tmpdir } from 'node:os'
@@ -26,9 +27,9 @@ export type HerdrEndpoint = () => Promise<Duplex>
 
 export function validateHerdrLocation(location: HerdrLocation): void {
   if (location.herdrSocket !== undefined && !isRuntimeSocket('herdr', location.herdrSocket))
-    throw new Error('Herdr socket must be an absolute socket path')
+    throw new RequestError(400, 'Herdr socket must be an absolute socket path')
   if (location.herdrSession !== undefined && !isRuntimeSession(location.herdrSession))
-    throw new Error('Invalid herdr session name')
+    throw new RequestError(400, 'Invalid herdr session name')
 }
 
 function configHome(env: NodeJS.ProcessEnv, windows: boolean) {

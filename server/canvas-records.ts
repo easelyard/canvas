@@ -24,6 +24,7 @@ import {
   type NoteNodeView,
   type WindowSize,
 } from './model.ts'
+import { RequestError } from './errors.ts'
 import type { Store } from './state.ts'
 
 /** A card and its place among a canvas's cards, which decides what covers what. */
@@ -73,7 +74,7 @@ export class CanvasRecords {
       // A canvas refers to its notes; it never holds their content.
       if (node.type === 'note') noteCardSchema.parse(node)
       if (!isTerminalNode(node) && !this.exists(node))
-        throw new Error(node.type === 'note' ? 'Note not found' : 'Asset not found')
+        throw new RequestError(404, node.type === 'note' ? 'Note not found' : 'Asset not found')
     }
     const canvas = {
       ...input,
@@ -159,9 +160,9 @@ export class CanvasRecords {
     let normalGeometryChanged = false
     using transaction = this.store.begin()
     const canvas = this.get(id)
-    if (!canvas) throw new Error('Canvas not found')
+    if (!canvas) throw new RequestError(404, 'Canvas not found')
     const pending = new Map(changes.map((change) => [change.id, change]))
-    if (pending.size !== changes.length) throw new Error('Duplicate layout node')
+    if (pending.size !== changes.length) throw new RequestError(400, 'Duplicate layout node')
     for (const node of canvas.nodes) {
       const change = pending.get(node.id)
       if (!change) continue
@@ -219,7 +220,7 @@ export class CanvasRecords {
   /** `insertCard` for a card someone asked for: a full canvas refuses it. Says whether it was added. */
   private addCard(canvas: Canvas, node: CanvasNode, index?: number): boolean {
     const outcome = this.insertCard(canvas, node, index)
-    if (outcome === 'full') throw new Error('Canvas contains too many items')
+    if (outcome === 'full') throw new RequestError(400, 'Canvas contains too many items')
     return outcome === 'added'
   }
 
@@ -243,15 +244,15 @@ export class CanvasRecords {
     position: { x: number; y: number },
   ): { canvas: Canvas; added: boolean } {
     if (isSystemCanvas(sourceCanvasId) || isSystemCanvas(targetCanvasId))
-      throw new Error('System canvases are read-only')
+      throw new RequestError(403, 'System canvases are read-only')
     const { x, y } = positionSchema.parse(position)
     using transaction = this.store.begin()
     const source = this.get(sourceCanvasId),
       canvas = this.get(targetCanvasId)
-    if (!source || !canvas) throw new Error('Canvas not found')
+    if (!source || !canvas) throw new RequestError(404, 'Canvas not found')
     const node = source.nodes.find((item) => item.id === nodeId)
-    if (!node || node.type === 'terminal') throw new Error('Shareable card not found')
-    if (node.type === 'asset' && !this.exists(node)) throw new Error('Asset not found')
+    if (!node || node.type === 'terminal') throw new RequestError(404, 'Shareable card not found')
+    if (node.type === 'asset' && !this.exists(node)) throw new RequestError(404, 'Asset not found')
     const added = this.addCard(canvas, { ...node, x, y })
     transaction.commit()
     if (added) this.store.publish()
@@ -270,10 +271,10 @@ export class CanvasRecords {
   /** `addAssetCard` inside the caller's transaction, which publishes it. */
   placeAssetCard(canvasId: string, assetId: string, { x, y }: { x: number; y: number }): Canvas {
     const canvas = this.get(canvasId)
-    if (!canvas || isSystemCanvas(canvasId)) throw new Error('Canvas not found')
+    if (!canvas || isSystemCanvas(canvasId)) throw new RequestError(404, 'Canvas not found')
     const position = positionSchema.parse({ x, y })
     const node = { id: assetId, type: 'asset' as const, ...position, ...assetCardSize }
-    if (!this.exists(node)) throw new Error('Asset not found')
+    if (!this.exists(node)) throw new RequestError(404, 'Asset not found')
     this.addCard(canvas, node)
     return canvas
   }

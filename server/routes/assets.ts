@@ -2,6 +2,7 @@
 import { Readable } from 'node:stream'
 import type { ReadableStream } from 'node:stream/web'
 import { Hono } from 'hono'
+import { RequestError } from '../errors.ts'
 import { requireFileBytes, requireSession } from './access.ts'
 import { z } from 'zod'
 import { assetPath, type NewFile } from '../asset-records.ts'
@@ -39,9 +40,9 @@ const nameSchema = z
   .refine((value) => assetNameValue(value) !== undefined, 'Invalid Asset name')
 
 const associated = (store: Store, value: z.infer<typeof associationSchema> | null | undefined) => {
-  if (value && !store.resolveRuntime(value.runtimeId)) throw new Error('Runtime not found')
+  if (value && !store.resolveRuntime(value.runtimeId)) throw new RequestError(404, 'Runtime not found')
   if (value?.terminalId && store.directory.find(value.terminalId)?.runtimeId !== value.runtimeId)
-    throw new Error('Terminal not found')
+    throw new RequestError(404, 'Terminal not found')
   return value ?? undefined
 }
 // Timelines, a page at a time: every Asset, or one terminal's, or those one kind of write made.

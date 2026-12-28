@@ -1,3 +1,4 @@
+import { RequestError } from '../errors.ts'
 import { randomUUID } from 'node:crypto'
 import type { CompletionToken } from '../../shared/completion.ts'
 import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../../shared/pane-context.ts'
@@ -958,11 +959,11 @@ class CoreWindowClient implements WindowTransport {
       this.state?.coreId === context.bootId &&
       !!this.tab &&
       panes(this.tab).some((pane) => pane.id === context.paneId)
-    if (!valid()) throw new Error('Pane changed; open its menu again')
+    if (!valid()) throw new RequestError(409, 'Pane changed; open its menu again')
     if (action.action === 'focus') return this.request('pane.focus', { pane_id: context.paneId })
     if (action.action === 'zoom') {
       await this.replace(await this.options.layout.snapshot(this.state?.terminals))
-      if (!valid()) throw new Error('Pane changed; open its menu again')
+      if (!valid()) throw new RequestError(409, 'Pane changed; open its menu again')
       this.zoomed = this.zoomed === context.paneId ? undefined : context.paneId
       await this.replace(this.state!)
       this.resizeStreams()

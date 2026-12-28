@@ -4,6 +4,7 @@ import type { CompletionReads } from './completion-reads.ts'
 import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../shared/pane-context.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { connectionKey, type RuntimeConnection } from './model.ts'
+import { RequestError } from './errors.ts'
 import type { Store } from './state.ts'
 import { openTerminal, snapshot, topology } from './runtimes.ts'
 import type { Size } from './geometry.ts'
@@ -57,7 +58,7 @@ export class TerminalManager {
       this.closing.has(connection.connectionId) ||
       this.closing.has(connection.id)
     )
-      throw new Error('Terminal service is closing')
+      throw new RequestError(503, 'Terminal service is closing')
   }
   /** Native and program notifications to show, each once. */
   get notifications(): Subscribable<CanvasNotification> {
@@ -136,7 +137,7 @@ export class TerminalManager {
     this.assertOpenable(connection)
     if (!this.entries.has(terminalId)) {
       if (this.entries.size >= 100)
-        throw new Error('At most 100 active terminal windows are supported')
+        throw new RequestError(400, 'At most 100 active terminal windows are supported')
       const creating = this.create(terminalId, connection, nativeSpaceId, nativeTabId)
       this.entries.set(terminalId, creating)
       creating.catch(() => this.entries.delete(terminalId))
@@ -144,9 +145,9 @@ export class TerminalManager {
     const terminal = await this.entries.get(terminalId)!
     this.assertOpenable(connection)
     this.store.directory.require(terminalId)
-    if (terminal.closed) throw new Error('Terminal is detaching; reconnect in a moment')
+    if (terminal.closed) throw new RequestError(409, 'Terminal is detaching; reconnect in a moment')
     if (terminal.connectionKey !== connectionKey(connection))
-      throw new Error('Terminal connection changed')
+      throw new RequestError(409, 'Terminal connection changed')
     terminal.closeWhenUnwatched()
     return terminal
   }
@@ -236,7 +237,7 @@ export class TerminalManager {
       !terminal.clients.size ||
       !this.store.directory.find(terminalId)
     )
-      throw new Error('Open this window first')
+      throw new RequestError(409, 'Open this window first')
     return terminal.proc
   }
   async paneContext(terminalId: string, point: PanePoint) {
@@ -250,7 +251,7 @@ export class TerminalManager {
   ) {
     // A person changes the window's panes only while no session holds it, like its input.
     const allowed = () => authorized() && !this.locked(terminalId)
-    if (!allowed()) throw new Error('takenOver')
+    if (!allowed()) throw new RequestError(409, 'takenOver')
     return (await this.paneClient(terminalId)).paneAction(context, action, allowed)
   }
   async captureFilePaste(terminalId: string, ws: TerminalChannel) {
@@ -258,13 +259,13 @@ export class TerminalManager {
   }
   /** Closes a Runtime's windows, and opens none of them until `afterClose` is done. */
   async closeRuntime(runtimeId: string, afterClose?: () => void | Promise<void>) {
-    if (this.closing.has(runtimeId)) throw new Error('Runtime is already changing')
+    if (this.closing.has(runtimeId)) throw new RequestError(409, 'Runtime is already changing')
     this.intake.forgetRuntime(runtimeId)
     await this.retire(runtimeId, (terminal) => terminal.runtimeId === runtimeId, afterClose)
   }
   /** Closes a Connection's windows, and opens none of them until `afterClose` is done. */
   async closeConnection(connectionId: string, afterClose?: () => void | Promise<void>) {
-    if (this.closing.has(connectionId)) throw new Error('Connection is already changing')
+    if (this.closing.has(connectionId)) throw new RequestError(409, 'Connection is already changing')
     this.intake.forget(connectionId)
     await this.retire(
       connectionId,

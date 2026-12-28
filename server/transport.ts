@@ -3,6 +3,7 @@ import type { NativeNotification } from '../shared/notification.ts'
 import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../shared/pane-context.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
+import { RequestError } from './errors.ts'
 import { Latest, type Subscribable } from './channels.ts'
 import type { PaneMap } from '../shared/window-content.ts'
 import type { FrameData } from './herdr/wire.ts'
@@ -69,7 +70,7 @@ export function validateViewport(cols: number, rows: number, runtime: string) {
     rows > 4096 ||
     cols * rows > 1_000_000
   )
-    throw new Error(`Invalid ${runtime} viewport size`)
+    throw new RequestError(400, `Invalid ${runtime} viewport size`)
 }
 
 /** Base64 a pane copied, no longer than browsers are sent. */

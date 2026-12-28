@@ -1,5 +1,6 @@
 // Runtime-owned windows, panes, composers and files.
 import { z } from 'zod'
+import { RequestError } from '../errors.ts'
 import { Hono, type Context } from 'hono'
 import { requireFileBytes, requireSession, validateTerminalParams } from './access.ts'
 import { receiveFile } from '../canvas-files.ts'
@@ -31,7 +32,7 @@ const terminalPath = '/api/terminals/:terminalId'
 const reference = (store: Store, runtimeId: string, id?: string) => {
   if (!id) return
   const tab = store.directory.require(id)
-  if (tab.runtimeId !== runtimeId) throw new Error('Terminal not found')
+  if (tab.runtimeId !== runtimeId) throw new RequestError(404, 'Terminal not found')
   return tab
 }
 const taken = { error: 'Terminal under automation control' }
@@ -260,7 +261,7 @@ function createdTerminal(
   c: Context<AppEnv>,
 ) {
   if (connectionKey(runtime(store, target.id)) !== connectionKey(target))
-    throw new Error('Runtime changed')
+    throw new RequestError(409, 'Runtime changed')
   return c.json(
     { terminalId: store.directory.register(target.id, spaceId, tabId, name || '') },
     201,

@@ -1,3 +1,4 @@
+import { RequestError } from '../errors.ts'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -11,9 +12,9 @@ export interface CoreLocation {
 }
 export function validateCoreLocation(location: CoreLocation): void {
   if (location.herdrSocket !== undefined && !isSocketPath(location.herdrSocket))
-    throw new Error('Core socket must be an absolute socket path')
+    throw new RequestError(400, 'Core socket must be an absolute socket path')
   if (location.herdrSession !== undefined && !isRuntimeSession(location.herdrSession))
-    throw new Error('Invalid core session name')
+    throw new RequestError(400, 'Invalid core session name')
 }
 
 export function parseCoreSocket(reply: unknown): string {
@@ -35,7 +36,7 @@ export function parseCoreSocket(reply: unknown): string {
 function coreSession(location: CoreLocation, env: NodeJS.ProcessEnv) {
   const session = location.herdrSession || env.HC_SESSION?.trim() || 'default'
   if (session === '.' || session === '..' || /[\x00-\x1f/\\:*?"<>|]/u.test(session))
-    throw new Error('Invalid core session name')
+    throw new RequestError(400, 'Invalid core session name')
   return session
 }
 
