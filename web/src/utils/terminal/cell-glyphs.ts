@@ -86,114 +86,158 @@ const DOUBLE_CENTRE: Record<string, string> = {
   '3333': '101000101',
 }
 
+function lineBand(start: number, weight: number, light: number): [number, number] {
+  return weight === 2
+    ? [start - Math.round(light / 2), start - Math.round(light / 2) + 2 * light]
+    : [start, start + light]
+}
+
+function dashShape(spec: string, cell: GlyphCell, column: number, row: number): Shape {
+  const { width, height, light } = cell
+  const horizontal = spec[0]!.toLowerCase() === 'h'
+  const count = Number(spec[1])
+  const length = horizontal ? width : height
+  const [near, far] = lineBand(horizontal ? row : column, spec[0]! < 'a' ? 2 : 1, light)
+  // A cell too small for dashes gets the solid line.
+  const gap = length >= count * 2 ? Math.max(1, Math.round(length / count / 3)) : 0
+  const rects: Rect[] = []
+  for (let index = 0; index < count; index++) {
+    const start = Math.round((index * length) / count) + (gap >> 1)
+    const end = Math.round(((index + 1) * length) / count) - ((gap + 1) >> 1)
+    rects.push(horizontal ? [start, near, end, far] : [near, start, far, end])
+  }
+  return { rects }
+}
+
+function diagonalShape(spec: string, cell: GlyphCell): Shape {
+  const { width, height, light } = cell
+  const stops = (edge: number) => `${(light / 2 + edge) / cell.ratio}px`
+  const line = (towards: string) => (ink: string, x: number) =>
+    `linear-gradient(to top ${towards},transparent calc(50% - ${stops(0.5)}),${ink} calc(50% - ${stops(-0.5)}),` +
+    `${ink} calc(50% + ${stops(-0.5)}),transparent calc(50% + ${stops(0.5)})) ` +
+    `${x / cell.ratio}px 0/${width / cell.ratio}px ${height / cell.ratio}px no-repeat`
+  // A gradient's middle line joins the two corners its direction does not name.
+  return {
+    rects: [],
+    overlays: [
+      ...(spec[1] !== '\\' ? [line('left')] : []),
+      ...(spec[1] !== '/' ? [line('right')] : []),
+    ],
+  }
+}
+
+function arcShape(spec: string, cell: GlyphCell, column: number, row: number): Shape {
+  const { width, height, light } = cell
+  const right = spec[1] === '0'
+  const down = spec[2] === '1'
+  // The centre is on whole pixels, so the quarter circle's box is: the browser snaps a
+  // background's box, and one snapped by half a pixel would miss the lines it joins.
+  const reach = Math.max(light, Math.floor(Math.min(width, height) / 2 - light / 2))
+  const radius = reach - light / 2
+  const centreX = right ? column + reach : column + light - reach
+  const centreY = down ? row + reach : row + light - reach
+  const px = (value: number) => `${+(value / cell.ratio).toFixed(4)}px`
+  return {
+    // The straight ends run a pixel into the arc, where the two are tangent: boxes of different
+    // sizes may be snapped apart.
+    rects: [
+      right ? [centreX - 1, row, Infinity, row + light] : [0, row, centreX + 1, row + light],
+      down
+        ? [column, centreY - 1, column + light, Infinity]
+        : [column, 0, column + light, centreY + 1],
+    ],
+    overlays: [
+      (ink, x) =>
+        `radial-gradient(circle at ${right ? '100%' : '0'} ${down ? '100%' : '0'},` +
+        `transparent ${px(radius - light / 2 - 0.5)},${ink} ${px(radius - light / 2)},` +
+        `${ink} ${px(radius + light / 2)},transparent ${px(radius + light / 2 + 0.5)}) ` +
+        `${px(x + (right ? column : centreX))} ${px(down ? row : centreY)}/${px(reach)} ${px(reach)} no-repeat`,
+    ],
+  }
+}
+
+function doubleShape(spec: string, column: number, row: number, light: number): Shape {
+  const [left, right, up, down] = [...spec].map(Number) as [number, number, number, number]
+  const centre = DOUBLE_CENTRE[spec]!
+  const xs = [column - light, column, column + light, column + 2 * light]
+  const ys = [row - light, row, row + light, row + 2 * light]
+  const rects: Rect[] = []
+  // A double arm is the outer two of three lanes, a single arm the middle one.
+  const lanes = (weight: number) => (weight === 3 ? [0, 2] : weight ? [1] : [])
+  for (const lane of lanes(left)) rects.push([0, ys[lane]!, xs[0]!, ys[lane + 1]!])
+  for (const lane of lanes(right)) rects.push([xs[3]!, ys[lane]!, Infinity, ys[lane + 1]!])
+  for (const lane of lanes(up)) rects.push([xs[lane]!, 0, xs[lane + 1]!, ys[0]!])
+  for (const lane of lanes(down)) rects.push([xs[lane]!, ys[3]!, xs[lane + 1]!, Infinity])
+  for (let index = 0; index < 9; index++)
+    if (centre[index] === '1')
+      rects.push([
+        xs[index % 3]!,
+        ys[(index / 3) | 0]!,
+        xs[(index % 3) + 1]!,
+        ys[((index / 3) | 0) + 1]!,
+      ])
+  return { rects }
+}
+
+function armShape(
+  [left, right, up, down]: [number, number, number, number],
+  column: number,
+  row: number,
+  light: number,
+  width: number,
+  height: number,
+): Shape {
+  // Each arm runs through the crossing to the far side of the stroke it meets, so corners are
+  // square; with nothing to meet, it stops at the middle.
+  const [crossLeft, crossRight] =
+    up || down
+      ? lineBand(column, Math.max(up, down), light)
+      : [Math.round(width / 2), Math.round(width / 2)]
+  const [crossTop, crossBottom] =
+    left || right
+      ? lineBand(row, Math.max(left, right), light)
+      : [Math.round(height / 2), Math.round(height / 2)]
+  const rects: Rect[] = []
+  if (left)
+    rects.push([0, lineBand(row, left, light)[0], crossRight, lineBand(row, left, light)[1]])
+  if (right)
+    rects.push([
+      crossLeft,
+      lineBand(row, right, light)[0],
+      Infinity,
+      lineBand(row, right, light)[1],
+    ])
+  if (up)
+    rects.push([lineBand(column, up, light)[0], 0, lineBand(column, up, light)[1], crossBottom])
+  if (down)
+    rects.push([
+      lineBand(column, down, light)[0],
+      crossTop,
+      lineBand(column, down, light)[1],
+      Infinity,
+    ])
+  return { rects }
+}
+
 function boxShape(spec: string, cell: GlyphCell): Shape {
   const { width, height, light } = cell
   // A light line's near edge; heavy and double lines are centred on the light one.
   const column = Math.round((width - light) / 2)
   const row = Math.round((height - light) / 2)
-  const band = (start: number, weight: number): [number, number] =>
-    weight === 2
-      ? [start - Math.round(light / 2), start - Math.round(light / 2) + 2 * light]
-      : [start, start + light]
-
-  if (spec[0] === 'h' || spec[0] === 'H' || spec[0] === 'v' || spec[0] === 'V') {
-    const horizontal = spec[0].toLowerCase() === 'h'
-    const count = Number(spec[1])
-    const length = horizontal ? width : height
-    const [near, far] = band(horizontal ? row : column, spec[0] < 'a' ? 2 : 1)
-    // A cell too small for dashes gets the solid line.
-    const gap = length >= count * 2 ? Math.max(1, Math.round(length / count / 3)) : 0
-    const rects: Rect[] = []
-    for (let index = 0; index < count; index++) {
-      const start = Math.round((index * length) / count) + (gap >> 1)
-      const end = Math.round(((index + 1) * length) / count) - ((gap + 1) >> 1)
-      rects.push(horizontal ? [start, near, end, far] : [near, start, far, end])
-    }
-    return { rects }
-  }
-
-  if (spec[0] === 'd') {
-    const stops = (edge: number) => `${(light / 2 + edge) / cell.ratio}px`
-    const line = (towards: string) => (ink: string, x: number) =>
-      `linear-gradient(to top ${towards},transparent calc(50% - ${stops(0.5)}),${ink} calc(50% - ${stops(-0.5)}),` +
-      `${ink} calc(50% + ${stops(-0.5)}),transparent calc(50% + ${stops(0.5)})) ` +
-      `${x / cell.ratio}px 0/${width / cell.ratio}px ${height / cell.ratio}px no-repeat`
-    // A gradient's middle line joins the two corners its direction does not name.
-    return {
-      rects: [],
-      overlays: [
-        ...(spec[1] !== '\\' ? [line('left')] : []),
-        ...(spec[1] !== '/' ? [line('right')] : []),
-      ],
-    }
-  }
-
-  if (spec[0] === 'a') {
-    const right = spec[1] === '0'
-    const down = spec[2] === '1'
-    // The centre is on whole pixels, so the quarter circle's box is: the browser snaps a
-    // background's box, and one snapped by half a pixel would miss the lines it joins.
-    const reach = Math.max(light, Math.floor(Math.min(width, height) / 2 - light / 2))
-    const radius = reach - light / 2
-    const centreX = right ? column + reach : column + light - reach
-    const centreY = down ? row + reach : row + light - reach
-    const px = (value: number) => `${+(value / cell.ratio).toFixed(4)}px`
-    return {
-      // The straight ends run a pixel into the arc, where the two are tangent: boxes of different
-      // sizes may be snapped apart.
-      rects: [
-        right ? [centreX - 1, row, Infinity, row + light] : [0, row, centreX + 1, row + light],
-        down
-          ? [column, centreY - 1, column + light, Infinity]
-          : [column, 0, column + light, centreY + 1],
-      ],
-      overlays: [
-        (ink, x) =>
-          `radial-gradient(circle at ${right ? '100%' : '0'} ${down ? '100%' : '0'},` +
-          `transparent ${px(radius - light / 2 - 0.5)},${ink} ${px(radius - light / 2)},` +
-          `${ink} ${px(radius + light / 2)},transparent ${px(radius + light / 2 + 0.5)}) ` +
-          `${px(x + (right ? column : centreX))} ${px(down ? row : centreY)}/${px(reach)} ${px(reach)} no-repeat`,
-      ],
-    }
-  }
-
-  const [left, right, up, down] = [...spec].map(Number) as [number, number, number, number]
-  const centre = DOUBLE_CENTRE[spec]
-  if (centre) {
-    const xs = [column - light, column, column + light, column + 2 * light]
-    const ys = [row - light, row, row + light, row + 2 * light]
-    const rects: Rect[] = []
-    // A double arm is the outer two of three lanes, a single arm the middle one.
-    const lanes = (weight: number) => (weight === 3 ? [0, 2] : weight ? [1] : [])
-    for (const lane of lanes(left)) rects.push([0, ys[lane]!, xs[0]!, ys[lane + 1]!])
-    for (const lane of lanes(right)) rects.push([xs[3]!, ys[lane]!, Infinity, ys[lane + 1]!])
-    for (const lane of lanes(up)) rects.push([xs[lane]!, 0, xs[lane + 1]!, ys[0]!])
-    for (const lane of lanes(down)) rects.push([xs[lane]!, ys[3]!, xs[lane + 1]!, Infinity])
-    for (let index = 0; index < 9; index++)
-      if (centre[index] === '1')
-        rects.push([
-          xs[index % 3]!,
-          ys[(index / 3) | 0]!,
-          xs[(index % 3) + 1]!,
-          ys[((index / 3) | 0) + 1]!,
-        ])
-    return { rects }
-  }
-
-  // Each arm runs through the crossing to the far side of the stroke it meets, so corners are
-  // square; with nothing to meet, it stops at the middle.
-  const [crossLeft, crossRight] =
-    up || down ? band(column, Math.max(up, down)) : [Math.round(width / 2), Math.round(width / 2)]
-  const [crossTop, crossBottom] =
-    left || right
-      ? band(row, Math.max(left, right))
-      : [Math.round(height / 2), Math.round(height / 2)]
-  const rects: Rect[] = []
-  if (left) rects.push([0, band(row, left)[0], crossRight, band(row, left)[1]])
-  if (right) rects.push([crossLeft, band(row, right)[0], Infinity, band(row, right)[1]])
-  if (up) rects.push([band(column, up)[0], 0, band(column, up)[1], crossBottom])
-  if (down) rects.push([band(column, down)[0], crossTop, band(column, down)[1], Infinity])
-  return { rects }
+  const kind = spec[0]!
+  if (kind === 'h' || kind === 'H' || kind === 'v' || kind === 'V')
+    return dashShape(spec, cell, column, row)
+  if (kind === 'd') return diagonalShape(spec, cell)
+  if (kind === 'a') return arcShape(spec, cell, column, row)
+  if (DOUBLE_CENTRE[spec]) return doubleShape(spec, column, row, light)
+  return armShape(
+    [...spec].map(Number) as [number, number, number, number],
+    column,
+    row,
+    light,
+    width,
+    height,
+  )
 }
 
 function blockShape(code: number, cell: GlyphCell): Shape {
