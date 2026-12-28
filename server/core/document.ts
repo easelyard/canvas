@@ -94,7 +94,10 @@ export function validId(value: unknown): value is string {
 export function label(value: string): string {
   const result = value.trim()
   if (result.length > 100 || /[\x00-\x1f\x7f]/u.test(result))
-    throw new RequestError(400, 'Name must contain at most 100 characters without control characters')
+    throw new RequestError(
+      400,
+      'Name must contain at most 100 characters without control characters',
+    )
   return result
 }
 function validateNode(value: unknown, ids: Set<string>, depth = 0): asserts value is CoreNode {

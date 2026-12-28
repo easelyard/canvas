@@ -87,7 +87,8 @@ export class WindowFileService {
     signal: AbortSignal,
     task: (signal: AbortSignal, current: () => void) => Promise<T>,
   ): Promise<T> {
-    if (!this.options.store.access.hasSession(sessionId)) throw new RequestError(401, 'Please sign in')
+    if (!this.options.store.access.hasSession(sessionId))
+      throw new RequestError(401, 'Please sign in')
     const runtime = this.options.store.requireRuntime(runtimeId).runtime
     const access = { sessionId, runtimeId, runtimeKey: connectionKey(runtime) }
     if (

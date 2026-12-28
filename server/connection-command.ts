@@ -18,7 +18,8 @@ export function parseSshTarget(target: string): {
   destination: string
   port?: string
 } {
-  if (!target || /[\s\x00-\x1f\x7f]/u.test(target)) throw new RequestError(400, 'Invalid SSH target')
+  if (!target || /[\s\x00-\x1f\x7f]/u.test(target))
+    throw new RequestError(400, 'Invalid SSH target')
   if (target.startsWith('ssh://')) {
     let url: URL
     try {
@@ -44,7 +45,8 @@ export function parseSshTarget(target: string): {
     ) {
       throw new RequestError(400, 'Invalid SSH host or user')
     }
-    if (url.port && (+url.port < 1 || +url.port > 65535)) throw new RequestError(400, 'Invalid SSH port')
+    if (url.port && (+url.port < 1 || +url.port > 65535))
+      throw new RequestError(400, 'Invalid SSH port')
     return {
       destination: `${user ? `${user}@` : ''}${host}`,
       ...(url.port ? { port: url.port } : {}),
@@ -111,7 +113,8 @@ export async function editorAuthority(
     }
   }
   // A paired Canvas Connect machine names no SSH address here: only its own people do.
-  if (connection.transport !== 'ssh') throw new RequestError(400, 'The machine has no SSH address to open')
+  if (connection.transport !== 'ssh')
+    throw new RequestError(400, 'The machine has no SSH address to open')
   // Resolve an existing connection's SSH alias and defaults on the Canvas server.
   // Only these three non-secret fields leave this function; identity paths,
   // jump commands and the rest of the client's configuration never enter URLs.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["**/*.test.ts"],
+  "entry": ["**/*.test.ts", "cli/main.ts"],
   "project": ["{web/src,server,shared,cli,scripts}/**/*.{ts,vue,mjs,js,css}", "*.config.ts"],
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": ["@iconify-json/mdi"]

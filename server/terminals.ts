@@ -265,7 +265,8 @@ export class TerminalManager {
   }
   /** Closes a Connection's windows, and opens none of them until `afterClose` is done. */
   async closeConnection(connectionId: string, afterClose?: () => void | Promise<void>) {
-    if (this.closing.has(connectionId)) throw new RequestError(409, 'Connection is already changing')
+    if (this.closing.has(connectionId))
+      throw new RequestError(409, 'Connection is already changing')
     this.intake.forget(connectionId)
     await this.retire(
       connectionId,

@@ -204,7 +204,8 @@ export class AssetStore {
         if (written > size) throw new RequestError(400, 'File transfer exceeded declared length')
         await blob.write(chunk)
       }
-      if (written !== size) throw new RequestError(400, 'File transfer ended before declared length')
+      if (written !== size)
+        throw new RequestError(400, 'File transfer ended before declared length')
       await blob.finish()
       signal?.throwIfAborted()
       return await blob.commit((hash, size) => {
@@ -242,7 +243,8 @@ export class AssetStore {
   /** An attachment upload: one blob with a filename, owned by a note, a composer or a download. */
   async begin(input: { filename: string; size: number }): Promise<AttachmentUpload> {
     const filename = safeFilename(input.filename)
-    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new RequestError(400, 'Invalid file size')
+    if (!Number.isSafeInteger(input.size) || input.size < 0)
+      throw new RequestError(400, 'Invalid file size')
     const blob = await this.beginBlob()
     let written = 0
     return {
@@ -253,7 +255,8 @@ export class AssetStore {
         written += chunk.byteLength
       },
       complete: async (context, signal) => {
-        if (written !== input.size) throw new RequestError(400, 'File transfer ended before declared length')
+        if (written !== input.size)
+          throw new RequestError(400, 'File transfer ended before declared length')
         try {
           signal?.throwIfAborted()
           await blob.finish()

@@ -379,7 +379,8 @@ export class AssetRecords {
     files: NewFile[]
   }): AssetView {
     this.checkFiles(input.files)
-    if (input.files.length > MAX_ASSET_FILES) throw new RequestError(400, 'Too many files for one Asset')
+    if (input.files.length > MAX_ASSET_FILES)
+      throw new RequestError(400, 'Too many files for one Asset')
     refuseClashes(input.files.map((file) => file.path))
     const id = newId('asset', randomBytes(12)),
       now = Date.now(),

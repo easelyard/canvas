@@ -40,7 +40,8 @@ const nameSchema = z
   .refine((value) => assetNameValue(value) !== undefined, 'Invalid Asset name')
 
 const associated = (store: Store, value: z.infer<typeof associationSchema> | null | undefined) => {
-  if (value && !store.resolveRuntime(value.runtimeId)) throw new RequestError(404, 'Runtime not found')
+  if (value && !store.resolveRuntime(value.runtimeId))
+    throw new RequestError(404, 'Runtime not found')
   if (value?.terminalId && store.directory.find(value.terminalId)?.runtimeId !== value.runtimeId)
     throw new RequestError(404, 'Terminal not found')
   return value ?? undefined
