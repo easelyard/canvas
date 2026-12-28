@@ -2,9 +2,26 @@
 import { Hono } from 'hono'
 import type { Connection } from '../model.ts'
 import { notificationKey, type CanvasNotification } from '../../shared/notification.ts'
-import type { DeviceEvent } from '../../shared/presence.ts'
+import type { DeviceEvent, DeviceSummary } from '../../shared/presence.ts'
 import type { RuntimeSnapshot } from '../runtime.ts'
 import type { AppEnv } from './context.ts'
+
+function deviceChange(
+  pageKey: string,
+  devices: DeviceSummary[],
+  previous: Map<string, string>,
+): { frame: string; avatars: Map<string, string> } {
+  const data: DeviceEvent = {
+    pageKey,
+    devices: devices.map((device) =>
+      previous.get(device.id) === device.avatar ? { ...device, avatar: '' } : device,
+    ),
+  }
+  return {
+    frame: `event: devices\ndata: ${JSON.stringify(data)}\n\n`,
+    avatars: new Map(devices.map(({ id, avatar }) => [id, avatar])),
+  }
+}
 
 export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   const { store, accounts, terminals, watchers } = c.var.app
@@ -30,15 +47,9 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   })
   // Compute avatar changes only when sending. A slow stream may skip intermediate reports.
   const deviceEvent = () => {
-    const devices = store.presence.list()
-    const data: DeviceEvent = {
-      pageKey: page.pageKey,
-      devices: devices.map((device) =>
-        avatars.get(device.id) === device.avatar ? { ...device, avatar: '' } : device,
-      ),
-    }
-    avatars = new Map(devices.map(({ id, avatar }) => [id, avatar]))
-    return `event: devices\ndata: ${JSON.stringify(data)}\n\n`
+    const change = deviceChange(page.pageKey, store.presence.list(), avatars)
+    avatars = change.avatars
+    return change.frame
   }
   const flush = () => {
     if (!closed && (controller.desiredSize ?? 0) > 0) {

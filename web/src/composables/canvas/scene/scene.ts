@@ -105,6 +105,34 @@ export function useCanvasScene() {
   return scene
 }
 
+async function leaveCanvas(
+  scene: CanvasScene,
+  route: CanvasScene['route'],
+  to: { params: Record<string, unknown>; fullPath: string; name?: unknown },
+  from: { params: Record<string, unknown>; name?: unknown },
+) {
+  if (to.params.instance !== from.params.instance) return scene.session.canLeave()
+  const next = String(to.params.canvas)
+  const switching = next !== from.params.canvas
+  const covering = from.name === 'canvas' && to.name !== 'canvas'
+  if (!switching && !covering) return true
+  if (!(await scene.layout.leave())) return false
+  if (switching) scene.presence.flushNavigation()
+  // Stop the camera before navigation detaches the graph it is animating.
+  scene.camera.halt()
+  scene.focus.clearContent()
+  scene.windows.cancelReveal()
+  if (to.name !== 'canvas' || !scene.reveal.target(next, false)) scene.reveal.cancel()
+  if (!switching) {
+    await scene.focus.dismiss()
+    return true
+  }
+  return (
+    (await scene.morph.leave(next, route.pendingTarget(to.fullPath)?.anchor)) ||
+    !route.pending(to.fullPath)
+  )
+}
+
 export function createCanvasScene(): CanvasScene {
   const router = useRouter()
   // The remaining parts are attached below, in dependency order.
@@ -192,28 +220,7 @@ export function createCanvasScene(): CanvasScene {
   onScopeDispose(session.onBeforeLeave(scene.layout.leave))
   route.onAborted(scene.morph.cancel)
   onBeforeRouteLeave(() => session.canLeave())
-  onBeforeRouteUpdate(async (to, from) => {
-    if (to.params.instance !== from.params.instance) return session.canLeave()
-    const next = String(to.params.canvas)
-    const switching = next !== from.params.canvas
-    const covering = from.name === 'canvas' && to.name !== 'canvas'
-    if (!switching && !covering) return true
-    if (!(await scene.layout.leave())) return false
-    if (switching) scene.presence.flushNavigation()
-    // Stop the camera before navigation detaches the graph it is animating.
-    scene.camera.halt()
-    scene.focus.clearContent()
-    scene.windows.cancelReveal()
-    if (to.name !== 'canvas' || !scene.reveal.target(next, false)) scene.reveal.cancel()
-    if (!switching) {
-      await scene.focus.dismiss()
-      return true
-    }
-    return (
-      (await scene.morph.leave(next, route.pendingTarget(to.fullPath)?.anchor)) ||
-      !route.pending(to.fullPath)
-    )
-  })
+  onBeforeRouteUpdate((to, from) => leaveCanvas(scene, route, to, from))
 
   // Arriving: every request starts from the canvas itself, then finds its camera.
   let shown = ''

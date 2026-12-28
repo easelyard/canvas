@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useEventListener } from '@vueuse/core'
 import {
@@ -12,6 +12,7 @@ import {
   uuid,
   write,
   ApiError,
+  type ApiContext,
 } from '../api/api.ts'
 import { compatibility } from '../utils/instances/compatibility.ts'
 import { frontendBuild } from '../utils/build-info.ts'
@@ -37,6 +38,115 @@ import { useWorkspaceStore } from './workspace.ts'
 
 type LeaveGuard = () => Promise<boolean> | boolean
 
+function applySession(
+  session: { authenticated: boolean; deviceId?: string; username: string },
+  state: { authenticated: Ref<boolean>; deviceId: Ref<string | undefined>; username: Ref<string> },
+) {
+  state.authenticated.value = session.authenticated
+  state.deviceId.value = session.deviceId
+  state.username.value = session.username
+}
+
+function rememberName(signedIn: boolean, name: string) {
+  if (signedIn && name) rememberInstanceUsername(name)
+}
+
+function serverCompatibilityOf(server: string | undefined) {
+  return server ? compatibility(frontendBuild.version, server) : 'compatible'
+}
+
+function mismatchMessage(server: string | undefined, compatibility: string) {
+  return server && compatibility === 'incompatible'
+    ? t('instances.incompatible', { web: frontendBuild.version, server })
+    : ''
+}
+
+async function logoutRequest(canLeave: () => Promise<boolean> | boolean, signOut: () => void) {
+  if (!(await canLeave())) return
+  const context = apiContext()
+  await write('/api/logout', 'POST')
+  if (isCurrentApi(context)) signOut()
+}
+type SessionCheck = 'ok' | 'stale' | 'signout' | 'reset'
+
+function acceptServerBuild(
+  context: ApiContext,
+  build: Parameters<typeof observeInstanceBuild>[1],
+  compatibility: string,
+  warned: Set<string>,
+) {
+  observeInstanceBuild(context, build)
+  if (compatibility === 'incompatible') return false
+  const key = context.base + '/' + build.version
+  if (!warned.has(key) && compatibility === 'warning') {
+    warned.add(key)
+    notify.warning(
+      t('instances.versionWarning', { web: frontendBuild.version, server: build.version }),
+    )
+  }
+  return true
+}
+
+function loginFailure(reason: unknown) {
+  if (!reason) return ''
+  if (reason instanceof ApiError && reason.status === 401) return t('common.invalidCredentials')
+  if (reason instanceof ApiError && reason.status === 429) return t('common.tooManyAttempts')
+  return reason instanceof Error ? reason.message : t('app.loginFailed')
+}
+
+async function activeSession(context: ApiContext) {
+  const session = await api<unknown>(
+    '/api/session',
+    { signal: AbortSignal.timeout(15_000) },
+    context,
+  )
+  requireCurrentApi(context)
+  if (!isCanvasSession(session)) throw new Error('Invalid Canvas session')
+  return session
+}
+
+async function loginSession(context: ApiContext, username: string, password: string) {
+  const session = await api<{ token: string }>(
+    '/api/login',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        username,
+        password,
+        deviceKey: deviceKey(context, uuid),
+      }),
+    },
+    context,
+  )
+  requireCurrentApi(context)
+  if (!isCanvasSession(session)) throw new Error('Invalid Canvas session')
+  return session
+}
+
+async function requestSessionCheck(
+  context: ApiContext,
+  accept: (build: Parameters<typeof observeInstanceBuild>[1]) => boolean,
+): Promise<SessionCheck> {
+  try {
+    const response = await fetch(apiUrl('/api/session', context), {
+      headers: new Headers({ Authorization: `Bearer ${context.token}` }),
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.any([context.signal, AbortSignal.timeout(10_000)]),
+    })
+    if (!isCurrentApi(context)) return 'stale'
+    if (response.status === 401) return 'signout'
+    if (!response.ok) return 'ok'
+    const session: unknown = await response.json()
+    if (!isCurrentApi(context) || !isCanvasSession(session)) return 'stale'
+    if (!accept(session.server)) return 'reset'
+    return session.authenticated === false ? 'signout' : 'ok'
+  } catch {
+    /* A transient transport failure must not sign out a valid session. */
+    return 'ok'
+  }
+}
+
 /** Who is signed in to the active instance, and the checks that decide it. */
 export const useSessionStore = defineStore('session', () => {
   const workspace = useWorkspaceStore()
@@ -54,46 +164,19 @@ export const useSessionStore = defineStore('session', () => {
   const unknownInstance = ref<string>()
   const serverBuild = computed(() => instanceBuild(activeInstance.value))
   /** How this build and the server's compare; compatible until the server has answered. */
-  const serverCompatibility = computed(() => {
-    const server = serverBuild.value?.build.version
-    return server ? compatibility(frontendBuild.version, server) : 'compatible'
-  })
-  const mismatch = computed(() => {
-    const server = serverBuild.value?.build.version
-    return server && serverCompatibility.value === 'incompatible'
-      ? t('instances.incompatible', { web: frontendBuild.version, server })
-      : ''
-  })
+  const serverCompatibility = computed(() =>
+    serverCompatibilityOf(serverBuild.value?.build.version),
+  )
+  const mismatch = computed(() =>
+    mismatchMessage(serverBuild.value?.build.version, serverCompatibility.value),
+  )
   const warned = new Set<string>()
-  function acceptBuild(
-    context: ReturnType<typeof apiContext>,
-    build: Parameters<typeof observeInstanceBuild>[1],
-  ) {
-    observeInstanceBuild(context, build)
-    if (serverCompatibility.value === 'incompatible') return false
-    const key = context.base + '/' + build.version
-    if (!warned.has(key) && serverCompatibility.value === 'warning') {
-      warned.add(key)
-      notify.warning(
-        t('instances.versionWarning', { web: frontendBuild.version, server: build.version }),
-      )
-    }
-    return true
-  }
-  const loginError = computed(() => {
-    const reason = failure.value
-    if (!reason) return ''
-    if (reason instanceof ApiError && reason.status === 401) return t('common.invalidCredentials')
-    if (reason instanceof ApiError && reason.status === 429) return t('common.tooManyAttempts')
-    return reason instanceof Error ? reason.message : t('app.loginFailed')
-  })
+  const loginError = computed(() => loginFailure(failure.value))
   let activation = 0
   let sessionCheck: Promise<void> | undefined
   const leaveGuards = new Set<LeaveGuard>()
 
-  watch([authenticated, username], ([signedIn, name]) => {
-    if (signedIn && name) rememberInstanceUsername(name)
-  })
+  watch([authenticated, username], ([signedIn, name]) => rememberName(signedIn, name))
 
   /** Views with unsaved, undecided work (a layout draft) may keep the user on the instance. */
   function onBeforeLeave(guard: LeaveGuard) {
@@ -131,19 +214,11 @@ export const useSessionStore = defineStore('session', () => {
     const context = apiContext()
     staleInstanceBuild(context)
     try {
-      const session = await api<unknown>(
-        '/api/session',
-        { signal: AbortSignal.timeout(15_000) },
-        context,
-      )
-      requireCurrentApi(context)
-      if (!isCanvasSession(session)) throw new Error('Invalid Canvas session')
-      if (!acceptBuild(context, session.server)) return
+      const session = await activeSession(context)
+      if (!acceptServerBuild(context, session.server, serverCompatibility.value, warned)) return
       rememberInstance()
       if (!session.authenticated && context.token) setSessionToken('')
-      authenticated.value = session.authenticated
-      deviceId.value = session.deviceId
-      username.value = session.username
+      applySession(session, { authenticated, deviceId, username })
       if (authenticated.value) await workspace.load()
     } catch {
       if (current === activation && isCurrentApi(context)) unavailable.value = true
@@ -166,21 +241,9 @@ export const useSessionStore = defineStore('session', () => {
     signingIn.value = true
     failure.value = undefined
     try {
-      const session = await api<{ token: string }>(
-        '/api/login',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            username: username.value,
-            password,
-            deviceKey: deviceKey(context, uuid),
-          }),
-        },
-        context,
-      )
-      requireCurrentApi(context)
-      if (!isCanvasSession(session)) throw new Error('Invalid Canvas session')
-      if (!acceptBuild(context, session.server)) return false
+      const session = await loginSession(context, username.value, password)
+      if (!acceptServerBuild(context, session.server, serverCompatibility.value, warned))
+        return false
       setSessionToken(session.token)
       deviceId.value = session.deviceId
       username.value = session.username
@@ -205,10 +268,7 @@ export const useSessionStore = defineStore('session', () => {
     checking.value = false
   }
   async function logout() {
-    if (!(await canLeave())) return
-    const context = apiContext()
-    await write('/api/logout', 'POST')
-    if (isCurrentApi(context)) signOut()
+    await logoutRequest(canLeave, signOut)
   }
   /**
    * Ask the server who this tab is and which build it runs. A 401 may come from a stale request, so
@@ -219,32 +279,14 @@ export const useSessionStore = defineStore('session', () => {
     const context = apiContext()
     if (!context.token || sessionCheck) return sessionCheck
     sessionCheck = (async () => {
-      try {
-        const response = await fetch(apiUrl('/api/session', context), {
-          headers: new Headers({ Authorization: `Bearer ${context.token}` }),
-          credentials: 'omit',
-          cache: 'no-store',
-          signal: AbortSignal.any([context.signal, AbortSignal.timeout(10_000)]),
-        })
-        if (!isCurrentApi(context)) return
-        if (response.status === 401) {
-          signOut()
-          return
-        }
-        if (!response.ok) return
-        const session: unknown = await response.json()
-        if (!isCurrentApi(context) || !isCanvasSession(session)) return
-        if (!acceptBuild(context, session.server)) {
-          reset()
-          return
-        }
-        if (session.authenticated === false) signOut()
-      } catch {
-        /* A transient transport failure must not sign out a valid session. */
-      } finally {
-        sessionCheck = undefined
-      }
-    })()
+      const result = await requestSessionCheck(context, (build) =>
+        acceptServerBuild(context, build, serverCompatibility.value, warned),
+      )
+      if (result === 'signout') signOut()
+      else if (result === 'reset') reset()
+    })().finally(() => {
+      sessionCheck = undefined
+    })
     return sessionCheck
   }
   useEventListener(window, 'canvas:unauthorized', () => void verifySession())

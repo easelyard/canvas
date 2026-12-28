@@ -42,6 +42,52 @@ import { bindTerminalTouchpad } from './terminal-touchpad.ts'
 /** Shift selects in this browser instead of reaching the program, except on a Mac. */
 const selects = (event: MouseEvent) => event.shiftKey && !/Mac/.test(navigator.platform)
 
+function uploadReadiness(
+  session: Session,
+  surface: HTMLElement,
+  context: ApiContext,
+): 'unavailable' | 'waiting' | 'ready' {
+  if (
+    !isCurrentApi(context) ||
+    !session.host?.isConnected ||
+    !contentFocusable(session) ||
+    session.state.status === 'closed' ||
+    session.state.status === 'disconnected' ||
+    (session.state.presentation?.maximized && !session.magnified)
+  )
+    return 'unavailable'
+  if (
+    surface.ownerDocument.hidden ||
+    session.uploadUnverified ||
+    session.resuming ||
+    !session.state.screenReady ||
+    !online(session) ||
+    (session.magnified && (!session.state.focusResize?.owned || maximizedElsewhere(session)))
+  )
+    return 'waiting'
+  return 'ready'
+}
+
+function uploadUnavailableReason(session: Session) {
+  return session.state.status === 'closed'
+    ? t('terminal.closed')
+    : maximizedElsewhere(session)
+      ? t('terminal.maximized')
+      : session.state.status === 'disconnected'
+        ? t('terminal.upload.disconnected')
+        : t('terminal.upload.targetChanged')
+}
+
+function clipboardVisible(session: Session) {
+  return (
+    !!session.host?.isConnected &&
+    !(
+      session.state.presentation?.maximized &&
+      (!session.state.presentation.owned || !session.magnified)
+    )
+  )
+}
+
 /** A session with its screen, pointer devices and transfers; a card mounts it and adds a keyboard. */
 export function createSession(
   target: Session['target'],
@@ -142,12 +188,7 @@ export function createSession(
       },
     }),
     clipboard: new TerminalClipboard(surface, {
-      visible: () =>
-        !!session.host?.isConnected &&
-        !(
-          session.state.presentation?.maximized &&
-          (!session.state.presentation.owned || !session.magnified)
-        ),
+      visible: () => clipboardVisible(session),
       controlsInput: () => canWrite(session),
       focused: () => inputActive(session),
       selection: () => selection.text,
@@ -175,35 +216,8 @@ export function createSession(
       timeout: () => connectionFailed(session, t('terminal.connection.timeout')),
     }),
     uploads: new TerminalUploads({
-      readiness: () => {
-        if (
-          !isCurrentApi(context) ||
-          !session.host?.isConnected ||
-          !contentFocusable(session) ||
-          session.state.status === 'closed' ||
-          session.state.status === 'disconnected' ||
-          (session.state.presentation?.maximized && !session.magnified)
-        )
-          return 'unavailable'
-        if (
-          surface.ownerDocument.hidden ||
-          session.uploadUnverified ||
-          session.resuming ||
-          !session.state.screenReady ||
-          !online(session) ||
-          (session.magnified && (!session.state.focusResize?.owned || maximizedElsewhere(session)))
-        )
-          return 'waiting'
-        return 'ready'
-      },
-      unavailableReason: () =>
-        session.state.status === 'closed'
-          ? t('terminal.closed')
-          : maximizedElsewhere(session)
-            ? t('terminal.maximized')
-            : session.state.status === 'disconnected'
-              ? t('terminal.upload.disconnected')
-              : t('terminal.upload.targetChanged'),
+      readiness: () => uploadReadiness(session, surface, context),
+      unavailableReason: () => uploadUnavailableReason(session),
       focus: () => focusTerminal(session),
       send: (message) => !!session.connection?.send(message),
       put: async (path, file, signal) => {

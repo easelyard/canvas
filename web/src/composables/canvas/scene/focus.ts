@@ -1,6 +1,6 @@
 import type { TerminalRef } from '../../../../../shared/ids.ts'
 import type { WindowTarget } from '../../../utils/workspace/completion-focus.ts'
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
 import { cardMenuOpen } from '../card-menu.ts'
@@ -27,6 +27,82 @@ import {
 import { expandable, type ExpandedCard } from './expand.ts'
 import type { CanvasScene } from './scene.ts'
 
+/** Reading follows the terminal the user is actually looking at and able to type into. */
+function useReadingFocus(
+  scene: CanvasScene,
+  selected: Ref<TerminalRef | undefined>,
+  views: ReturnType<typeof useCardViews>,
+  terminal: ComputedRef<TerminalCanvasNode | undefined>,
+  card: ComputedRef<NoteCanvasNode | AssetCanvasNode | undefined>,
+) {
+  const { workspace, shell, session } = scene
+  const { activeElement, windowFocused } = useDocumentFocus()
+  function readingWindow() {
+    return (
+      session.authenticated &&
+      workspace.pageVisible &&
+      windowFocused.value &&
+      !shell.modalOpen &&
+      !scene.minimapOpen.value &&
+      !cardMenuOpen.value &&
+      !activeElement.value?.closest('[role="menu"]') &&
+      !shell.sidebarOpen &&
+      !shell.connectionsOpen &&
+      !shell.featurePage &&
+      !card.value
+    )
+  }
+  const logical = computed<WindowTarget | undefined>(() => {
+    const pip = scene.pip.current.value
+    if (scene.pip.focused.value && pip?.node.type === 'terminal') return { terminalId: pip.node.id }
+    if (!readingWindow() || !selected.value) return
+    const terminalId = terminal.value?.id ?? selected.value.terminalId
+    // While a pane is on its way to being the focused one, the one it replaces is not being read.
+    const { card: waiting, paneId } = views.request.value ?? {}
+    return { terminalId, paneId: waiting?.id === terminalId ? paneId : undefined }
+  })
+  watch(logical, (value) => setTerminalReadFocus(value), { flush: 'sync', immediate: true })
+  return { activeElement, windowFocused }
+}
+
+/** Which terminal a press or key chooses, or clears the choice. */
+function selectTarget(
+  event: PointerEvent | KeyboardEvent,
+): { terminalId: string } | null | undefined {
+  if (!(event.target instanceof Element)) return
+  if (event instanceof PointerEvent && event.button !== 0) return
+  if (
+    event instanceof KeyboardEvent &&
+    (event.target.closest('.card-header-actions') ||
+      (event.target.matches('.vue-flow__node') && !['Enter', ' '].includes(event.key)))
+  )
+    return
+  const root = cardRoot(event.target)
+  if (root?.dataset.terminalId) {
+    if (
+      root.classList.contains('mobile-card-preview') ||
+      root.dataset.presentation === 'paused' ||
+      root.dataset.connectionStatus === 'closed'
+    )
+      return
+    return { terminalId: root.dataset.terminalId }
+  }
+  if (root || event.target.closest('.vue-flow__pane, .empty-state')) return null
+  return undefined
+}
+
+/** The maximized card for a target, when the canvas can expand it. */
+function placeMaximized(scene: CanvasScene, target: CanvasNode): ExpandedCard | undefined {
+  const { id } = target
+  const placed =
+    !scene.custom.value || scene.canvas.value?.nodes.some((candidate) => candidate.id === id)
+  const next = { node: target, source: placed ? scene.route.canvasId.value : 'overview' }
+  if (!expandable(scene, next)) return
+  if (scene.pip.holds(id)) scene.pip.close()
+  scene.shell.closePanels()
+  return next
+}
+
 /**
  * What holds the user's attention: the maximized card, the terminal they last chose, and the card
  * that has or is to take focus (useCardViews). Leaving a maximized card by restoring it keeps
@@ -34,7 +110,7 @@ import type { CanvasScene } from './scene.ts'
  * gives up its content and chosen terminal instead.
  */
 export function useCardFocus(scene: CanvasScene) {
-  const { workspace, shell, session, edits } = scene
+  const { shell, edits } = scene
   const expanded = shallowRef<ExpandedCard>()
   /** The maximized card. A notice can maximize a terminal the current canvas holds no card for. */
   const node = computed<CanvasNode | undefined>(
@@ -53,38 +129,11 @@ export function useCardFocus(scene: CanvasScene) {
   const selected = shallowRef<TerminalRef>()
   const views = useCardViews()
   const overlay = ref<HTMLElement>()
-  const { activeElement, windowFocused } = useDocumentFocus()
+  const { activeElement, windowFocused } = useReadingFocus(scene, selected, views, terminal, card)
 
   watch(node, (value) => {
     if (!value) void dismiss()
   })
-
-  function readingWindow() {
-    return (
-      session.authenticated &&
-      workspace.pageVisible &&
-      windowFocused.value &&
-      !shell.modalOpen &&
-      !scene.minimapOpen.value &&
-      !cardMenuOpen.value &&
-      !activeElement.value?.closest('[role="menu"]') &&
-      !shell.sidebarOpen &&
-      !shell.connectionsOpen &&
-      !shell.featurePage &&
-      !card.value
-    )
-  }
-  /** Reading follows the terminal the user is actually looking at and able to type into. */
-  const logical = computed<WindowTarget | undefined>(() => {
-    const pip = scene.pip.current.value
-    if (scene.pip.focused.value && pip?.node.type === 'terminal') return { terminalId: pip.node.id }
-    if (!readingWindow() || !selected.value) return
-    const terminalId = terminal.value?.id ?? selected.value.terminalId
-    // While a pane is on its way to being the focused one, the one it replaces is not being read.
-    const { card: waiting, paneId } = views.request.value ?? {}
-    return { terminalId, paneId: waiting?.id === terminalId ? paneId : undefined }
-  })
-  watch(logical, (value) => setTerminalReadFocus(value), { flush: 'sync', immediate: true })
 
   /** Give up content focus and any request for it: the user has moved on. */
   function clearContent() {
@@ -159,13 +208,9 @@ export function useCardFocus(scene: CanvasScene) {
   }
   /** Show a card over the canvas; a terminal may be asked to show one of its panes. */
   function maximize(target: CanvasNode, paneId?: string) {
+    const next = placeMaximized(scene, target)
+    if (!next) return
     const { type, id } = target
-    const placed =
-      !scene.custom.value || scene.canvas.value?.nodes.some((candidate) => candidate.id === id)
-    const next = { node: target, source: placed ? scene.route.canvasId.value : 'overview' }
-    if (!expandable(scene, next)) return
-    if (scene.pip.holds(id)) scene.pip.close()
-    shell.closePanels()
     if (type !== 'terminal') hideMobileKeyboard()
     scene.camera.save()
     expanded.value = next
@@ -181,28 +226,19 @@ export function useCardFocus(scene: CanvasScene) {
 
   /** A press, or a key that acts, on a terminal chooses it; elsewhere on the canvas, none is chosen. */
   function select(event: PointerEvent | KeyboardEvent) {
-    if (scene.layout.editing.value || !(event.target instanceof Element)) return
-    if (event instanceof PointerEvent && event.button !== 0) return
-    if (
-      event instanceof KeyboardEvent &&
-      (event.target.closest('.card-header-actions') ||
-        (event.target.matches('.vue-flow__node') && !['Enter', ' '].includes(event.key)))
-    )
-      return
-    const root = cardRoot(event.target)
-    if (root?.dataset.terminalId) {
+    if (scene.layout.editing.value) return
+    const target = selectTarget(event)
+    if (target === undefined) return
+    if (target === null) selected.value = undefined
+    else {
       if (
-        root.classList.contains('mobile-card-preview') ||
-        root.dataset.presentation === 'paused' ||
-        root.dataset.connectionStatus === 'closed'
+        event instanceof PointerEvent &&
+        event.target instanceof Element &&
+        event.target.closest('.terminal-host')
       )
-        return
-      const target = { terminalId: root.dataset.terminalId }
-      if (event instanceof PointerEvent && event.target.closest('.terminal-host'))
         prepareTerminalReadFocus(target)
       selected.value = target
-    } else if (root || event.target.closest('.vue-flow__pane, .empty-state'))
-      selected.value = undefined
+    }
   }
   useEventListener(window, 'keydown', select, { capture: true, passive: true })
   useEventListener(document, 'keydown', views.enter, { capture: true })

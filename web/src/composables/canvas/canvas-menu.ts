@@ -12,6 +12,90 @@ import { useDnd } from '../workspace/dnd.ts'
 import { useOverviewMenu } from './overview-menu.ts'
 import type { CanvasScene } from './scene/scene.ts'
 
+type MenuT = ReturnType<typeof useI18n>['t']
+
+function connectionsItem(t: MenuT, shell: CanvasScene['shell']) {
+  return {
+    label: t('app.connections'),
+    icon: 'i-lucide-server',
+    onSelect: () => {
+      shell.connectionsOpen = true
+    },
+  }
+}
+
+function refreshItem(t: MenuT, workspace: CanvasScene['workspace'], refresh: () => Promise<void>) {
+  return {
+    label: t('app.refresh'),
+    icon: 'i-lucide-refresh-cw',
+    disabled: workspace.refreshing,
+    onSelect: () => void refresh(),
+  }
+}
+
+interface HeaderMenu {
+  scene: CanvasScene
+  shell: CanvasScene['shell']
+  t: MenuT
+  arranging: boolean
+  overviewItems: { readonly value: DropdownMenuItem[][] }
+  createItems: { readonly value: DropdownMenuItem[] }
+  onCanvas: (action: () => unknown) => () => void
+  workspace: CanvasScene['workspace']
+  refresh: () => Promise<void>
+}
+
+/** In fullscreen this menu stands in for the whole header, and on touch for most of it. */
+function headerItems({
+  scene,
+  shell,
+  t,
+  arranging,
+  overviewItems,
+  createItems,
+  onCanvas,
+  workspace,
+  refresh,
+}: HeaderMenu): DropdownMenuItem[] {
+  const items: DropdownMenuItem[] = []
+  if (shell.fullscreen) {
+    items.push({ type: 'label', label: scene.name.value, ui: { itemLabel: 'max-w-48 truncate' } })
+    if (scene.kind.value === 'overview')
+      items.push({
+        label: t('app.filterSort'),
+        icon: 'i-lucide-list-filter',
+        children: overviewItems.value,
+      })
+  } else {
+    items.push(refreshItem(t, workspace, refresh))
+    if (shell.mobile) items.push(connectionsItem(t, shell))
+  }
+  if (scene.custom.value) {
+    if (shell.fullscreen || shell.mobile)
+      items.push({
+        label: t('app.addWindows'),
+        icon: 'i-lucide-layers',
+        onSelect: onCanvas(scene.windows.choose),
+      })
+    if (shell.fullscreen) items.push(...createItems.value)
+    if (shell.mobile && !scene.layout.editing.value)
+      items.push({
+        label: t('app.layoutEdit'),
+        disabled: arranging,
+        icon: 'i-lucide-move',
+        onSelect: onCanvas(scene.layout.start),
+      })
+  }
+  const devices = scene.peers.list.value
+  if (shell.fullscreen && devices.length)
+    items.push({
+      label: t('settings.devices'),
+      icon: 'i-lucide-monitor-smartphone',
+      children: devices,
+    })
+  return items
+}
+
 /** What can be done with the canvas shown, or with the Feature page that covers it. */
 export function useCanvasMenu(scene: CanvasScene) {
   const { workspace, edits, shell, view, route } = scene
@@ -82,72 +166,30 @@ export function useCanvasMenu(scene: CanvasScene) {
         ]
       : []),
   ])
-  const connectionsItem = () => ({
-    label: t('app.connections'),
-    icon: 'i-lucide-server',
-    onSelect: () => {
-      shell.connectionsOpen = true
-    },
-  })
-  const refreshItem = () => ({
-    label: t('app.refresh'),
-    icon: 'i-lucide-refresh-cw',
-    disabled: workspace.refreshing,
-    onSelect: () => void refresh(),
-  })
-  /** In fullscreen this menu stands in for the whole header, and on touch for most of it. */
-  function headerItems() {
-    const items: DropdownMenuItem[] = []
-    if (shell.fullscreen) {
-      items.push({ type: 'label', label: scene.name.value, ui: { itemLabel: 'max-w-48 truncate' } })
-      if (scene.kind.value === 'overview')
-        items.push({
-          label: t('app.filterSort'),
-          icon: 'i-lucide-list-filter',
-          children: overviewItems.value,
-        })
-    } else {
-      items.push(refreshItem())
-      if (shell.mobile) items.push(connectionsItem())
-    }
-    if (scene.custom.value) {
-      if (shell.fullscreen || shell.mobile)
-        items.push({
-          label: t('app.addWindows'),
-          icon: 'i-lucide-layers',
-          onSelect: onCanvas(scene.windows.choose),
-        })
-      if (shell.fullscreen) items.push(...createItems.value)
-      if (shell.mobile && !scene.layout.editing.value)
-        items.push({
-          label: t('app.layoutEdit'),
-          disabled: arranging.value?.active,
-          icon: 'i-lucide-move',
-          onSelect: onCanvas(scene.layout.start),
-        })
-    }
-    const devices = scene.peers.list.value
-    if (shell.fullscreen && devices.length)
-      items.push({
-        label: t('settings.devices'),
-        icon: 'i-lucide-monitor-smartphone',
-        children: devices,
-      })
-    return items
-  }
-
   type Item = DropdownMenuItem | (typeof scene.peers.list.value)[number]
   const items = computed<Item[][]>(() => {
     if (shell.featurePage)
       return [
         ...(scene.featureHeader.current.value?.more ?? []),
-        ...(shell.mobile ? [[connectionsItem()]] : []),
+        ...(shell.mobile ? [[connectionsItem(t, shell)]] : []),
       ]
     const id = route.canvasId.value
     return [
-      ...(shell.fullscreen ? [[connectionsItem(), refreshItem()]] : []),
+      ...(shell.fullscreen
+        ? [[connectionsItem(t, shell), refreshItem(t, workspace, refresh)]]
+        : []),
       [
-        ...headerItems(),
+        ...headerItems({
+          scene,
+          shell,
+          t,
+          arranging: !!arranging.value?.active,
+          overviewItems,
+          createItems,
+          onCanvas,
+          workspace,
+          refresh,
+        }),
         {
           label: t('app.background'),
           icon: 'i-lucide-image',

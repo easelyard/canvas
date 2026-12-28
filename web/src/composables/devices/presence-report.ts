@@ -1,11 +1,94 @@
 import { computed, ref, watch, onScopeDispose } from 'vue'
 import { useEventListener, useResizeObserver, useDebounceFn } from '@vueuse/core'
 import { api, apiRevision } from '../../api/api.ts'
-import type { DeviceReport } from '../../../../shared/presence.ts'
+import type { DeviceProfile, DeviceReport } from '../../../../shared/presence.ts'
 import { isId } from '../../../../shared/ids.ts'
 import { cardName } from '../../utils/canvas/card-name.ts'
 import { device } from './device.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
+
+function createSender(
+  workspace: CanvasScene['workspace'],
+  route: CanvasScene['route'],
+  visible: { readonly value: boolean },
+  current: () => DeviceReport['view'],
+  profile: () => DeviceProfile,
+) {
+  let sequence = 0,
+    registered = ''
+  let queue = Promise.resolve()
+  let unsent: DeviceReport | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  // Serialize deliberate changes. On hide, send the final view immediately, even on slow links.
+  function send(interaction = false) {
+    const pageKey = workspace.pageKey
+    if (!pageKey || (visible.value && route.request.value && !interaction)) return
+    const hidden = !visible.value
+    // Hiding bypasses the queue. Carry the last unacknowledged action with it.
+    const last = hidden && !interaction && unsent?.pageKey === pageKey ? unsent.view : undefined
+    const view = hidden && !interaction ? (last ?? null) : current()
+    const currentProfile = profile()
+    const report: DeviceReport = {
+      pageKey,
+      view,
+      interaction: !!view && (interaction || hidden),
+      sequence: ++sequence,
+      hidden,
+    }
+    if (report.interaction) unsent = report
+    const post = async () => {
+      if (
+        workspace.pageKey !== pageKey ||
+        (!interaction && !hidden && sequence !== report.sequence)
+      )
+        return
+      if (registered !== pageKey) report.profile = currentProfile
+      try {
+        await api('/api/presence', {
+          method: 'POST',
+          body: JSON.stringify(report),
+          keepalive: hidden,
+          signal: AbortSignal.timeout(6000),
+        })
+        if (unsent === report) unsent = undefined
+        if (report.profile && profile() === currentProfile) registered = pageKey
+      } catch {
+        if (report.sequence === sequence && workspace.pageKey === pageKey && visible.value)
+          retry = setTimeout(() => void post(), 1500)
+      }
+    }
+    clearTimeout(retry)
+    if (hidden) void post()
+    else queue = queue.then(post)
+  }
+  function stop() {
+    sequence++
+    clearTimeout(retry)
+  }
+  function reset() {
+    registered = ''
+  }
+  return { send, stop, reset }
+}
+
+function interactionTarget(
+  event: Event,
+  modalOpen: boolean,
+  pipId: string | undefined,
+  focusId: string | undefined,
+) {
+  // A picture-in-picture document has its own Element class, so look for the method instead.
+  const target = event.target as Element | null
+  if (
+    !target?.closest ||
+    !event.isTrusted ||
+    modalOpen ||
+    target.closest('[role="menu"],.card-header-actions,.drag-handle')
+  )
+    return
+  const id = pipId || focusId || target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
+  if (id && (isId('terminal', id) || isId('asset', id) || isId('note', id))) return id
+}
 
 /** Tells the server, and through it the other devices, what this page shows. */
 export function usePresenceReport(scene: CanvasScene) {
@@ -56,56 +139,11 @@ export function usePresenceReport(scene: CanvasScene) {
     }
   }
 
-  let sequence = 0,
-    registered = ''
   let lastAction = '',
     lastAt = 0
-  let queue = Promise.resolve()
   let navigating = false
-  let unsent: DeviceReport | undefined
-  let retry: ReturnType<typeof setTimeout> | undefined
-  // Serialize deliberate changes. On hide, send the final view immediately, even on slow links.
-  function send(interaction = false) {
-    const pageKey = workspace.pageKey
-    if (!pageKey || (visible.value && route.request.value && !interaction)) return
-    const hidden = !visible.value
-    // Hiding bypasses the queue. Carry the last unacknowledged action with it.
-    const last = hidden && !interaction && unsent?.pageKey === pageKey ? unsent.view : undefined
-    const view = hidden && !interaction ? (last ?? null) : current()
-    const profile = device.value
-    const report: DeviceReport = {
-      pageKey,
-      view,
-      interaction: !!view && (interaction || hidden),
-      sequence: ++sequence,
-      hidden,
-    }
-    if (report.interaction) unsent = report
-    const post = async () => {
-      if (
-        workspace.pageKey !== pageKey ||
-        (!interaction && !hidden && sequence !== report.sequence)
-      )
-        return
-      if (registered !== pageKey) report.profile = profile
-      try {
-        await api('/api/presence', {
-          method: 'POST',
-          body: JSON.stringify(report),
-          keepalive: hidden,
-          signal: AbortSignal.timeout(6000),
-        })
-        if (unsent === report) unsent = undefined
-        if (report.profile && device.value === profile) registered = pageKey
-      } catch {
-        if (report.sequence === sequence && workspace.pageKey === pageKey && visible.value)
-          retry = setTimeout(() => void post(), 1500)
-      }
-    }
-    clearTimeout(retry)
-    if (hidden) void post()
-    else queue = queue.then(post)
-  }
+  const sender = createSender(workspace, route, visible, current, () => device.value)
+  const send = sender.send
   // The event stream tells us about everyone else. Only local intent advances our history.
   function activity(id = '', landed = false) {
     if (!visible.value || scene.layout.editing.value) return
@@ -139,7 +177,7 @@ export function usePresenceReport(scene: CanvasScene) {
   watch(
     [() => workspace.pageKey, device],
     () => {
-      registered = ''
+      sender.reset()
       send()
     },
     { immediate: true },
@@ -169,20 +207,8 @@ export function usePresenceReport(scene: CanvasScene) {
     { flush: 'post' },
   )
   function interact(event: Event) {
-    // A picture-in-picture document has its own Element class, so look for the method instead.
-    const target = event.target as Element | null
-    if (
-      !target?.closest ||
-      !event.isTrusted ||
-      shell.modalOpen ||
-      target.closest('[role="menu"],.card-header-actions,.drag-handle')
-    )
-      return
-    const id =
-      pipNode.value?.id ||
-      focus.node.value?.id ||
-      target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
-    if (id && (isId('terminal', id) || isId('asset', id) || isId('note', id))) activity(id)
+    const id = interactionTarget(event, shell.modalOpen, pipNode.value?.id, focus.node.value?.id)
+    if (id) activity(id)
   }
   useEventListener(document, ['pointerup', 'keydown'], interact, {
     capture: true,
@@ -203,8 +229,7 @@ export function usePresenceReport(scene: CanvasScene) {
     { flush: 'post' },
   )
   onScopeDispose(() => {
-    sequence++
-    clearTimeout(retry)
+    sender.stop()
     moved.cancel()
   })
   return { activity, navigate, interact, flushNavigation }

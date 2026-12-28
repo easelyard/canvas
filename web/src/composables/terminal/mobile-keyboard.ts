@@ -77,201 +77,224 @@ export function modalOverKeyboard(open: boolean) {
  * The browser owns the IME. An editable input requests it, a read-only input takes
  * hardware keys under the built-in keys. A dismissed IME stays away until the next tap.
  */
-export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions) {
-  let open = false,
-    mode = preferredMode(),
-    deck = false
+export class MobileKeyboard {
+  private open = false
+  private mode = preferredMode()
+  private deck = false
   // A dialog or file picker has borrowed focus; the keyboard returns when it is done.
-  let paused = false
+  private paused = false
   // A modal over the composer holds it, keeping the draft open, until the modal closes.
-  let modalHeld = false
+  private modalHeld = false
   // `opened` marks a composer that opened the keyboard itself and closes it again when it leaves.
-  let composer: { element: HTMLElement; opened: boolean; lost?: () => void } | undefined
-  let swap: ReturnType<typeof setTimeout> | undefined
-  let resume: ReturnType<typeof setTimeout> | undefined
-  let revision = 0
-  let published: string | undefined
+  private editor: { element: HTMLElement; opened: boolean; lost?: () => void } | undefined
+  private swap: ReturnType<typeof setTimeout> | undefined
+  private resume: ReturnType<typeof setTimeout> | undefined
+  private revision = 0
+  private published: string | undefined
 
-  const state = (): MobileKeyboardState => ({ open, mode, deck, composer: !!composer })
-  /** Keep the current keys until the IME changes visibility or the browser declines it. */
-  function layout(expired = false) {
-    const system = mode === 'system' || !!composer
-    const wanted = open && !system
-    if (open && wanted !== deck && system !== systemKeyboardVisible.value && !expired) {
-      swap ??= setTimeout(() => layout(true), swapLimit)
-    } else {
-      clearTimeout(swap)
-      swap = undefined
-      deck = wanted
-    }
-    const next = state(),
-      signature = JSON.stringify(next)
-    if (signature === published) return
-    published = signature
-    options.changed(next)
+  private readonly input: HTMLElement
+  private readonly options: KeyboardOptions
+
+  constructor(input: HTMLElement, options: KeyboardOptions) {
+    this.input = input
+    this.options = options
+    document.addEventListener('focusin', this.focusMoved)
+    document.addEventListener('visibilitychange', this.visibilityChanged)
+    // One shared listener, however many terminals bind.
+    window.addEventListener('resize', viewportChanged)
+    window.visualViewport?.addEventListener('resize', viewportChanged)
+    viewportChanged()
   }
+
+  get state(): MobileKeyboardState {
+    return { open: this.open, mode: this.mode, deck: this.deck, composer: !!this.editor }
+  }
+
+  /** Keep the current keys until the IME changes visibility or the browser declines it. */
+  private layout(expired = false) {
+    const system = this.mode === 'system' || !!this.editor
+    const wanted = this.open && !system
+    if (this.open && wanted !== this.deck && system !== systemKeyboardVisible.value && !expired) {
+      this.swap ??= setTimeout(() => this.layout(true), swapLimit)
+    } else {
+      clearTimeout(this.swap)
+      this.swap = undefined
+      this.deck = wanted
+    }
+    const next = this.state,
+      signature = JSON.stringify(next)
+    if (signature === this.published) return
+    this.published = signature
+    this.options.changed(next)
+  }
+
   /**
    * Put the terminal input in the state the keyboard calls for. With `hold` it keeps focus;
    * `reopen` asks again for an IME the user dismissed, which only a fresh focus does.
    */
-  async function attach(hold: boolean, reopen = false) {
-    const current = ++revision
-    const focused = hold && !paused && !composer && options.active()
-    const typing = focused && open && mode === 'system'
+  private async attach(hold: boolean, reopen = false) {
+    const current = ++this.revision
+    const focused = hold && !this.paused && !this.editor && this.options.active()
+    const typing = focused && this.open && this.mode === 'system'
     if (!typing) {
-      const editing = input.isContentEditable
-      if (editing || !focused) input.blur()
+      const editing = this.input.isContentEditable
+      if (editing || !focused) this.input.blur()
       // A composition can end after the blur; its text is sent before the input goes read-only.
       // An input that was not editable has none, and takes focus at once.
       if (editing) {
-        await options.finishEditing()
-        if (current !== revision) return
+        await this.options.finishEditing()
+        if (current !== this.revision) return
       }
     }
-    options.setEditable(typing)
+    this.options.setEditable(typing)
     if (!focused) return
-    if (typing && reopen) input.blur()
-    input.focus({ preventScroll: true })
+    if (typing && reopen) this.input.blur()
+    this.input.focus({ preventScroll: true })
   }
-  function claim() {
-    if (owner === controller) return
-    owner?.blur()
-    owner = controller
-  }
-  function focusMoved(event: FocusEvent) {
+
+  private focusMoved = (event: FocusEvent) => {
     // Another editor took focus and the IME with it.
     if (
-      open &&
-      !paused &&
-      !composer &&
-      mode === 'system' &&
-      event.target !== input &&
+      this.open &&
+      !this.paused &&
+      !this.editor &&
+      this.mode === 'system' &&
+      event.target !== this.input &&
       editing(event.target) &&
       !clipboardBorrowingFocus()
     )
-      controller.blur()
+      this.blur()
   }
-  function visibilityChanged() {
-    if (!document.hidden && owner === controller && open) void attach(true)
+
+  private visibilityChanged = () => {
+    if (!document.hidden && owner === this && this.open) void this.attach(true)
   }
-  const controller = {
-    get state() {
-      return state()
-    },
-    imeChanged() {
-      if (swap) layout()
-    },
-    switchMode() {
-      if (!options.active() || composer) return
-      claim()
-      if (!open) mode = preferredMode()
-      mode = mode === 'system' ? 'builtin' : 'system'
-      saveMode(mode)
-      open = true
-      void attach(true, true)
-      layout()
-    },
-    /** Lend native input to the composer editor, or return the keyboard to the terminal. */
-    composer(element?: HTMLElement, lost?: () => void) {
-      if (!element) {
-        if (!composer) return
-        const editor = composer.element
-        if (composer.opened) open = false
-        composer = undefined
-        const typing = open && mode === 'system'
-        if (!typing && document.activeElement === editor) editor.blur()
-        void attach(open, true)
-        layout()
-        return
-      }
-      if (!options.active()) return
-      claim()
-      composer = { element, lost, opened: composer ? composer.opened : !open }
-      open = true
-      void attach(false)
-      element.focus({ preventScroll: true })
-      layout()
-    },
-    /** A dialog over the terminal borrows focus, not the open keyboard. */
-    suspend(value: boolean) {
-      clearTimeout(resume)
-      resume = undefined
-      if (value) {
-        paused = true
-        void attach(false)
-      } else if (paused)
-        // The closing dialog releases its own focus first.
-        resume = setTimeout(() => {
-          resume = undefined
-          paused = false
-          void attach(true, true)
-        }, 0)
-    },
-    /** A native file picker borrows the foreground; the result says whether the keyboard returns. */
-    filePicker() {
-      if (!open || owner !== controller) return
-      paused = true
-      return (restore: boolean) => {
-        if (!paused) return
-        paused = false
-        if (!restore) controller.blur()
-        else if (composer) composer.element.focus({ preventScroll: true })
-        else void attach(true, true)
-      }
-    },
-    /** Focus the terminal for hardware keys; `show` also opens its keyboard. */
-    focus(show = false) {
-      if (!options.active()) return
-      claim()
-      if (show && !open) {
-        open = true
-        layout()
-      }
-      void attach(true, !swap && !systemKeyboardVisible.value)
-    },
-    dismiss() {
-      if (!paused) controller.blur()
-    },
-    modal(value: boolean) {
-      if (!composer) {
-        if (value) controller.dismiss()
-        return
-      }
-      if (value) {
-        if (paused) return
-        paused = true
-        modalHeld = true
-      } else if (modalHeld) {
-        modalHeld = false
-        paused = false
-        composer.element.focus({ preventScroll: true })
-      }
-    },
-    /** Close the keyboard and the composer, whoever asked. */
-    blur() {
-      const lost = composer?.lost
-      composer = undefined
-      paused = false
-      modalHeld = false
-      open = false
-      clearTimeout(resume)
-      resume = undefined
-      void attach(false)
-      layout()
-      lost?.()
-    },
-    dispose() {
-      controller.blur()
-      if (owner === controller) owner = undefined
-      document.removeEventListener('focusin', focusMoved)
-      document.removeEventListener('visibilitychange', visibilityChanged)
-    },
+
+  imeChanged() {
+    if (this.swap) this.layout()
   }
-  document.addEventListener('focusin', focusMoved)
-  document.addEventListener('visibilitychange', visibilityChanged)
-  // One shared listener, however many terminals bind.
-  window.addEventListener('resize', viewportChanged)
-  window.visualViewport?.addEventListener('resize', viewportChanged)
-  viewportChanged()
-  return controller
+
+  switchMode() {
+    if (!this.options.active() || this.editor) return
+    claim(this)
+    if (!this.open) this.mode = preferredMode()
+    this.mode = this.mode === 'system' ? 'builtin' : 'system'
+    saveMode(this.mode)
+    this.open = true
+    void this.attach(true, true)
+    this.layout()
+  }
+
+  /** Lend native input to the composer editor, or return the keyboard to the terminal. */
+  composer(element?: HTMLElement, lost?: () => void) {
+    if (!element) {
+      if (!this.editor) return
+      const editor = this.editor.element
+      if (this.editor.opened) this.open = false
+      this.editor = undefined
+      const typing = this.open && this.mode === 'system'
+      if (!typing && document.activeElement === editor) editor.blur()
+      void this.attach(this.open, true)
+      this.layout()
+      return
+    }
+    if (!this.options.active()) return
+    claim(this)
+    this.editor = { element, lost, opened: this.editor ? this.editor.opened : !this.open }
+    this.open = true
+    void this.attach(false)
+    element.focus({ preventScroll: true })
+    this.layout()
+  }
+
+  /** A dialog over the terminal borrows focus, not the open keyboard. */
+  suspend(value: boolean) {
+    clearTimeout(this.resume)
+    this.resume = undefined
+    if (value) {
+      this.paused = true
+      void this.attach(false)
+    } else if (this.paused)
+      // The closing dialog releases its own focus first.
+      this.resume = setTimeout(() => {
+        this.resume = undefined
+        this.paused = false
+        void this.attach(true, true)
+      }, 0)
+  }
+
+  /** A native file picker borrows the foreground; the result says whether the keyboard returns. */
+  filePicker() {
+    if (!this.open || owner !== this) return
+    this.paused = true
+    return (restore: boolean) => {
+      if (!this.paused) return
+      this.paused = false
+      if (!restore) this.blur()
+      else if (this.editor) this.editor.element.focus({ preventScroll: true })
+      else void this.attach(true, true)
+    }
+  }
+
+  /** Focus the terminal for hardware keys; `show` also opens its keyboard. */
+  focus(show = false) {
+    if (!this.options.active()) return
+    claim(this)
+    if (show && !this.open) {
+      this.open = true
+      this.layout()
+    }
+    void this.attach(true, !this.swap && !systemKeyboardVisible.value)
+  }
+
+  dismiss() {
+    if (!this.paused) this.blur()
+  }
+
+  modal(value: boolean) {
+    if (!this.editor) {
+      if (value) this.dismiss()
+      return
+    }
+    if (value) {
+      if (this.paused) return
+      this.paused = true
+      this.modalHeld = true
+    } else if (this.modalHeld) {
+      this.modalHeld = false
+      this.paused = false
+      this.editor.element.focus({ preventScroll: true })
+    }
+  }
+
+  /** Close the keyboard and the composer, whoever asked. */
+  blur() {
+    const lost = this.editor?.lost
+    this.editor = undefined
+    this.paused = false
+    this.modalHeld = false
+    this.open = false
+    clearTimeout(this.resume)
+    this.resume = undefined
+    void this.attach(false)
+    this.layout()
+    lost?.()
+  }
+
+  dispose() {
+    this.blur()
+    if (owner === this) owner = undefined
+    document.removeEventListener('focusin', this.focusMoved)
+    document.removeEventListener('visibilitychange', this.visibilityChanged)
+  }
+}
+
+function claim(keyboard: MobileKeyboard) {
+  if (owner === keyboard) return
+  owner?.blur()
+  owner = keyboard
+}
+
+export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions) {
+  return new MobileKeyboard(input, options)
 }

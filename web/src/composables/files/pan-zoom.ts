@@ -1,4 +1,12 @@
-import { computed, onScopeDispose, ref, shallowRef, type Ref } from 'vue'
+import {
+  computed,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  type ComputedRef,
+  type Ref,
+  type ShallowRef,
+} from 'vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import {
   clampPan,
@@ -53,6 +61,68 @@ export function usePanZoom(
     visibility: ready.value ? ('visible' as const) : ('hidden' as const),
   }))
 
+  /** The pointers down, and the gesture they make: a drag with one, a pinch with two. */ const gestures =
+    panZoomGestures({
+      viewport,
+      readOnly,
+      picture,
+      pan,
+      chosen,
+      dragging,
+      frame,
+      ready,
+      canPan,
+      fitted,
+      scale,
+      minimumScale,
+    })
+  onScopeDispose(gestures.stop)
+
+  return {
+    ready,
+    presets,
+    scale,
+    minimumScale,
+    fitted,
+    canPan,
+    dragging,
+    pan,
+    style,
+    show: gestures.show,
+    zoomBy: gestures.zoomBy,
+  }
+}
+
+interface PanZoomCore {
+  viewport: Readonly<Ref<HTMLElement | null | undefined>>
+  readOnly: () => boolean
+  picture: Ref<Size | undefined>
+  pan: ShallowRef<Point>
+  chosen: Ref<Preset | number>
+  dragging: Ref<boolean>
+  frame: ShallowRef<Size | undefined>
+  ready: ComputedRef<boolean>
+  canPan: ComputedRef<boolean>
+  fitted: ComputedRef<boolean>
+  scale: ComputedRef<number>
+  minimumScale: ComputedRef<number>
+}
+
+function panZoomGestures(core: PanZoomCore) {
+  const {
+    viewport,
+    readOnly,
+    picture,
+    pan,
+    chosen,
+    dragging,
+    frame,
+    ready,
+    canPan,
+    fitted,
+    scale,
+    minimumScale,
+  } = core
   /** The pointers down, and the gesture they make: a drag with one, a pinch with two. */
   const pointers = new Map<number, Point>()
   let gesture:
@@ -190,19 +260,5 @@ export function usePanZoom(
   useEventListener(document, 'visibilitychange', () => {
     if (document.hidden) stop()
   })
-  onScopeDispose(stop)
-
-  return {
-    ready,
-    presets,
-    scale,
-    minimumScale,
-    fitted,
-    canPan,
-    dragging,
-    pan,
-    style,
-    show,
-    zoomBy,
-  }
+  return { show, zoomBy, stop }
 }

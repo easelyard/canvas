@@ -109,15 +109,12 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
         body: stream,
         duplex: 'half',
       } as RequestInit)
-      const pending = receiveFile(
-        f.store,
-        f.assets,
-        { filename: 'partial.png', size: 9 },
-        { noteId: f.note.id },
-        () => f.store.canvases.hasNote(f.note.id),
-        request,
-        'fixture',
-      )
+      const pending = receiveFile(f.store, f.assets, request, {
+        input: { filename: 'partial.png', size: 9 },
+        context: { noteId: f.note.id },
+        valid: () => f.store.canvases.hasNote(f.note.id),
+        session: 'fixture',
+      })
       await reading
       if (reason === 'note') f.store.canvases.removeNote(f.note.id)
       else f.store.access.removeSession('fixture')

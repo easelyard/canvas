@@ -15,8 +15,14 @@ interface MobileInputOptions {
   blur(): void
 }
 
-/** Android advertises image insertion only for a richly editable input. */
-export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions) {
+const specialKeys: Record<string, string> = {
+  insertParagraph: 'Enter',
+  insertLineBreak: 'Enter',
+  deleteContentBackward: 'Backspace',
+  deleteContentForward: 'Delete',
+}
+
+function mobileElement() {
   const element = document.createElement('div')
   element.className = 'terminal-mobile-input'
   element.setAttribute('role', 'textbox')
@@ -41,6 +47,12 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
     lineHeight: '20px',
     pointerEvents: 'none',
   })
+  return { element, stopLabel }
+}
+
+/** Android advertises image insertion only for a richly editable input. */
+export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions) {
+  const { element, stopLabel } = mobileElement()
   let editable = false
   let composing = false
   let commitTimer: ReturnType<typeof setTimeout> | undefined
@@ -120,16 +132,11 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
       options.paste(event.dataTransfer?.getData('text/plain') || event.data || '')
       return
     }
-    const special: Record<string, string> = {
-      insertParagraph: 'Enter',
-      insertLineBreak: 'Enter',
-      deleteContentBackward: 'Backspace',
-      deleteContentForward: 'Delete',
-    }
-    if (special[event.inputType]) {
+    const special = specialKeys[event.inputType]
+    if (special) {
       event.preventDefault()
       if (commitTimer !== undefined) commit()
-      options.special(special[event.inputType]!)
+      options.special(special)
       clear()
     }
   }

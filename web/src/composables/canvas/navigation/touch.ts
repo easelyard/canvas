@@ -19,25 +19,86 @@ const at = (touch: Touch): TouchPosition => ({ x: touch.clientX, y: touch.client
 const keepsTouch = (target: Element | undefined, controls: string) =>
   !target?.closest('.card-preview-button, .overview-create') && !!target?.closest(controls)
 
+interface Gesture {
+  fingers: number
+  spread: number
+  start: TouchPosition
+  latest: TouchPosition
+  viewport: Viewport
+  paged: boolean
+  axis?: 'x' | 'y'
+}
+/** A finger on a card whose layout is edited. The card follows it; the canvas only watches. */
+interface CardTouch {
+  id: number
+  start: TouchPosition
+  moved: boolean
+  ended?: boolean
+}
+
+function measure(touches: TouchList, surface: HTMLElement, flow: CanvasScene['flow']) {
+  const box = surface.getBoundingClientRect()
+  const first = at(touches[0]!),
+    second = touches[1] ? at(touches[1]) : first
+  const point = {
+    x: (first.x + second.x) / 2 - box.left,
+    y: (first.y + second.y) / 2 - box.top,
+  }
+  return {
+    fingers: Math.min(2, touches.length),
+    spread: distance(first, second),
+    start: point,
+    latest: point,
+    viewport: { ...flow.getViewport() },
+  }
+}
+
+/** How far a finger went, along the axis it first took. */
+function swipe(touch: Gesture) {
+  const x = touch.latest.x - touch.start.x,
+    y = touch.latest.y - touch.start.y
+  if (Math.max(Math.abs(x), Math.abs(y)) >= AXIS_SLOP)
+    touch.axis ??= Math.abs(x) > Math.abs(y) ? 'x' : 'y'
+  return { x: touch.axis === 'y' ? 0 : x, y: touch.axis === 'x' ? 0 : y }
+}
+
+function moveCard(event: TouchEvent, touches: TouchList, card: CardTouch) {
+  const finger = [...touches].find((touch) => touch.identifier === card.id)
+  if (card.ended || !finger || touches.length > 1) {
+    event.preventDefault()
+    event.stopPropagation()
+  } else card.moved ||= distance(card.start, at(finger)) >= TAP_SLOP
+}
+
+/** Drop the click that follows a gesture. */
+function swallowClick(
+  event: MouseEvent,
+  mobile: boolean,
+  lastTouch: TouchPosition | undefined,
+  noClickUntil: number,
+) {
+  const target = event.target instanceof Element ? event.target : undefined
+  if (
+    !keepsTouch(target, 'button, a, input, select') &&
+    mobile &&
+    event.detail > 0 &&
+    lastTouch &&
+    performance.now() < noClickUntil &&
+    distance(lastTouch, { x: event.clientX, y: event.clientY }) < CLICK_DISTANCE
+  ) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+}
+
 /** One finger pans or turns the page; two pan and zoom. */
 export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
   const { shell, surface } = scene
-  let gesture:
-    | {
-        fingers: number
-        spread: number
-        start: TouchPosition
-        latest: TouchPosition
-        viewport: Viewport
-        paged: boolean
-        axis?: 'x' | 'y'
-      }
-    | undefined
+  let gesture: Gesture | undefined
   let moved = false
   let noClickUntil = 0
   let lastTouch: TouchPosition | undefined
-  /** A finger on a card whose layout is edited. The card follows it; the canvas only watches. */
-  let onCard: { id: number; start: TouchPosition; moved: boolean; ended?: boolean } | undefined
+  let onCard: CardTouch | undefined
 
   function claim() {
     moved = true
@@ -47,22 +108,6 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
     if (!onCard) return
     scene.layout.cancelGesture()
     onCard = undefined
-  }
-  function measure(touches: TouchList) {
-    const box = surface.value!.getBoundingClientRect()
-    const first = at(touches[0]!),
-      second = touches[1] ? at(touches[1]) : first
-    const point = {
-      x: (first.x + second.x) / 2 - box.left,
-      y: (first.y + second.y) / 2 - box.top,
-    }
-    return {
-      fingers: Math.min(2, touches.length),
-      spread: distance(first, second),
-      start: point,
-      latest: point,
-      viewport: { ...scene.flow.getViewport() },
-    }
   }
 
   function startOnCard(event: TouchEvent, target: Element | undefined) {
@@ -103,7 +148,11 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
     const target = event.target instanceof Element ? event.target : undefined
     if (startOnCard(event, target)) return
     if (!gesture && !beginTouch(touches, target)) return
-    if (!gesture?.paged) gesture = { ...measure(touches), paged: scene.paging.active.value }
+    if (!gesture?.paged)
+      gesture = {
+        ...measure(touches, surface.value!, scene.flow),
+        paged: scene.paging.active.value,
+      }
     if (touches.length > 1) {
       claim()
       if (gesture.paged) page.cancel()
@@ -113,16 +162,12 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
   function move(event: TouchEvent) {
     const { touches } = event
     if (onCard) {
-      const finger = [...touches].find((touch) => touch.identifier === onCard!.id)
-      if (onCard.ended || !finger || touches.length > 1) {
-        event.preventDefault()
-        event.stopPropagation()
-      } else onCard.moved ||= distance(onCard.start, at(finger)) >= TAP_SLOP
+      moveCard(event, touches, onCard)
       return
     }
     if (!gesture || !shell.mobile || gesturesBlocked(scene) || !surface.value || !touches.length)
       return
-    const current = measure(touches)
+    const current = measure(touches, surface.value!, scene.flow)
     const travelled = distance(gesture.start, current.latest) >= TAP_SLOP
     if (gesture.paged) {
       gesture.latest = current.latest
@@ -153,15 +198,6 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
     event.preventDefault()
     event.stopPropagation()
   }
-  /** How far a finger went, along the axis it first took. */
-  function swipe(touch: NonNullable<typeof gesture>) {
-    const x = touch.latest.x - touch.start.x,
-      y = touch.latest.y - touch.start.y
-    if (Math.max(Math.abs(x), Math.abs(y)) >= AXIS_SLOP)
-      touch.axis ??= Math.abs(x) > Math.abs(y) ? 'x' : 'y'
-    return { x: touch.axis === 'y' ? 0 : x, y: touch.axis === 'x' ? 0 : y }
-  }
-
   function end(event: TouchEvent) {
     const { touches } = event
     if (onCard) {
@@ -182,7 +218,10 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
         page.release(swipePage(x, y))
       return
     }
-    gesture = touches.length && surface.value ? { ...measure(touches), paged: false } : undefined
+    gesture =
+      touches.length && surface.value
+        ? { ...measure(touches, surface.value, scene.flow), paged: false }
+        : undefined
   }
   function cancel() {
     releaseCard()
@@ -190,20 +229,8 @@ export function useTouchNavigation(scene: CanvasScene, page: PageGesture) {
     gesture = undefined
     page.cancel()
   }
-  /** Drop the click that follows a gesture. */
   function click(event: MouseEvent) {
-    const target = event.target instanceof Element ? event.target : undefined
-    if (
-      !keepsTouch(target, 'button, a, input, select') &&
-      shell.mobile &&
-      event.detail > 0 &&
-      lastTouch &&
-      performance.now() < noClickUntil &&
-      distance(lastTouch, { x: event.clientX, y: event.clientY }) < CLICK_DISTANCE
-    ) {
-      event.preventDefault()
-      event.stopImmediatePropagation()
-    }
+    swallowClick(event, shell.mobile, lastTouch, noClickUntil)
   }
   /** What the canvas is changed under the fingers. */
   function reset() {
