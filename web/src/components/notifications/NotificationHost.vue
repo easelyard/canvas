@@ -32,6 +32,23 @@ function caretRect(element: Element) {
   if (element.matches('input, textarea')) return element.getBoundingClientRect()
 }
 
+function outsideCaret(caret: DOMRect, area: DOMRect, line: number) {
+  return (
+    caret.right + line < area.left ||
+    caret.left > area.right ||
+    caret.bottom < area.top ||
+    caret.top > area.bottom
+  )
+}
+function moveStack(stack: HTMLElement, box: DOMRect, area: DOMRect, bottom: boolean) {
+  // Start at the current painted position, including a move already in progress.
+  const destination = bottom ? area.top : area.bottom - box.height
+  const offset = (box.top - destination) / uiZoom.value
+  return stack.animate([{ translate: `0 ${offset}px` }, { translate: '0 0' }], {
+    duration: 180,
+    easing: 'ease-out',
+  })
+}
 // Move the existing stack only on conflict. A newline should not send it back.
 function avoidCaret() {
   if (!host || !toasts.value.length) return
@@ -45,13 +62,7 @@ function avoidCaret() {
   if (!caret || caret.bottom <= caret.top) return
   const area = host.getBoundingClientRect()
   const line = caret.bottom - caret.top
-  if (
-    caret.right + line < area.left ||
-    caret.left > area.right ||
-    caret.bottom < area.top ||
-    caret.top > area.bottom
-  )
-    return
+  if (outsideCaret(caret, area, line)) return
 
   // Reserve a line for typing and include the exposed edges of collapsed toasts.
   const box = front.getBoundingClientRect()
@@ -62,15 +73,7 @@ function avoidCaret() {
   if (top === bottom || bottom === notificationAtTop.value) return
   notificationAtTop.value = bottom
   movement?.cancel()
-  if (move) {
-    // Start at the current painted position, including a move already in progress.
-    const destination = bottom ? area.top : area.bottom - box.height
-    const offset = (box.top - destination) / uiZoom.value
-    movement = stack.animate([{ translate: `0 ${offset}px` }, { translate: '0 0' }], {
-      duration: 180,
-      easing: 'ease-out',
-    })
-  }
+  if (move) movement = moveStack(stack, box, area, bottom)
 }
 
 watch(

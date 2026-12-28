@@ -332,26 +332,11 @@ class HerdrClient implements WindowTransport {
     if (!this.welcomed) return this.welcome(message)
     switch (message.type) {
       case 'control':
-        if (message.kind === 'endpoint.agent-completions.v1') this.completionsOf(message.data)
-        else if (message.kind === 'shell.snapshot.v1') this.snapshotOf(parseSnapshot(message.data))
-        return
+        return this.control(message)
       case 'surface':
-        validateSurface(message.surface)
-        if (
-          this.surface &&
-          message.surface.boot_id === this.surface.boot_id &&
-          message.surface.surface_revision <= this.surface.surface_revision
-        )
-          return
-        if (this.surface?.boot_id !== message.surface.boot_id) this.surfaceImages.clear()
-        this.updateGraphics(message.surface)
-        this.surface = message.surface
-        return this.render()
+        return this.surfaceMessage(message)
       case 'patch':
-        if (!this.surface) throw new Error('Herdr patch arrived before its complete surface')
-        if (message.patch.surface_revision <= this.surface.surface_revision) return
-        this.surface = applySurfacePatch(this.surface, message.patch)
-        return this.render()
+        return this.patchMessage(message)
       case 'response':
         return this.response(message)
       case 'clipboard':
@@ -367,6 +352,29 @@ class HerdrClient implements WindowTransport {
       case 'error':
         throw new Error(message.message)
     }
+  }
+  private control(message: Extract<ServerMessage, { type: 'control' }>) {
+    if (message.kind === 'endpoint.agent-completions.v1') this.completionsOf(message.data)
+    else if (message.kind === 'shell.snapshot.v1') this.snapshotOf(parseSnapshot(message.data))
+  }
+  private surfaceMessage(message: Extract<ServerMessage, { type: 'surface' }>) {
+    validateSurface(message.surface)
+    if (
+      this.surface &&
+      message.surface.boot_id === this.surface.boot_id &&
+      message.surface.surface_revision <= this.surface.surface_revision
+    )
+      return
+    if (this.surface?.boot_id !== message.surface.boot_id) this.surfaceImages.clear()
+    this.updateGraphics(message.surface)
+    this.surface = message.surface
+    return this.render()
+  }
+  private patchMessage(message: Extract<ServerMessage, { type: 'patch' }>) {
+    if (!this.surface) throw new Error('Herdr patch arrived before its complete surface')
+    if (message.patch.surface_revision <= this.surface.surface_revision) return
+    this.surface = applySurfacePatch(this.surface, message.patch)
+    return this.render()
   }
   /** The endpoint's first message: the codecs and methods it speaks. */
   private welcome(message: ServerMessage) {

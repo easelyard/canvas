@@ -763,6 +763,54 @@ export class AutomationService implements Disposable {
     }
   }
 
+  private workspaceRequest(
+    session: AutomationSession,
+    operation: NonNullable<Request['operation']>,
+    request: Request,
+    socket: Duplex,
+    signal: AbortSignal,
+    inFlight: InFlight,
+  ) {
+    return runOperation(
+      this.workspace,
+      {
+        current: () => {
+          signal.throwIfAborted()
+          return this.records.require(session.id)
+        },
+        read: async (resolved) => {
+          inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket, signal)
+          inFlight.reads = resolved.target
+        },
+        ask: (operation, target, label, window) =>
+          this.prompts.ask(
+            session,
+            {
+              operation,
+              scope: target,
+              label: readableName(label),
+              action: operation === 'composer' ? request.operation : undefined,
+            },
+            'take',
+            socket,
+            signal,
+            window,
+          ),
+      },
+      operation,
+      request.target ?? '',
+      request.args ?? {},
+    )
+  }
+
+  private releaseSession(session: AutomationSession, target: string, signal: AbortSignal) {
+    // Giving control back only needs the session's recorded ownership, even offline.
+    const id = parseId('terminal', target)
+    if (!id || !this.store.directory.find(id)) throw missing()
+    signal.throwIfAborted()
+    return { released: this.records.release({ terminalId: id }, 'release', session.id) }
+  }
+
   private async serveSession(
     session: AutomationSession,
     request: Request,
@@ -772,46 +820,10 @@ export class AutomationService implements Disposable {
   ): Promise<object> {
     if (request.action === 'status') return { session: await this.status(session) }
     if (request.action === 'ls') return { terminals: await this.list(session) }
-    if (request.action === 'workspace' && request.operation) {
-      return runOperation(
-        this.workspace,
-        {
-          current: () => {
-            signal.throwIfAborted()
-            return this.records.require(session.id)
-          },
-          read: async (resolved) => {
-            inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket, signal)
-            inFlight.reads = resolved.target
-          },
-          ask: (operation, target, label, window) =>
-            this.prompts.ask(
-              session,
-              {
-                operation,
-                scope: target,
-                label: readableName(label),
-                action: operation === 'composer' ? request.operation : undefined,
-              },
-              'take',
-              socket,
-              signal,
-              window,
-            ),
-        },
-        request.operation,
-        request.target ?? '',
-        request.args ?? {},
-      )
-    }
+    if (request.action === 'workspace' && request.operation)
+      return this.workspaceRequest(session, request.operation, request, socket, signal, inFlight)
     if (!targetActions.has(request.action) || !request.target) throw invalid()
-    if (request.action === 'release') {
-      // Giving control back only needs the session's recorded ownership, even offline.
-      const id = parseId('terminal', request.target)
-      if (!id || !this.store.directory.find(id)) throw missing()
-      signal.throwIfAborted()
-      return { released: this.records.release({ terminalId: id }, 'release', session.id) }
-    }
+    if (request.action === 'release') return this.releaseSession(session, request.target, signal)
     const resolved = await this.targets.resolve(request.target)
     const window = resolved.target
     const control = this.options.control(resolved.connection)

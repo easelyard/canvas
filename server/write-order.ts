@@ -78,6 +78,44 @@ function commonPrefix(one: string[], other: string[]) {
   return length
 }
 
+function appendHunk(merged: Hunk[], hunk: Hunk) {
+  merged.push({ ...hunk, lines: [...hunk.lines] })
+}
+function sameHunk(last: Hunk, hunk: Hunk) {
+  return (
+    last.from === hunk.from &&
+    last.to === hunk.to &&
+    last.lines.join('\n') === hunk.lines.join('\n')
+  )
+}
+/** Apply one hunk; false when it overlaps what is already merged. */
+function mergeHunk(merged: Hunk[], hunk: Hunk): boolean {
+  const last = merged.at(-1)
+  if (!last) {
+    appendHunk(merged, hunk)
+    return true
+  }
+  if (sameHunk(last, hunk)) return true
+  if (hunk.from < last.to) return false
+  if (isInsertion(last) && isInsertion(hunk) && hunk.from === last.from) {
+    const shared = commonPrefix(last.lines, hunk.lines)
+    // The same lines added at one point are kept once; different lines after them overlap.
+    if (shared && shared < last.lines.length && shared < hunk.lines.length) return false
+    last.lines.push(...hunk.lines.slice(shared))
+    return true
+  }
+  if (isInsertion(last) && hunk.from === last.from) {
+    const shared = commonPrefix(last.lines, hunk.lines)
+    if (shared) {
+      last.lines.push(...hunk.lines.slice(shared))
+      last.to = hunk.to
+    } else appendHunk(merged, hunk)
+    return true
+  }
+  appendHunk(merged, hunk)
+  return true
+}
+
 /**
  * Apply the lines each side changed when those lines do not overlap. Lines both sides added at
  * one point follow each other; an insertion that repeats the start of the other side's change is
@@ -93,29 +131,7 @@ function mergeChanges(base: string, local: string, current: string) {
     ...theirs.map((hunk) => ({ hunk, side: 1 })),
   ].sort((a, b) => a.hunk.from - b.hunk.from || a.hunk.to - b.hunk.to || a.side - b.side)
   const merged: Hunk[] = []
-  for (const { hunk } of ordered) {
-    const last = merged.at(-1)
-    if (!last) merged.push({ ...hunk, lines: [...hunk.lines] })
-    else if (
-      last.from === hunk.from &&
-      last.to === hunk.to &&
-      last.lines.join('\n') === hunk.lines.join('\n')
-    )
-      continue
-    else if (hunk.from < last.to) return
-    else if (isInsertion(last) && isInsertion(hunk) && hunk.from === last.from) {
-      const shared = commonPrefix(last.lines, hunk.lines)
-      // The same lines added at one point are kept once; different lines after them overlap.
-      if (shared && shared < last.lines.length && shared < hunk.lines.length) return
-      last.lines.push(...hunk.lines.slice(shared))
-    } else if (isInsertion(last) && hunk.from === last.from) {
-      const shared = commonPrefix(last.lines, hunk.lines)
-      if (shared) {
-        last.lines.push(...hunk.lines.slice(shared))
-        last.to = hunk.to
-      } else merged.push({ ...hunk, lines: [...hunk.lines] })
-    } else merged.push({ ...hunk, lines: [...hunk.lines] })
-  }
+  for (const { hunk } of ordered) if (!mergeHunk(merged, hunk)) return
   const result: string[] = []
   let at = 0
   for (const { from, to, lines: added } of merged) {
