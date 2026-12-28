@@ -2,7 +2,7 @@
 // geometry, cards, names and note text are reversible; windows and other content are not.
 import type { Edit, Permission } from '../../shared/operations.ts'
 import { layoutFields, type LayoutUpdate } from '../../shared/layout.ts'
-import { canvasSchema, type CanvasNode, type TerminalNode } from '../model.ts'
+import { canvasSchema, type Canvas, type CanvasNode, type TerminalNode } from '../model.ts'
 import type { Store } from '../state.ts'
 import type { AutomationRecords, AutomationSession } from './records.ts'
 import { Refused } from './refused.ts'
@@ -39,6 +39,18 @@ interface Undone {
 const key = (kind: Edit['kind'], id: string) => kind + '/' + id
 const geometryMatches = (a: CanvasNode, b: CanvasNode) => layoutFields.every((k) => a[k] === b[k])
 export const nodeMap = (nodes: CanvasNode[]) => new Map(nodes.map((node) => [node.id, node]))
+
+/** The layout fields one card changed, except a terminal's size, which a takeover may hold. */
+function layoutPatch(nodeId: string, before: CanvasNode, after: CanvasNode) {
+  const patch: LayoutUpdate = { id: nodeId }
+  for (const field of layoutFields)
+    if (
+      before[field] !== after[field] &&
+      (before.type !== 'terminal' || field === 'x' || field === 'y')
+    )
+      patch[field] = before[field]
+  return Object.keys(patch).length > 1 ? patch : undefined
+}
 
 /** Whether someone else moved or placed the card since the session last did. */
 export function changedCard(change: Change, node: CanvasNode) {
@@ -194,9 +206,64 @@ export class Edits {
     }
   }
 
+  /** A resize takeover holds the shared window size, so a size the edit changed stays. */
+  private resizeHeld(before: CanvasNode, after: CanvasNode) {
+    if (before.type !== 'terminal' || after.type !== 'terminal') return false
+    if (before.width === after.width && before.height === after.height) return false
+    return this.store.automation.takeover({ terminalId: before.id })
+  }
+
+  /** Restores one card to how the edit found it; `unchanged` when the edit left it as found. */
+  private undoNode(
+    change: Change,
+    nodeId: string,
+    canvas: Canvas | undefined,
+    current: Map<string, CanvasNode>,
+    patches: LayoutUpdate[],
+  ): { outcome: 'restored' | 'skipped' | 'unchanged'; membership: boolean } {
+    const before = change.before.get(nodeId),
+      after = change.after.get(nodeId),
+      now = current.get(nodeId)
+    if (before && after && geometryMatches(before, after))
+      return { outcome: 'unchanged', membership: false }
+    if (
+      !canvas ||
+      change.replaced.has(nodeId) ||
+      (after ? !now || !geometryMatches(now, after) : !!now) ||
+      (before && !after && !this.store.canvases.exists(before))
+    )
+      return { outcome: 'skipped', membership: false }
+    if (!before || !after) {
+      if (before) current.set(nodeId, before)
+      else current.delete(nodeId)
+      return { outcome: 'restored', membership: true }
+    }
+    if (this.resizeHeld(before, after)) return { outcome: 'skipped', membership: false }
+    const patch = layoutPatch(nodeId, before, after)
+    if (patch) patches.push(patch)
+    return { outcome: 'restored', membership: false }
+  }
+
+  /** Window sizes a terminal card had before and after the edit, where a takeover lets go. */
+  private undoResize(change: Change) {
+    const { canvases, directory } = this.store
+    let resized = false
+    for (const { before, after } of change.resized.values()) {
+      if (change.replaced.has(before.id) || !directory.find(before.id)) continue
+      if (this.store.automation.takeover({ terminalId: before.id })) continue
+      const size = canvases.windowSize(before.id)
+      for (const field of ['width', 'height'] as const) {
+        if (before[field] === after[field] || size[field] !== after[field]) continue
+        canvases.setWindowSize(before.id, { [field]: before[field] })
+        resized = true
+      }
+    }
+    return resized
+  }
+
   /** Puts back whatever nobody changed since; on a canvas since deleted, nothing. */
   private undoCanvas(change: Change): Undone {
-    const { canvases, directory } = this.store
+    const { canvases } = this.store
     const { id } = change.edit
     const canvas = canvases.get(id)
     const current = nodeMap(canvas?.nodes.map((node) => canvases.sized(node)) ?? [])
@@ -213,59 +280,15 @@ export class Edits {
     }
     // Remove additions first so a replacement cannot mask a removed reference.
     for (const nodeId of new Set([...change.after.keys(), ...change.before.keys()])) {
-      const before = change.before.get(nodeId),
-        after = change.after.get(nodeId),
-        now = current.get(nodeId)
-      if (before && after && geometryMatches(before, after)) continue
-      if (
-        !canvas ||
-        change.replaced.has(nodeId) ||
-        (after ? !now || !geometryMatches(now, after) : !!now) ||
-        (before && !after && !canvases.exists(before))
-      ) {
-        skipped++
-        continue
-      }
-      if (before && after) {
-        if (
-          before.type === 'terminal' &&
-          after.type === 'terminal' &&
-          (before.width !== after.width || before.height !== after.height) &&
-          this.store.automation.takeover({ terminalId: nodeId })
-        ) {
-          skipped++
-          continue
-        }
-        const patch: LayoutUpdate = { id: nodeId }
-        for (const field of layoutFields)
-          if (
-            before[field] !== after[field] &&
-            (before.type !== 'terminal' || field === 'x' || field === 'y')
-          )
-            patch[field] = before[field]
-        if (Object.keys(patch).length > 1) patches.push(patch)
-      } else {
-        if (before) current.set(nodeId, before)
-        else current.delete(nodeId)
-        membership = true
-      }
-      restored++
+      const step = this.undoNode(change, nodeId, canvas, current, patches)
+      if (step.outcome === 'restored') restored++
+      else if (step.outcome === 'skipped') skipped++
+      if (step.membership) membership = true
     }
     if (!canvas) return { restored, skipped }
     if (membership) canvases.save(canvasSchema.parse({ ...canvas, nodes: [...current.values()] }))
     if (patches.length) canvases.applyLayout(id, patches)
-    let resized = false
-    for (const { before, after } of change.resized.values()) {
-      if (change.replaced.has(before.id) || !directory.find(before.id)) continue
-      if (this.store.automation.takeover({ terminalId: before.id })) continue
-      const size = canvases.windowSize(before.id)
-      for (const field of ['width', 'height'] as const) {
-        if (before[field] === after[field] || size[field] !== after[field]) continue
-        canvases.setWindowSize(before.id, { [field]: before[field] })
-        resized = true
-      }
-    }
-    if (resized) this.store.publish(true)
+    if (this.undoResize(change)) this.store.publish(true)
     return { restored, skipped }
   }
 
