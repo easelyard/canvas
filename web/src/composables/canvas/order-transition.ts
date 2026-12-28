@@ -62,41 +62,15 @@ export function useOrderTransition<T extends OrderedNode>(options: {
     for (const animation of animations) animation.cancel()
     animations = []
   }
-  async function update() {
-    if (!pending || !options.enabled()) return
-    const next = options.target(),
-      current = options.current()
-    const change = layoutChange(current, next)
-    if (change === 'none') {
-      options.commit(next)
-      pending = undefined
-      stopLater()
-      return
-    }
-    const manual = pending === 'manual',
-      reorder = change === 'order'
-    const immediate =
-      !options.active() || options.reduced() || (!manual && (!current.length || !reorder))
-    if (immediate) {
-      cancel()
-      pending = undefined
-      options.commit(next)
-      const revision = generation
-      await nextTick()
-      if (revision === generation && options.enabled()) await options.settled(manual)
-      return
-    }
-    options.commit(next, true)
-    if (running || (!manual && options.blocked())) return
-    const delay = pending === 'auto' ? 1000 - (performance.now() - lastAutomatic) : 0
-    if (delay > 0) {
-      delayMs = delay
-      later()
-      return
-    }
-    stopLater()
-    running = true
+  async function settleNow(next: T[], manual: boolean) {
+    cancel()
+    pending = undefined
+    options.commit(next)
     const revision = generation
+    await nextTick()
+    if (revision === generation && options.enabled()) await options.settled(manual)
+  }
+  async function animate(revision: number) {
     const layers = () => [
       ...(options.host()?.querySelectorAll<HTMLElement>('.canvas-layout-layer') || []),
     ]
@@ -137,6 +111,34 @@ export function useOrderTransition<T extends OrderedNode>(options: {
         void update()
       }
     }
+  }
+  async function update() {
+    if (!pending || !options.enabled()) return
+    const next = options.target(),
+      current = options.current()
+    const change = layoutChange(current, next)
+    if (change === 'none') {
+      options.commit(next)
+      pending = undefined
+      stopLater()
+      return
+    }
+    const manual = pending === 'manual',
+      reorder = change === 'order'
+    const immediate =
+      !options.active() || options.reduced() || (!manual && (!current.length || !reorder))
+    if (immediate) return settleNow(next, manual)
+    options.commit(next, true)
+    if (running || (!manual && options.blocked())) return
+    const delay = pending === 'auto' ? 1000 - (performance.now() - lastAutomatic) : 0
+    if (delay > 0) {
+      delayMs = delay
+      later()
+      return
+    }
+    stopLater()
+    running = true
+    await animate(generation)
   }
   function request(change: Change = 'auto') {
     if (pending !== 'manual') pending = change

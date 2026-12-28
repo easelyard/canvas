@@ -30,6 +30,63 @@ function targetGrid(session: Session): TerminalGrid | undefined {
   return proposedSize(session)
 }
 
+type PaintedFrame = NonNullable<Session['painted']>
+type AvailableArea = NonNullable<Session['available']>
+
+function frameMismatch(
+  session: Session,
+  painted: PaintedFrame,
+  target: TerminalGrid | undefined,
+  asking: boolean,
+) {
+  if (!target) return asking && !session.editing
+  return session.magnified ? !tallEnough(painted, target) : !sameGrid(painted, target)
+}
+
+function transformOf(scale: number, top: number) {
+  const parts: string[] = []
+  if (scale !== 1) parts.push(`scale(${scale})`)
+  if (top) parts.push(`translateY(${top}px)`)
+  return parts.join(' ') || 'none'
+}
+
+function placePainted(
+  session: Session,
+  painted: PaintedFrame,
+  available: AvailableArea,
+  target: TerminalGrid | undefined,
+  asking: boolean,
+) {
+  const cellWidth = painted.width / painted.cols
+  const cellHeight = painted.height / painted.rows
+  const { scale, top } = placeFrame({
+    frame: painted,
+    available,
+    target: target
+      ? { width: target.cols * cellWidth, height: target.rows * cellHeight }
+      : undefined,
+    direct: asking,
+    upscale: session.magnified,
+  })
+  if (!(scale > 0)) return
+  const { style } = session.surface
+  style.width = `${painted.width}px`
+  style.height = `${painted.height}px`
+  const transform = transformOf(scale, top)
+  if (logging() && style.transform !== transform)
+    log('place', {
+      w: session.logId,
+      scale,
+      top,
+      asking,
+      cols: painted.cols,
+      rows: painted.rows,
+      width: available.width,
+      height: available.height,
+    })
+  style.transform = transform
+}
+
 /** Places the painted screen in the host, and covers a frame that is not the one to look at. */
 export function present(session: Session) {
   if (!session.host?.isConnected) return
@@ -37,12 +94,7 @@ export function present(session: Session) {
   // A maximized view asks for the window's size until another view takes the window.
   const asking = session.magnified && !session.focusResize?.suspended
   const target = targetGrid(session)
-  const mismatch = !!(
-    painted &&
-    (target
-      ? !(session.magnified ? tallEnough(painted, target) : sameGrid(painted, target))
-      : asking && !session.editing)
-  )
+  const mismatch = painted ? frameMismatch(session, painted, target, asking) : false
   const transitioning = showsCover({
     painted: !!session.state.screenReady,
     appShowing: !!session.appShowing,
@@ -64,37 +116,7 @@ export function present(session: Session) {
   }
   // The host is measured once its ResizeObserver first reports.
   if (paused(session) || !painted || !available) return
-  const cellWidth = painted.width / painted.cols
-  const cellHeight = painted.height / painted.rows
-  const { scale, top } = placeFrame({
-    frame: painted,
-    available,
-    target: target
-      ? { width: target.cols * cellWidth, height: target.rows * cellHeight }
-      : undefined,
-    direct: asking,
-    upscale: session.magnified,
-  })
-  if (!(scale > 0)) return
-  const { style } = session.surface
-  style.width = `${painted.width}px`
-  style.height = `${painted.height}px`
-  const parts: string[] = []
-  if (scale !== 1) parts.push(`scale(${scale})`)
-  if (top) parts.push(`translateY(${top}px)`)
-  const transform = parts.join(' ') || 'none'
-  if (logging() && style.transform !== transform)
-    log('place', {
-      w: session.logId,
-      scale,
-      top,
-      asking,
-      cols: painted.cols,
-      rows: painted.rows,
-      width: available.width,
-      height: available.height,
-    })
-  style.transform = transform
+  placePainted(session, painted, available, target, asking)
 }
 export function schedulePresentation(session: Session) {
   if (session.cancelPresentation) return
