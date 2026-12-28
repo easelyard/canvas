@@ -142,6 +142,73 @@ export function mouseAreas(
 }
 const area = ({ x, y, width, height }: SurfaceRect) => ({ x, y, width, height })
 
+function markSelection(frame: FrameData, surface: PaneSurfaceFrame, selection: ScreenSelection) {
+  const pane = surface.panes.find((pane) => pane.pane_id === selection.pane_id)
+  if (!pane) return
+  const inner = pane.inner_rect
+  const point = (value: { row: number; col: number }) =>
+    Math.max(0, Math.min(inner.height - 1, value.row)) * inner.width +
+    Math.max(0, Math.min(inner.width - 1, value.col))
+  const start = Math.min(point(selection.anchor), point(selection.cursor)),
+    end = Math.max(point(selection.anchor), point(selection.cursor))
+  for (let position = start; position <= end; position++) {
+    const index =
+      (inner.y + Math.floor(position / inner.width)) * frame.width +
+      inner.x +
+      (position % inner.width)
+    const cell = frame.cells[index]
+    if (cell) frame.cells[index] = { ...cell, modifier: cell.modifier | SELECTED }
+  }
+}
+
+const blankCell = (symbol: string): CellData => ({
+  symbol,
+  fg: 0,
+  bg: 0,
+  modifier: 0,
+  skip: false,
+  hyperlink: null,
+})
+
+function popupBorder(x: number, y: number, area: SurfaceRect, outerRight: number) {
+  if (y === -1) return x === -1 ? '┌' : x === outerRight ? '┐' : '─'
+  if (y === area.height) return x === -1 ? '└' : x === outerRight ? '┘' : '─'
+  return x === -1 || x === outerRight ? '│' : ' '
+}
+
+function drawPopup(
+  frame: FrameData,
+  popup: NonNullable<PaneSurfaceFrame['popup']>,
+  area: SurfaceRect,
+) {
+  const linkOffset = frame.hyperlinks.length
+  frame.hyperlinks.push(...popup.frame.hyperlinks)
+  const outerRight = area.width > 4 ? area.width + 1 : area.width
+  for (let y = -1; y <= area.height; y++)
+    for (let x = -1; x <= outerRight; x++) {
+      const column = area.x + x,
+        row = area.y + y
+      if (column < 0 || row < 0 || column >= frame.width || row >= frame.height) continue
+      const index = row * frame.width + column
+      if (x >= 0 && y >= 0 && x < area.width && y < area.height) {
+        const source = popup.frame.cells[y * popup.frame.width + x]
+        frame.cells[index] = source
+          ? {
+              ...source,
+              hyperlink: source.hyperlink === null ? null : source.hyperlink + linkOffset,
+            }
+          : blankCell(' ')
+      } else frame.cells[index] = blankCell(popupBorder(x, y, area, outerRight))
+    }
+  frame.cursor = popup.frame.cursor
+    ? {
+        ...popup.frame.cursor,
+        x: popup.frame.cursor.x + area.x,
+        y: popup.frame.cursor.y + area.y,
+      }
+    : null
+}
+
 /** The grid a browser shows: the surface with the selection marked and any popup drawn over it. */
 export function composedFrame(surface: PaneSurfaceFrame, selection?: ScreenSelection): FrameData {
   const frame = {
@@ -149,79 +216,9 @@ export function composedFrame(surface: PaneSurfaceFrame, selection?: ScreenSelec
     cells: surface.frame.cells.slice(),
     hyperlinks: [...surface.frame.hyperlinks],
   }
-  if (selection) {
-    const pane = surface.panes.find((pane) => pane.pane_id === selection.pane_id)
-    if (pane) {
-      const inner = pane.inner_rect
-      const point = (value: { row: number; col: number }) =>
-        Math.max(0, Math.min(inner.height - 1, value.row)) * inner.width +
-        Math.max(0, Math.min(inner.width - 1, value.col))
-      const start = Math.min(point(selection.anchor), point(selection.cursor)),
-        end = Math.max(point(selection.anchor), point(selection.cursor))
-      for (let position = start; position <= end; position++) {
-        const index =
-          (inner.y + Math.floor(position / inner.width)) * frame.width +
-          inner.x +
-          (position % inner.width)
-        const cell = frame.cells[index]
-        if (cell) frame.cells[index] = { ...cell, modifier: cell.modifier | SELECTED }
-      }
-    }
-  }
+  if (selection) markSelection(frame, surface, selection)
   const popup = surface.popup,
     area = popupInnerRect(surface)
-  if (popup && area) {
-    const linkOffset = frame.hyperlinks.length
-    frame.hyperlinks.push(...popup.frame.hyperlinks)
-    const blank = (symbol: string): CellData => ({
-      symbol,
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })
-    const outerRight = area.width > 4 ? area.width + 1 : area.width
-    for (let y = -1; y <= area.height; y++)
-      for (let x = -1; x <= outerRight; x++) {
-        const column = area.x + x,
-          row = area.y + y
-        if (column < 0 || row < 0 || column >= frame.width || row >= frame.height) continue
-        const index = row * frame.width + column
-        if (x >= 0 && y >= 0 && x < area.width && y < area.height) {
-          const source = popup.frame.cells[y * popup.frame.width + x]
-          frame.cells[index] = source
-            ? {
-                ...source,
-                hyperlink: source.hyperlink === null ? null : source.hyperlink + linkOffset,
-              }
-            : blank(' ')
-        } else
-          frame.cells[index] = blank(
-            y === -1
-              ? x === -1
-                ? '┌'
-                : x === outerRight
-                  ? '┐'
-                  : '─'
-              : y === area.height
-                ? x === -1
-                  ? '└'
-                  : x === outerRight
-                    ? '┘'
-                    : '─'
-                : x === -1 || x === outerRight
-                  ? '│'
-                  : ' ',
-          )
-      }
-    frame.cursor = popup.frame.cursor
-      ? {
-          ...popup.frame.cursor,
-          x: popup.frame.cursor.x + area.x,
-          y: popup.frame.cursor.y + area.y,
-        }
-      : null
-  }
+  if (popup && area) drawPopup(frame, popup, area)
   return frame
 }
