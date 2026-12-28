@@ -113,7 +113,7 @@ const empty = computed(() => {
     @touchcancel.capture="navigation.touchCancel"
     @click.capture="navigation.click"
   >
-    <AutomationBanner v-if="arrangement" :edit="arrangement" />
+    <AutomationBanner v-if="arrangement?.active" :edit="arrangement" />
     <CanvasFileDrop v-if="!layout.editing.value" />
     <img
       v-if="background && backgroundUrl"

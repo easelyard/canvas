@@ -170,13 +170,15 @@ export async function runOperation(
 
   const kind = editKinds[spec.target]
   const edit = kind && edits.find(kind, target)
+  const generation = edit?.generation
   const mine = edit?.edit.sessionId === session.id
   const held = mine && edit.edit.active
   const checkEdit = () => {
     const latest = kind && edits.find(kind, target)
     if (spec.ends === 'release') return
     if (spec.ends === 'undo') {
-      if (!mine || !edit.edit.undo || latest !== edit) throw conflict('undo')
+      if (!mine || !edit.edit.undo || latest !== edit || edit.generation !== generation)
+        throw conflict('undo')
       return
     }
     if (!spec.reads && latest?.edit.active && latest.edit.sessionId !== session.id)

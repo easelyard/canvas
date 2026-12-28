@@ -29,14 +29,12 @@ const banner = computed(() => {
       active: true,
       reclaim: () => keepWindow(terminal, true),
     }
-  if (edit) {
+  if (edit?.active) {
     const action = edit.kind === 'canvas' ? 'automation.arranging' : 'automation.editing'
     return {
-      label: compact
-        ? t(edit.active ? 'automation.inControl' : 'automation.editedShort')
-        : t(edit.active ? action : 'automation.edited', { name: edit.name }),
-      active: edit.active,
-      reclaim: edit.active ? () => stopEdit(edit, false) : undefined,
+      label: compact ? t('automation.inControl') : t(action, { name: edit.name }),
+      active: true,
+      reclaim: () => stopEdit(edit, false),
     }
   }
   if (!terminal) return
@@ -71,7 +69,7 @@ const banner = computed(() => {
   >
     <UIcon
       v-if="!compact"
-      :name="banner.active ? 'i-lucide-hand' : edit ? 'i-lucide-check' : 'i-lucide-lock'"
+      :name="banner.active ? 'i-lucide-hand' : 'i-lucide-lock'"
       class="size-3.5 shrink-0"
     />
     <span class="min-w-0 truncate" :title="banner.label">{{ banner.label }}</span>
@@ -90,8 +88,8 @@ const banner = computed(() => {
         variant="soft"
         :size="buttonSize"
         icon="i-lucide-undo-2"
-        :title="t(edit.active ? 'automation.stopUndo' : 'common.undo')"
-        :aria-label="t(edit.active ? 'automation.stopUndo' : 'common.undo')"
+        :title="t('automation.stopUndo')"
+        :aria-label="t('automation.stopUndo')"
         @click="stopEdit(edit, true)"
       />
     </template>

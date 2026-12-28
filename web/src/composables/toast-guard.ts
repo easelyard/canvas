@@ -2,7 +2,7 @@ import { onScopeDispose, shallowReactive, watch } from 'vue'
 import { useToast, type Toast } from '@nuxt/ui/composables/useToast'
 
 /** Owners of toasts that may lose their reason while shown; such a toast's id is `<owner>:…`. */
-const owners = ['notification', 'card-removal'] as const
+const owners = ['notification', 'card-removal', 'automation-edit'] as const
 type ToastOwner = (typeof owners)[number]
 /** The toast that offers an update of the app. */
 export const updateToast = 'pwa-update'
@@ -25,7 +25,8 @@ function standing(toasts: Toast[]) {
     const owner = ownerOf(toast)
     return !owner || rules.get(owner)?.(toast)
   })
-  const isUndo = (toast: Toast) => ownerOf(toast) === 'card-removal'
+  const isUndo = (toast: Toast) =>
+    ownerOf(toast) === 'card-removal' || ownerOf(toast) === 'automation-edit'
   const isUpdate = (toast: Toast) => toast.id === updateToast
   const ordinary = kept.filter((toast) => !isUndo(toast) && !isUpdate(toast)).slice(-maxOrdinary)
   return [

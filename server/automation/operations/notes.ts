@@ -36,9 +36,7 @@ function write({ store, edits, session, target }: OperationRequest, after: strin
   if (note.content !== after) {
     // Saved first: a text that is refused leaves the note's last change to be undone.
     store.canvases.saveNote({ ...note, content: after })
-    const change = edits.start(session, 'note', target, false)
-    change.note = { before: change.note?.before ?? note.content, after }
-    edited(change)
+    edits.wrote(session, target, note.content, after)
   }
   return { id: target, version: version(after) }
 }

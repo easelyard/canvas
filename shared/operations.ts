@@ -70,6 +70,10 @@ export interface Edit {
   active: boolean
   once: boolean
   undo: boolean
+  /** While inactive and undoable: how long until its undo ends, in milliseconds from the summary. */
+  remainingMs?: number
+  /** While inactive and undoable: when that deadline was last set. */
+  changedAt?: number
 }
 
 export const objectKinds = ['terminal', 'canvas', 'note', 'asset'] as const

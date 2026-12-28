@@ -9,7 +9,7 @@ import type {
 } from '../../../../shared/automation.ts'
 import type { TerminalRef } from '../../../../shared/ids.ts'
 import type { Edit } from '../../../../shared/operations.ts'
-import { api, segment } from '../../api/api.ts'
+import { api, ApiError, segment } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { confirmAction } from '../dialogs.ts'
 import { notify } from '../notify.ts'
@@ -52,6 +52,7 @@ export const answerPrompt = ({ id }: AutomationPrompt, answer: AutomationAnswer)
 
 export const endSession = (id: string) => post(`${sessionPath(id)}/end`).catch(notify.error)
 
+/** Stops an edit, or undoes it. False only when the request failed: an expired edit is already gone. */
 export async function stopEdit({ kind, id, sessionId }: Edit, undo: boolean) {
   try {
     const result = await post<{ restored: number; skipped: number }>('/api/automation/edits', {
@@ -61,8 +62,11 @@ export async function stopEdit({ kind, id, sessionId }: Edit, undo: boolean) {
       undo,
     })
     if (undo) notify.info(t('automation.undoResult', { ...result }))
+    return true
   } catch (error) {
+    if (error instanceof ApiError && error.status === 409) return true
     notify.error(error)
+    return false
   }
 }
 export const takeBackAll = (session: AutomationSessionView, edits: Edit[]) =>

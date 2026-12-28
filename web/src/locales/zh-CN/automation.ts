@@ -43,7 +43,7 @@ export default {
   risk: '危险模式下，除明确限制外，此自动化会话可读取草稿、接管终端、关闭终端和对外直播，无需您批准。',
   noWarning: '不再提示',
   editing: '「{name}」正在编辑此便签',
-  edited: '「{name}」已完成编辑',
+  edited: '「{name}」已完成编辑「{object}」',
   stopUndo: '收回并撤销',
   undoResult: '已恢复 {restored} 项，保留 {skipped} 项后续修改',
   outcome: {
@@ -139,7 +139,6 @@ export default {
   timelineTime: '按时间',
   timelineRaw: '原始',
   inControl: '接管中',
-  editedShort: '已编辑',
   terminalKept: '人工独占',
   terminalLast: '最近 {time}',
   grantDialog: {

@@ -182,6 +182,105 @@ test('workspace: managing a new note grants only that note and records its own n
   assert.equal(f.store.snapshot().automation.prompts.length, 0)
 })
 
+test('workspace: unheld note writes by one session are one undo stretch', async (t) => {
+  const f = await automationFixture(t)
+  await f.start({ preset: 'unsafe' })
+  const note = f.store.canvases.saveNote({ title: 'Log', content: 'start' })
+  for (const text of ['one', 'two'])
+    assert.equal((await f.run(['notes', 'append', note.id, '--text', text])).code, 0)
+  const edit = f.store.snapshot().automation.edits!.find((item) => item.id === note.id)!
+  assert(edit.remainingMs! > 0 && edit.remainingMs! <= 30_000)
+  const undone = await f.run(['notes', 'undo', note.id])
+  assert.equal(undone.code, 0, undone.stderr)
+  assert.equal(f.store.canvases.note(note.id)!.content, 'start')
+})
+
+test('workspace: a person’s edit between agent writes starts a new undo stretch', async (t) => {
+  const f = await automationFixture(t)
+  await f.start({ preset: 'unsafe' })
+  const note = f.store.canvases.saveNote({ title: 'Log', content: 'start' })
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'one'])).code, 0)
+  const current = f.store.canvases.note(note.id)!
+  f.store.canvases.saveNote({ ...current, content: current.content + ' by person' })
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'two'])).code, 0)
+  assert.equal((await f.run(['notes', 'undo', note.id])).code, 0)
+  assert.equal(f.store.canvases.note(note.id)!.content, 'start\none by person')
+})
+
+test('workspace: undo never reverts a person’s later note edit', async (t) => {
+  const f = await automationFixture(t)
+  await f.start({ preset: 'unsafe' })
+  const note = f.store.canvases.saveNote({ title: 'Log', content: 'start' })
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'one'])).code, 0)
+  const current = f.store.canvases.note(note.id)!
+  f.store.canvases.saveNote({ ...current, content: current.content + ' by person' })
+  const undone = await f.run(['notes', 'undo', note.id])
+  assert.equal(undone.code, 0, undone.stderr)
+  assert.deepEqual(JSON.parse(undone.stdout), { restored: 0, skipped: 1 })
+  assert.equal(f.store.canvases.note(note.id)!.content, 'start\none by person')
+})
+
+test('workspace: undo ends after 30 seconds and a later edit starts a new stretch', async (t) => {
+  const f = await automationFixture(t)
+  await f.start({ preset: 'unsafe' })
+  const note = f.store.canvases.saveNote({ title: 'Log', content: 'start' })
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'one'])).code, 0)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  t.mock.timers.tick(30_001)
+  assert.equal(f.store.snapshot().automation.edits, undefined)
+  const expired = await f.run(['notes', 'undo', note.id])
+  assert.equal(expired.code, 1)
+  assert.match(expired.stderr, /no change is available/)
+  assert.equal(f.store.canvases.note(note.id)!.content, 'start\none')
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'two'])).code, 0)
+  assert.equal((await f.run(['notes', 'undo', note.id])).code, 0)
+  assert.equal(f.store.canvases.note(note.id)!.content, 'start\none')
+})
+
+test('workspace: new agent edits and releases restart the undo deadline', async (t) => {
+  const f = await automationFixture(t)
+  await f.start({ preset: 'unsafe' })
+  const note = f.store.canvases.saveNote({ title: 'Log', content: 'start' })
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'one'])).code, 0)
+  const first = f.store.snapshot().automation.edits![0]!
+  t.mock.timers.tick(20_000)
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'two'])).code, 0)
+  const second = f.store.snapshot().automation.edits![0]!
+  assert(second.changedAt! > first.changedAt!)
+  assert(second.remainingMs! > 29_000)
+  t.mock.timers.tick(20_000)
+  assert(f.store.snapshot().automation.edits)
+  t.mock.timers.tick(10_001)
+  assert.equal(f.store.snapshot().automation.edits, undefined)
+  assert.equal((await f.run(['notes', 'take', note.id])).code, 0)
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'three'])).code, 0)
+  t.mock.timers.tick(45_000)
+  assert.equal(f.store.snapshot().automation.edits![0]!.active, true)
+  assert.equal((await f.run(['notes', 'release', note.id])).code, 0)
+  const released = f.store.snapshot().automation.edits![0]!
+  assert.equal(released.active, false)
+  assert(released.remainingMs! > 29_000)
+  t.mock.timers.tick(29_000)
+  assert(f.store.snapshot().automation.edits)
+  t.mock.timers.tick(2_000)
+  assert.equal(f.store.snapshot().automation.edits, undefined)
+})
+
+test('workspace: keeping a finished edit ends its undo everywhere', async (t) => {
+  const f = await automationFixture(t)
+  const sessionId = await f.start({ preset: 'unsafe' })
+  const note = f.store.canvases.saveNote({ title: 'Log', content: 'start' })
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'one'])).code, 0)
+  assert.deepEqual(f.automation.stopEdit({ kind: 'note', id: note.id, sessionId, undo: false }), {
+    restored: 0,
+    skipped: 0,
+  })
+  assert.equal(f.store.snapshot().automation.edits, undefined)
+  assert.equal((await f.run(['notes', 'undo', note.id])).code, 1)
+  assert.equal(f.store.canvases.note(note.id)!.content, 'start\none')
+})
+
 test('workspace: a note edit too long to save leaves the change before it to be undone', async (t) => {
   const f = await automationFixture(t)
   const note = f.store.canvases.saveNote({ title: 'Log', content: 'a'.repeat(199_990) })

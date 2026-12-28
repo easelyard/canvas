@@ -90,7 +90,7 @@ useFeatureHeader(() => ({
 <template>
   <section class="flex h-full flex-col gap-2 px-4">
     <div class="relative min-h-0 flex-1">
-      <AutomationBanner v-if="agent" :edit="agent" />
+      <AutomationBanner v-if="agent?.active" :edit="agent" />
       <NoteEditor
         ref="editor"
         :owner="owner"

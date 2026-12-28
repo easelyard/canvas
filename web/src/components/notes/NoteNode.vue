@@ -159,7 +159,7 @@ function setColor(color: NoteColor) {
     </template>
     <!-- The editor holds focus itself, so the body needs no tab stop of its own. -->
     <CardContent class="note-content" :tabindex="null" :read-only="mobilePreview">
-      <AutomationBanner v-if="agentEdit" :edit="agentEdit" :read-only="mobilePreview" />
+      <AutomationBanner v-if="agentEdit?.active" :edit="agentEdit" :read-only="mobilePreview" />
       <NoteEditor
         ref="noteEditor"
         :content="data.content"

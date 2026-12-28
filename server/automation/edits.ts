@@ -8,7 +8,7 @@ import type { AutomationRecords, AutomationSession } from './records.ts'
 import { Refused } from './refused.ts'
 
 /** How long an edit can be undone once its session let go. */
-const UNDO_MS = 120_000
+const UNDO_MS = 30_000
 
 const takePermission: Record<Edit['kind'], Permission> = {
   canvas: 'canvases.take',
@@ -23,6 +23,8 @@ const releaseOperation: Record<Edit['kind'], Permission> = {
 export interface Change {
   edit: Edit
   at: number
+  /** Counts the changes made under this edit: an undo approved before a later one no longer matches. */
+  generation: number
   replaced: Set<string>
   before: Map<string, CanvasNode>
   after: Map<string, CanvasNode>
@@ -61,6 +63,7 @@ export function changedCard(change: Change, node: CanvasNode) {
 export function edited(change: Change, placed?: CanvasNode) {
   if (placed) change.after.set(placed.id, placed)
   change.edit.undo = true
+  change.generation++
   change.at = Date.now()
 }
 
@@ -74,8 +77,25 @@ export class Edits {
     this.records = store.automation
   }
 
+  private expired(change: Change, now = Date.now()) {
+    return !change.edit.active && now - change.at >= UNDO_MS
+  }
   list(): Edit[] {
-    return Array.from(this.changes.values(), (change) => change.edit)
+    const now = Date.now()
+    const edits: Edit[] = []
+    for (const [id, change] of this.changes) {
+      if (this.expired(change, now)) {
+        this.changes.delete(id)
+        continue
+      }
+      const { edit } = change
+      edits.push(
+        edit.active || !edit.undo
+          ? edit
+          : { ...edit, remainingMs: change.at + UNDO_MS - now, changedAt: change.at },
+      )
+    }
+    return edits
   }
   publish() {
     this.records.touched()
@@ -83,7 +103,12 @@ export class Edits {
   }
 
   find(kind: Edit['kind'], id: string): Change | undefined {
-    return this.changes.get(key(kind, id))
+    const change = this.changes.get(key(kind, id))
+    if (change && this.expired(change)) {
+      this.changes.delete(key(kind, id))
+      return undefined
+    }
+    return change
   }
 
   /** The session's edit, which an `active` one keeps other sessions out of until it lets go. */
@@ -109,6 +134,7 @@ export class Edits {
         undo: false,
         once: this.records.decision(session, takePermission[kind], id) === 'ask',
       },
+      generation: 0,
       replaced: new Set(),
       before: nodeMap(nodes),
       after: nodeMap(nodes),
@@ -125,6 +151,49 @@ export class Edits {
     if (!change?.edit.active) throw new Refused('automation-not-taken')
     if (change.edit.sessionId !== session.id) throw new Refused('automation-taken')
     return change
+  }
+
+  /**
+   * Records a note text write. Writes in a row by one session with nobody else changing the note
+   * in between are one undo stretch; otherwise a new stretch starts from what is actually there.
+   */
+  wrote(session: AutomationSession, id: string, before: string, after: string): Change {
+    const existing = this.find('note', id)
+    if (existing?.edit.active && existing.edit.sessionId !== session.id)
+      throw new Refused('automation-taken')
+    const now = Date.now()
+    const stretch =
+      existing?.edit.sessionId === session.id &&
+      existing.note?.after === before &&
+      (existing.edit.active || now - existing.at < UNDO_MS)
+    if (stretch) {
+      existing.note = { before: existing.note!.before, after }
+      edited(existing)
+      return existing
+    }
+    const active = existing?.edit.active ?? false
+    const next: Change = {
+      edit: {
+        kind: 'note',
+        id,
+        sessionId: session.id,
+        name: session.name,
+        active,
+        undo: true,
+        once: active
+          ? existing!.edit.once
+          : this.records.decision(session, takePermission.note, id) === 'ask',
+      },
+      generation: 1,
+      replaced: new Set(),
+      before: new Map(),
+      after: new Map(),
+      resized: new Map(),
+      note: { before, after },
+      at: now,
+    }
+    this.changes.set(key('note', id), next)
+    return next
   }
 
   /** Removing and re-adding the same object is a new placement, even at identical coordinates. */
@@ -178,7 +247,14 @@ export class Edits {
     manual = false,
   ): Undone | undefined {
     const change = this.find(kind, id)
-    if (!change || change.edit.sessionId !== sessionId || (!change.edit.active && !undo)) return
+    if (!change || change.edit.sessionId !== sessionId) return
+    if (!change.edit.active && !undo) {
+      // A person keeping a finished edit ends its undo everywhere, as closing its countdown does.
+      if (!manual) return
+      this.changes.delete(key(kind, id))
+      this.publish()
+      return { restored: 0, skipped: 0 }
+    }
     const wasActive = change.edit.active
     this.release(change)
     try {

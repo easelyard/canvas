@@ -93,12 +93,7 @@ async function change(value: string) {
   >
     <header class="flex min-w-0 items-center gap-2" :title="holdHint">
       <PlaceLink class="object-title" v-bind="label" />
-      <AutomationBanner
-        v-if="held || item.edit?.undo"
-        compact
-        :terminal="item.terminal"
-        :edit="item.edit"
-      />
+      <AutomationBanner v-if="held" compact :terminal="item.terminal" :edit="item.edit" />
       <span v-else-if="item.terminal?.exclusive" class="ms-auto shrink-0 text-muted">
         {{ t('automation.terminalKept') }}
       </span>

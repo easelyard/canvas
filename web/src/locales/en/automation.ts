@@ -45,7 +45,7 @@ export default {
   risk: 'In Unsafe mode, this session can read drafts, take over terminals, close terminals and stream externally without your approval. Explicit restrictions still apply.',
   noWarning: 'Don’t ask again',
   editing: '“{name}” is editing this note',
-  edited: '“{name}” finished editing',
+  edited: '“{name}” finished editing “{object}”',
   stopUndo: 'Take back and undo',
   undoResult: 'Restored {restored}, preserved {skipped} later changes',
   outcome: {
@@ -138,7 +138,6 @@ export default {
   },
   terminalAccess: 'Access',
   inControl: 'In control',
-  editedShort: 'Edited',
   terminalKept: 'Kept by a person',
   terminalLast: 'Last {time}',
   grantDialog: {
