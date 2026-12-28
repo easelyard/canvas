@@ -66,6 +66,21 @@ function targetOf(
   }
 }
 
+async function resolveTarget(
+  workspace: Workspace,
+  spec: OperationSpec,
+  named: string,
+  args: Record<string, unknown>,
+) {
+  const terminal = spec.target === 'terminal' ? await workspace.targets.resolve(named) : undefined
+  const target = terminal?.target.terminalId ?? targetOf(workspace, spec.target, named, args)
+  return { terminal, target }
+}
+
+function permissionFor(spec: OperationSpec, operation: Operation, managed: boolean) {
+  return (managed && spec.managePermission) || (spec.permission ?? operation)
+}
+
 function defaultLabel({ store, operation, target, terminal }: OperationRequest) {
   if (terminal) return windowLabel(terminal.target)
   if (specs[operation].target === 'canvas') return canvasOf(store, target).name
@@ -89,9 +104,8 @@ export async function runOperation(
   const managed = args.manage === true
   if (managed && !spec.managePermission) throw invalid()
   if (spec.target === 'none' && named) throw invalid()
-  const terminal = spec.target === 'terminal' ? await targets.resolve(named) : undefined
-  const target = terminal?.target.terminalId ?? targetOf(workspace, spec.target, named, args)
-  const permission = (managed && spec.managePermission) || (spec.permission ?? operation)
+  const { terminal, target } = await resolveTarget(workspace, spec, named, args)
+  const permission = permissionFor(spec, operation, managed)
   // A person decides on the activity of every device at once.
   const scope = permission === 'devices.history' ? '' : target
 
@@ -181,7 +195,7 @@ export async function runOperation(
     if (spec.requires?.includes('canvases.take')) edits.held(session, 'canvas', target)
   }
 
-  try {
+  const perform = async () => {
     check()
     if (terminal && spec.requires?.includes('terminals.read')) await caller.read(terminal)
     const asset = spec.asset?.(request)
@@ -198,6 +212,9 @@ export async function runOperation(
     const result = await spec.run(request)
     if (!spec.unlogged) audit('ok')
     return result
+  }
+  try {
+    return await perform()
   } catch (error) {
     if (records.session(session.id)) audit(error instanceof Refused ? error.reason : 'failed')
     throw error
