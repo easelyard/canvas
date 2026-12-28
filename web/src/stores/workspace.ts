@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toRaw } from 'vue'
+import { computed, ref, shallowRef, toRaw, type Ref, type ShallowRef } from 'vue'
 import { dequal } from 'dequal/lite'
 import { defineStore } from 'pinia'
 import {
@@ -47,8 +47,7 @@ import { useEditsStore } from './edits.ts'
 import { useSessionStore } from './session.ts'
 import { useViewStore } from './view.ts'
 
-/** The signed-in instance's shared state and the native windows discovered behind it. */
-export const useWorkspaceStore = defineStore('workspace', () => {
+function workspaceCore() {
   /** The latest complete server snapshot; undefined until the first one arrives. */
   const state = shallowRef<SharedState>()
   const devices = shallowRef<DeviceSummary[]>([])
@@ -69,25 +68,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** Shared canvases with this browser's unsaved note and layout edits applied. */
   const canvases = ref<Canvas[]>([])
   const unplacedNotes = ref<NoteCanvasNode[]>([])
-  const notes = computed(() => {
-    const result = new Map<
-      string,
-      { note: NoteCanvasNode; names: string[]; references: NoteCanvasNode[] }
-    >()
-    for (const note of unplacedNotes.value)
-      result.set(note.id, { note, names: [], references: [note] })
-    for (const canvas of orderedCanvases.value)
-      for (const note of canvas.nodes) {
-        if (note.type !== 'note') continue
-        const row = result.get(note.id)
-        if (row) {
-          row.names.push(canvas.name)
-          row.references.push(note)
-        } else result.set(note.id, { note, names: [canvas.name], references: [note] })
-      }
-    return result
-  })
-  const noteById = (id: string) => notes.value.get(id)?.note
   const windowSizes = ref<Record<string, WindowSize>>({})
   const settings = computed(() => state.value?.settings)
   const allowedTransports = computed(() => state.value?.allowedTransports ?? [])
@@ -100,6 +80,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }))
 
   const listedTopology = ref<RuntimeSnapshot[]>([])
+  const hook = { sync: async (): Promise<void> => {} }
   const { order: sidebarOrder, remember: rememberSidebarOrder } = useSidebarOrder(
     () => state.value?.navigationOrder,
     apiRevision,
@@ -110,10 +91,79 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         { method: 'PATCH', body: JSON.stringify({ ids }) },
         context,
       )
-      if (isCurrentApi(context)) await sync()
+      if (isCurrentApi(context)) await hook.sync()
     },
     notify.error,
   )
+  const topologyFresh = ref(false)
+  const topologyLoaded = ref(false)
+  const loadFailure = shallowRef<unknown>()
+  const refreshing = ref(false)
+  const visibility = useDocumentVisibility()
+  const pageVisible = computed(() => visibility.value === 'visible')
+  /** Attention animates only from a current listing on a visible page. */
+  const freshStatuses = computed(() => topologyFresh.value && pageVisible.value)
+  return {
+    state,
+    devices,
+    pageKey,
+    resetDevices,
+    configuration,
+    connections,
+    runtimes,
+    canvases,
+    unplacedNotes,
+    windowSizes,
+    settings,
+    allowedTransports,
+    transportAllowed,
+    systemBackgrounds,
+    listedTopology,
+    sidebarOrder,
+    rememberSidebarOrder,
+    topologyFresh,
+    topologyLoaded,
+    loadFailure,
+    refreshing,
+    pageVisible,
+    freshStatuses,
+    hook,
+  }
+}
+type WorkspaceCore = ReturnType<typeof workspaceCore>
+
+function indexNotes(unplaced: NoteCanvasNode[], canvases: Canvas[]) {
+  const result = new Map<
+    string,
+    { note: NoteCanvasNode; names: string[]; references: NoteCanvasNode[] }
+  >()
+  for (const note of unplaced) result.set(note.id, { note, names: [], references: [note] })
+  for (const canvas of canvases)
+    for (const note of canvas.nodes) {
+      if (note.type !== 'note') continue
+      const row = result.get(note.id)
+      if (row) {
+        row.names.push(canvas.name)
+        row.references.push(note)
+      } else result.set(note.id, { note, names: [canvas.name], references: [note] })
+    }
+  return result
+}
+
+function workspaceReading(core: WorkspaceCore) {
+  const {
+    state,
+    connections,
+    runtimes,
+    canvases,
+    unplacedNotes,
+    windowSizes,
+    listedTopology,
+    sidebarOrder,
+    topologyLoaded,
+  } = core
+  const notes = computed(() => indexNotes(unplacedNotes.value, orderedCanvases.value))
+  const noteById = (id: string) => notes.value.get(id)?.note
   const orderedConnections = computed(() =>
     orderedItems(connections.value, sidebarOrder.connections.value),
   )
@@ -135,14 +185,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       group.runtimes.flatMap(({ listing }) => listing ?? []),
     ),
   )
-  const topologyFresh = ref(false)
-  const topologyLoaded = ref(false)
-  const loadFailure = shallowRef<unknown>()
-  const refreshing = ref(false)
-  const visibility = useDocumentVisibility()
-  const pageVisible = computed(() => visibility.value === 'visible')
-  /** Attention animates only from a current listing on a visible page. */
-  const freshStatuses = computed(() => topologyFresh.value && pageVisible.value)
   const undiscoveredRuntimes = computed(() =>
     runtimes.value.filter((runtime) => !topology.value.some((item) => item.id === runtime.id)),
   )
@@ -189,6 +231,46 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       for (const node of canvas.nodes) if (isTerminalNode(node)) ids.add(node.id)
     return previous?.size === ids.size && [...ids].every((id) => previous.has(id)) ? previous : ids
   })
+  const terminals = computed(
+    () => new Map(allWindows.value.map((entry) => [entry.window.id, entry])),
+  )
+  const terminalFor = (id: string) => terminals.value.get(id)
+  function windowSize(id: string): WindowSize {
+    return windowSizes.value[id] || defaultWindowSize
+  }
+  function canvasName(id: string) {
+    if (id === 'overview') return t('app.overview')
+    if (id === 'working-set') return t('app.workingSet')
+    return canvases.value.find((canvas) => canvas.id === id)?.name || t('app.canvas')
+  }
+  function windowCanvases(terminalId: string) {
+    return canvasesByWindow.value.get(terminalId) || []
+  }
+  return {
+    notes,
+    noteById,
+    orderedConnections,
+    orderedCanvases,
+    connectionGroups,
+    topology,
+    undiscoveredRuntimes,
+    pending,
+    discovered,
+    allWindows,
+    canvasesByWindow,
+    placedWindows,
+    terminals,
+    terminalFor,
+    windowSize,
+    canvasName,
+    windowCanvases,
+  }
+}
+type WorkspaceReading = ReturnType<typeof workspaceReading>
+
+function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
+  const { state, canvases } = core
+  const { topology, discovered } = reading
   /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
   const dnd = useDnd()
   const indicators = computed(() => {
@@ -220,67 +302,265 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const workingSetIndicator = computed(() =>
     agentIndicator(workingSetEntries.value, dnd.canvasMuted('working-set')),
   )
+  return { dnd, indicators, windowReads, workingSetEntries, workingSetIds, workingSetIndicator }
+}
 
-  const terminals = computed(
-    () => new Map(allWindows.value.map((entry) => [entry.window.id, entry])),
-  )
-  const terminalFor = (id: string) => terminals.value.get(id)
-  function windowSize(id: string): WindowSize {
-    return windowSizes.value[id] || defaultWindowSize
+function changedRuntimesOf(
+  runtimes: SharedState['runtimes'],
+  connections: Connection[],
+  snapshot: SharedState,
+) {
+  // Compare against the held snapshot before adopting this one: only an endpoint change clears
+  // a Runtime's live terminals, and a rewritten Runtime name changes none.
+  return runtimes
+    .filter((previous) => {
+      const next = snapshot.runtimes.find((runtime) => runtime.id === previous.id)
+      return (
+        next &&
+        runtimeIdentity(
+          previous,
+          connections.find((connection) => connection.id === previous.connectionId),
+        ) !==
+          runtimeIdentity(
+            next,
+            snapshot.connections.find((connection) => connection.id === next.connectionId),
+          )
+      )
+    })
+    .map((runtime) => runtime.id)
+}
+
+function pendingWindowSizes(
+  snapshot: SharedState,
+  edits: ReturnType<typeof useEditsStore>,
+  current: Record<string, WindowSize>,
+) {
+  const sizes = { ...snapshot.windowSizes }
+  for (const canvas of snapshot.canvases)
+    for (const [id, patch] of edits.pendingLayouts.get(canvas.id) || []) {
+      const node = canvas.nodes.find((item) => item.id === id)
+      if (node && isTerminalNode(node) && (patch.width !== undefined || patch.height !== undefined))
+        sizes[node.id] = {
+          ...(sizes[node.id] || current[node.id] || defaultWindowSize),
+          ...(patch.width === undefined ? {} : { width: patch.width }),
+          ...(patch.height === undefined ? {} : { height: patch.height }),
+        }
+    }
+  return sizes
+}
+
+function mergedCanvases(
+  snapshot: SharedState,
+  edits: ReturnType<typeof useEditsStore>,
+  sizes: Record<string, WindowSize>,
+  held: Canvas[],
+  noteEdits: ReturnType<ReturnType<typeof useEditsStore>['noteEdits']>,
+) {
+  const byId = new Map(held.map((canvas) => [canvas.id, canvas]))
+  return snapshot.canvases.map((canvas) => {
+    const previous = byId.get(canvas.id)
+    const pending = edits.pendingLayouts.get(canvas.id)
+    const nodes = canvas.nodes.map((node) => ({
+      ...node,
+      ...pending?.get(node.id),
+      ...(node.type === 'note' ? noteEdits.get(node.id)?.patch : {}),
+      ...(isTerminalNode(node) ? sizes[node.id] : {}),
+    }))
+    const next = { ...canvas, nodes }
+    return previous && dequal(previous, next) ? previous : next
+  })
+}
+
+function mergeListings(
+  held: readonly RuntimeSnapshot[],
+  news: readonly RuntimeSnapshot[],
+  runtimes: readonly { id: string }[],
+) {
+  const merged = new Map(held.map((listing) => [listing.id, listing]))
+  for (const listing of news) merged.set(listing.id, listing)
+  return runtimes.flatMap((runtime) => merged.get(runtime.id) ?? [])
+}
+
+function createListingRetry(refresh: (silent?: boolean) => Promise<void>) {
+  let listingRetry: ReturnType<typeof setTimeout> | undefined
+  const listingDelay = new RetryDelay(2000, 30_000)
+  return {
+    retryListing() {
+      clearTimeout(listingRetry)
+      listingRetry = setTimeout(() => {
+        listingRetry = undefined
+        void refresh(true)
+      }, listingDelay.take())
+    },
+    settleListing() {
+      clearTimeout(listingRetry)
+      listingRetry = undefined
+      listingDelay.reset()
+    },
   }
-  function canvasName(id: string) {
-    if (id === 'overview') return t('app.overview')
-    if (id === 'working-set') return t('app.workingSet')
-    return canvases.value.find((canvas) => canvas.id === id)?.name || t('app.canvas')
+}
+
+function createTopologyReader(deps: {
+  state: ShallowRef<SharedState | undefined>
+  configuration: { readonly value: Pick<SharedState, 'connections' | 'runtimes'> }
+  topologyLoaded: Ref<boolean>
+  topologyFresh: Ref<boolean>
+  loadFailure: ShallowRef<unknown>
+  refreshing: Ref<boolean>
+  list: (incoming: readonly RuntimeSnapshot[]) => void
+  undiscovered: () => unknown[]
+}) {
+  let request: Promise<void> | undefined
+  let readAgain = false
+  const { retryListing, settleListing } = createListingRetry((silent) => refresh(silent))
+  async function read(
+    silent: boolean,
+    context: ReturnType<typeof apiContext>,
+    requested: Pick<SharedState, 'connections' | 'runtimes'>,
+  ) {
+    try {
+      const body = await api<{ runtimes: RuntimeSnapshot[] }>('/api/topology')
+      if (requested !== deps.configuration.value) return
+      deps.topologyLoaded.value = true
+      deps.loadFailure.value = undefined
+      settleListing()
+      deps.list(body.runtimes)
+    } catch (reason) {
+      if (isCurrentApi(context)) {
+        deps.topologyFresh.value = false
+        retryListing()
+        if (!deps.topologyLoaded.value || deps.undiscovered().length)
+          deps.loadFailure.value = reason
+        else if (!silent) notify.error(reason)
+      }
+    } finally {
+      if (isCurrentApi(context)) {
+        deps.refreshing.value = false
+        request = undefined
+        const again = readAgain || requested !== deps.configuration.value
+        readAgain = false
+        if (again) void refresh(true)
+      }
+    }
   }
-  function windowCanvases(terminalId: string) {
-    return canvasesByWindow.value.get(terminalId) || []
+  async function refresh(silent = false): Promise<void> {
+    if (request) {
+      if (silent) {
+        readAgain = true
+        return
+      }
+      await request
+      return refresh()
+    }
+    if (!deps.state.value) return
+    deps.refreshing.value = !silent
+    request = read(silent, apiContext(), deps.configuration.value)
+    return request
   }
+  function cancel() {
+    request = undefined
+    readAgain = false
+    settleListing()
+  }
+  return { refresh, cancel }
+}
+
+function subscribeWorkspace(deps: {
+  session: ReturnType<typeof useSessionStore>
+  resetDevices: () => void
+  listedTopology: Ref<RuntimeSnapshot[]>
+  devices: ShallowRef<DeviceSummary[]>
+  pageKey: Ref<string>
+  topologyFresh: Ref<boolean>
+  apply: (snapshot: SharedState) => void
+  list: (incoming: readonly RuntimeSnapshot[]) => void
+  notified: { trigger: (value: unknown) => void }
+}) {
+  deps.resetDevices()
+  // Activation or sign-in has just checked the session; only a reconnected stream checks again.
+  let checked = true
+  return subscribeState({
+    // All of it is sent again, perhaps by a restarted server with a clock of its own. That server
+    // may also be another version, which decides whether the workspace stays.
+    async connected() {
+      if (checked) checked = false
+      else await deps.session.verifySession()
+      deps.listedTopology.value = deps.listedTopology.value.map((listing) => ({
+        ...listing,
+        readAt: 0,
+      }))
+    },
+    disconnected() {
+      checked = false
+      deps.pageKey.value = ''
+      deps.topologyFresh.value = false
+    },
+    devices(event) {
+      // A stream repeats a bitmap only when it changes.
+      const avatars = new Map(deps.devices.value.map(({ id, avatar }) => [id, avatar]))
+      deps.devices.value = event.devices.map((item) =>
+        item.avatar ? item : { ...item, avatar: avatars.get(item.id) ?? '' },
+      )
+      deps.pageKey.value = event.pageKey
+    },
+    state: (snapshot) => deps.apply(snapshot as SharedState),
+    topology: (listing) => deps.list([listing as RuntimeSnapshot]),
+    account(name) {
+      deps.session.username = name
+    },
+    notification: (event) => void deps.notified.trigger(event),
+  })
+}
+
+function clearWorkspace(core: WorkspaceCore) {
+  core.resetDevices()
+  core.state.value = undefined
+  core.canvases.value = []
+  core.unplacedNotes.value = []
+  core.windowSizes.value = {}
+  core.listedTopology.value = []
+  core.topologyFresh.value = false
+  core.topologyLoaded.value = false
+  core.loadFailure.value = undefined
+  core.refreshing.value = false
+}
+
+function watchPageReturn(refresh: (silent?: boolean) => Promise<void>) {
+  // A page coming back reads once: its event stream may not have noticed the absence yet.
+  useEventListener(document, 'visibilitychange', () => {
+    if (document.visibilityState === 'visible') void refresh(true)
+  })
+}
+
+function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
+  const {
+    state,
+    devices,
+    pageKey,
+    resetDevices,
+    configuration,
+    connections,
+    runtimes,
+    canvases,
+    unplacedNotes,
+    windowSizes,
+    listedTopology,
+    topologyFresh,
+    topologyLoaded,
+    loadFailure,
+    refreshing,
+    hook,
+  } = core
+  const { undiscoveredRuntimes } = reading
 
   const notified = createEventHook<unknown>()
   let stateEvents: ReturnType<typeof subscribeState> | undefined
-  let topologyRequest: Promise<void> | undefined
-  // A read asked for while one runs follows it: the running one may have begun before the change.
-  let readAgain = false
-  // A full read that failed is tried again, later each time, until one succeeds. Nothing else
-  // asks: changes are pushed, and a connection with no listing has nothing to push.
-  let listingRetry: ReturnType<typeof setTimeout> | undefined
-  const listingDelay = new RetryDelay(2000, 30_000)
-  function retryListing() {
-    clearTimeout(listingRetry)
-    listingRetry = setTimeout(() => {
-      listingRetry = undefined
-      void refresh(true)
-    }, listingDelay.take())
-  }
-  function settleListing() {
-    clearTimeout(listingRetry)
-    listingRetry = undefined
-    listingDelay.reset()
-  }
 
   function apply(snapshot: SharedState) {
     if (!learnState(snapshot)) return
     const edits = useEditsStore()
     edits.adopt(snapshot.canvases, snapshot.unplacedNotes)
-    // Compare against the held snapshot before adopting this one: only an endpoint change clears
-    // a Runtime's live terminals, and a rewritten Runtime name changes none.
-    const changedRuntimes = runtimes.value
-      .filter((previous) => {
-        const next = snapshot.runtimes.find((runtime) => runtime.id === previous.id)
-        return (
-          next &&
-          runtimeIdentity(
-            previous,
-            connections.value.find((connection) => connection.id === previous.connectionId),
-          ) !==
-            runtimeIdentity(
-              next,
-              snapshot.connections.find((connection) => connection.id === next.connectionId),
-            )
-        )
-      })
-      .map((runtime) => runtime.id)
+    const changedRuntimes = changedRuntimesOf(runtimes.value, connections.value, snapshot)
     const previousConfiguration = configuration.value
     state.value = snapshot
     const topologyChanged = configuration.value !== previousConfiguration
@@ -293,21 +573,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ].flatMap((background) => (background ? [background.url] : [])),
     )
     applyContentFont(snapshot.settings.contentFont)
-    const sizes = { ...snapshot.windowSizes }
-    for (const canvas of snapshot.canvases)
-      for (const [id, patch] of edits.pendingLayouts.get(canvas.id) || []) {
-        const node = canvas.nodes.find((item) => item.id === id)
-        if (
-          node &&
-          isTerminalNode(node) &&
-          (patch.width !== undefined || patch.height !== undefined)
-        )
-          sizes[node.id] = {
-            ...(sizes[node.id] || windowSize(node.id)),
-            ...(patch.width === undefined ? {} : { width: patch.width }),
-            ...(patch.height === undefined ? {} : { height: patch.height }),
-          }
-      }
+    const sizes = pendingWindowSizes(snapshot, edits, windowSizes.value)
     if (!dequal(toRaw(windowSizes.value), sizes)) windowSizes.value = sizes
     retainTerminalMetadata(
       snapshot.runtimes.map((runtime) => runtime.id),
@@ -319,19 +585,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ...noteEdits.get(note.id)?.patch,
     }))
     const held = toRaw(canvases.value)
-    const byId = new Map(held.map((canvas) => [canvas.id, canvas]))
-    const nextCanvases = snapshot.canvases.map((canvas) => {
-      const previous = byId.get(canvas.id)
-      const pending = edits.pendingLayouts.get(canvas.id)
-      const nodes = canvas.nodes.map((node) => ({
-        ...node,
-        ...pending?.get(node.id),
-        ...(node.type === 'note' ? noteEdits.get(node.id)?.patch : {}),
-        ...(isTerminalNode(node) ? sizes[node.id] : {}),
-      }))
-      const next = { ...canvas, nodes }
-      return previous && dequal(previous, next) ? previous : next
-    })
+    const nextCanvases = mergedCanvases(snapshot, edits, sizes, held, noteEdits)
     if (held.length !== nextCanvases.length || nextCanvases.some((c, i) => c !== held[i]))
       canvases.value = nextCanvases
     edits.settle(canvases.value)
@@ -351,6 +605,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (state.value !== previous && state.value?.instanceId !== snapshot.instanceId) return
     apply(snapshot)
   }
+  hook.sync = sync
 
   /** Takes what the server listed, pushed or asked for, unless a later read of it is here. */
   function list(incoming: readonly RuntimeSnapshot[]) {
@@ -361,9 +616,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     topologyFresh.value = true
     if (news.length) {
       const held = listedTopology.value
-      const merged = new Map(held.map((listing) => [listing.id, listing]))
-      for (const listing of news) merged.set(listing.id, listing)
-      listedTopology.value = runtimes.value.flatMap((runtime) => merged.get(runtime.id) ?? [])
+      listedTopology.value = mergeListings(held, news, runtimes.value)
       acknowledgeTerminalMetadata(news, recoveredRuntimes(held, news))
     }
     // Pushes alone can complete what a failed first read began.
@@ -372,47 +625,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       loadFailure.value = undefined
     }
   }
-  /** Reads every connection once. A silent refresh follows one in flight and reports nothing. */
-  async function refresh(silent = false): Promise<void> {
-    if (topologyRequest) {
-      if (silent) {
-        readAgain = true
-        return
-      }
-      await topologyRequest
-      return refresh()
-    }
-    if (!state.value) return
-    refreshing.value = !silent
-    const context = apiContext()
-    const requested = configuration.value
-    topologyRequest = (async () => {
-      try {
-        const body = await api<{ runtimes: RuntimeSnapshot[] }>('/api/topology')
-        if (requested !== configuration.value) return
-        topologyLoaded.value = true
-        loadFailure.value = undefined
-        settleListing()
-        list(body.runtimes)
-      } catch (reason) {
-        if (isCurrentApi(context)) {
-          topologyFresh.value = false
-          retryListing()
-          if (!topologyLoaded.value || undiscoveredRuntimes.value.length) loadFailure.value = reason
-          else if (!silent) notify.error(reason)
-        }
-      } finally {
-        if (isCurrentApi(context)) {
-          refreshing.value = false
-          topologyRequest = undefined
-          const again = readAgain || requested !== configuration.value
-          readAgain = false
-          if (again) void refresh(true)
-        }
-      }
-    })()
-    return topologyRequest
-  }
+
+  const topology = createTopologyReader({
+    state,
+    configuration,
+    topologyLoaded,
+    topologyFresh,
+    loadFailure,
+    refreshing,
+    list,
+    undiscovered: () => undiscoveredRuntimes.value,
+  })
+  const refresh = topology.refresh
   /** After a change the server made on request: take its snapshot, then rediscover windows. */
   async function reload() {
     await sync()
@@ -420,37 +644,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
   function listen() {
     stateEvents?.close()
-    resetDevices()
-    const session = useSessionStore()
-    // Activation or sign-in has just checked the session; only a reconnected stream checks again.
-    let checked = true
-    stateEvents = subscribeState({
-      // All of it is sent again, perhaps by a restarted server with a clock of its own. That server
-      // may also be another version, which decides whether the workspace stays.
-      async connected() {
-        if (checked) checked = false
-        else await session.verifySession()
-        listedTopology.value = listedTopology.value.map((listing) => ({ ...listing, readAt: 0 }))
-      },
-      disconnected() {
-        checked = false
-        pageKey.value = ''
-        topologyFresh.value = false
-      },
-      devices(event) {
-        // A stream repeats a bitmap only when it changes.
-        const avatars = new Map(devices.value.map(({ id, avatar }) => [id, avatar]))
-        devices.value = event.devices.map((item) =>
-          item.avatar ? item : { ...item, avatar: avatars.get(item.id) ?? '' },
-        )
-        pageKey.value = event.pageKey
-      },
-      state: (snapshot) => apply(snapshot as SharedState),
-      topology: (listing) => list([listing as RuntimeSnapshot]),
-      account(name) {
-        session.username = name
-      },
-      notification: (event) => void notified.trigger(event),
+    stateEvents = subscribeWorkspace({
+      session: useSessionStore(),
+      resetDevices,
+      listedTopology,
+      devices,
+      pageKey,
+      topologyFresh,
+      apply,
+      list,
+      notified,
     })
   }
   async function load() {
@@ -466,10 +669,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       if (isCurrentApi(context)) loadFailure.value = reason
     }
   }
-  // A page coming back reads once: its event stream may not have noticed the absence yet.
-  useEventListener(document, 'visibilitychange', () => {
-    if (document.visibilityState === 'visible') void refresh(true)
-  })
+  watchPageReturn(refresh)
 
   /**
    * Forget the instance: its snapshot, its windows and this browser's pending work. Everything else
@@ -479,65 +679,71 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     useEditsStore().suspend()
     stateEvents?.close()
     stateEvents = undefined
-    resetDevices()
-    state.value = undefined
-    canvases.value = []
-    unplacedNotes.value = []
-    windowSizes.value = {}
-    listedTopology.value = []
-    topologyFresh.value = false
-    topologyLoaded.value = false
-    loadFailure.value = undefined
-    refreshing.value = false
-    topologyRequest = undefined
-    readAgain = false
-    settleListing()
+    topology.cancel()
+    clearWorkspace(core)
   }
-
   return {
-    state,
-    devices,
-    pageKey,
-    connections,
-    runtimes,
-    canvases,
-    notes,
-    noteById,
-    windowSizes,
-    settings,
-    allowedTransports,
-    transportAllowed,
-    systemBackgrounds,
-    listedTopology,
-    topology,
-    orderedConnections,
-    orderedCanvases,
-    rememberSidebarOrder,
-    topologyLoaded,
-    loadFailure,
-    refreshing,
-    pageVisible,
-    freshStatuses,
-    undiscoveredRuntimes,
-    pending,
-    discovered,
-    allWindows,
-    placedWindows,
-    connectionGroups,
-    indicators,
-    workingSetEntries,
-    workingSetIds,
-    workingSetIndicator,
-    windowSize,
-    terminalFor,
-    windowCanvases,
-    canvasName,
     onNotification: notified.on,
     apply,
     sync,
     refresh,
     reload,
+    listen,
     load,
     reset,
+  }
+}
+
+/** The signed-in instance's shared state and the native windows discovered behind it. */
+export const useWorkspaceStore = defineStore('workspace', () => {
+  const core = workspaceCore()
+  const reading = workspaceReading(core)
+  const live = workspaceLive(core, reading)
+  const actions = workspaceActions(core, reading)
+  return {
+    state: core.state,
+    devices: core.devices,
+    pageKey: core.pageKey,
+    connections: core.connections,
+    runtimes: core.runtimes,
+    canvases: core.canvases,
+    notes: reading.notes,
+    noteById: reading.noteById,
+    windowSizes: core.windowSizes,
+    settings: core.settings,
+    allowedTransports: core.allowedTransports,
+    transportAllowed: core.transportAllowed,
+    systemBackgrounds: core.systemBackgrounds,
+    listedTopology: core.listedTopology,
+    topology: reading.topology,
+    orderedConnections: reading.orderedConnections,
+    orderedCanvases: reading.orderedCanvases,
+    rememberSidebarOrder: core.rememberSidebarOrder,
+    topologyLoaded: core.topologyLoaded,
+    loadFailure: core.loadFailure,
+    refreshing: core.refreshing,
+    pageVisible: core.pageVisible,
+    freshStatuses: core.freshStatuses,
+    undiscoveredRuntimes: reading.undiscoveredRuntimes,
+    pending: reading.pending,
+    discovered: reading.discovered,
+    allWindows: reading.allWindows,
+    placedWindows: reading.placedWindows,
+    connectionGroups: reading.connectionGroups,
+    indicators: live.indicators,
+    workingSetEntries: live.workingSetEntries,
+    workingSetIds: live.workingSetIds,
+    workingSetIndicator: live.workingSetIndicator,
+    windowSize: reading.windowSize,
+    terminalFor: reading.terminalFor,
+    windowCanvases: reading.windowCanvases,
+    canvasName: reading.canvasName,
+    onNotification: actions.onNotification,
+    apply: actions.apply,
+    sync: actions.sync,
+    refresh: actions.refresh,
+    reload: actions.reload,
+    load: actions.load,
+    reset: actions.reset,
   }
 })

@@ -150,7 +150,7 @@ function bindRightClick(session: Session, usable: () => boolean) {
   )
 }
 
-function observeHost(session: Session, host: HTMLElement, window: Window) {
+function observeHost(session: Session, host: HTMLElement, window: Window & typeof globalThis) {
   const observer = new window.ResizeObserver((entries) => {
     const box = entries.at(-1)?.contentRect
     if (session.host !== host || !box) return
@@ -255,7 +255,6 @@ async function paneContextAt(
 }
 
 async function paneActionOn(
-  session: Session,
   usable: () => boolean,
   target: Session['target'],
   context: ReturnType<typeof apiContext>,
@@ -450,7 +449,7 @@ export function mountTerminal(
       return paneContextAt({ session, host, usable, target, context }, x, y, signal)
     },
     async paneAction(pane: PaneContext, command: PaneAction) {
-      return paneActionOn(session, usable, target, context, pane, command)
+      return paneActionOn(usable, target, context, pane, command)
     },
     focus(options: { keyboard?: boolean } = {}) {
       if (mine()) focusTerminal(session, options.keyboard)

@@ -97,9 +97,9 @@ function persistsIn(
   )
 }
 
-function cardDataOf(
+function cardDataOf<T extends NoteCanvasNode | AssetCanvasNode>(
   shell: CanvasScene['shell'],
-  node: NoteCanvasNode | AssetCanvasNode,
+  node: T,
   focus: boolean,
   canvasId: string,
 ) {
@@ -119,9 +119,9 @@ function noteDataOf(
   shell: CanvasScene['shell'],
   node: NoteCanvasNode,
   focus: boolean,
-  source: string | undefined,
+  canvasId: string,
 ): NoteData {
-  const data = cardDataOf(shell, node, focus, source ?? '')
+  const data = cardDataOf(shell, node, focus, canvasId)
   return { ...data, scrollKey: noteScrollKey(data.instanceKey, data.canvasId, node.id) }
 }
 
@@ -129,9 +129,9 @@ function assetDataOf(
   shell: CanvasScene['shell'],
   node: AssetCanvasNode,
   focus: boolean,
-  source: string | undefined,
+  canvasId: string,
 ): AssetData {
-  return cardDataOf(shell, node, focus, source ?? '')
+  return cardDataOf(shell, node, focus, canvasId)
 }
 
 function cardNodeOf<T extends CardNode>(
@@ -503,9 +503,9 @@ export function useCanvasGraph(scene: CanvasScene) {
   /** Only persist reading positions for a card still present on this account. */
   const persists = (data: NoteData | AssetData) => persistsIn(workspace, data)
   const noteData = (node: NoteCanvasNode, focus = false, source?: string) =>
-    noteDataOf(shell, node, focus, source)
+    noteDataOf(shell, node, focus, source ?? scene.route.canvasId.value)
   const assetData = (node: AssetCanvasNode, focus = false, source?: string) =>
-    assetDataOf(shell, node, focus, source)
+    assetDataOf(shell, node, focus, source ?? scene.route.canvasId.value)
   const terminalNode = (node: TerminalCanvasNode, system = false): GraphNode =>
     terminalNodeOf(node, system, { scene, workspace, shell, t })
   const canvasNode = (node: CanvasNode): GraphNode =>
