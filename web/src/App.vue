@@ -13,6 +13,7 @@ import {
   notificationPortal,
 } from './composables/notifications/notification-surface'
 import TrustedPreviewDialog from './components/files/TrustedPreviewDialog.vue'
+import InstanceLinkDialog from './components/instances/InstanceLinkDialog.vue'
 import SignInView from './pages/SignInPage.vue'
 import { useSessionStore } from './stores/session'
 import { useShellStore } from './stores/shell'
@@ -76,6 +77,7 @@ const touchTheme = {
       <RouterView v-else-if="working" :key="apiRevision" />
       <SignInView v-else />
       <TrustedPreviewDialog />
+      <InstanceLinkDialog />
       <ViewportDiagnostics
         v-if="developerMode && working"
         :settings="workspace.settings ?? null"

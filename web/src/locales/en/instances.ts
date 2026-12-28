@@ -5,6 +5,7 @@ export default {
     'Frontend {web} and server {server} have different minor versions. Some features may not work.',
   instance: 'Instance',
   add: 'Add instance',
+  linkTitle: 'Add this server?',
   share: 'Share current instance',
   edit: 'Edit current instance',
   remove: 'Remove current instance',

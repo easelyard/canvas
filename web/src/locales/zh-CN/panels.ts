@@ -40,10 +40,10 @@ export default {
     siteStarting: '正在启动站点预览…',
     siteFailed: '无法启动站点预览。',
     popupBlocked: '请允许弹出窗口以打开站点预览。',
-    trustTitle: '运行此页面？',
+    trustTitle: '打开站点预览？',
     trustDescription:
-      '这会执行原目录中的脚本，并允许页面访问 Canvas 服务端同源内容。请只运行你信任的内容。',
-    trustConfirm: '信任并打开',
+      '预览会运行原目录中的脚本。这些脚本可以读取此浏览器中的 Canvas 登录信息，并以你的身份操作。请只打开你信任的内容。',
+    trustConfirm: '打开预览',
     raw: '打开原始文件',
     source: '显示源码',
     rendered: '渲染文档',

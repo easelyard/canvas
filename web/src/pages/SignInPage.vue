@@ -169,15 +169,19 @@ async function signIn() {
 .login-address,
 .login-version {
   min-width: 0;
+  font-size: var(--text-xs);
+}
+.login-version {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-xs);
 }
 .login-address {
   flex: 1;
   margin: 0.25rem;
-  color: var(--ui-text-muted);
+  font-size: var(--text-sm);
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
 }
 .login-version {
   max-width: 52%;

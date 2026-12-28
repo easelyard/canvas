@@ -40,10 +40,10 @@ export default {
     siteStarting: 'Starting site preview…',
     siteFailed: 'Could not start site preview.',
     popupBlocked: 'Allow pop-ups to open the site preview.',
-    trustTitle: 'Run this page?',
+    trustTitle: 'Open site preview?',
     trustDescription:
-      'This runs scripts from the source directory with access to the Canvas server origin. Only continue for content you trust.',
-    trustConfirm: 'Trust and open',
+      'The preview runs scripts from the source directory. They can read your Canvas sign-in in this browser and act as your account. Open only content you trust.',
+    trustConfirm: 'Open preview',
     raw: 'Open raw file',
     source: 'Show source',
     rendered: 'Render document',

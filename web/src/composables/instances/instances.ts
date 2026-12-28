@@ -1,6 +1,10 @@
-import { computed, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { normalizeApiBase, parseInstanceLink } from '../../utils/instances/instance-url.ts'
+import {
+  normalizeApiBase,
+  parseInstanceLink,
+  type InstanceLink,
+} from '../../utils/instances/instance-url.ts'
 import { canvasHref } from '../../utils/canvas/canvas-location.ts'
 import { forgetInstanceLogin } from '../../utils/instances/instance-session.ts'
 import {
@@ -138,14 +142,33 @@ export function removeInstance(id: string) {
     activeInstanceId.value = instances.value[0]?.id || sameOriginInstance?.id || ''
 }
 
+/** A shared link to a server this browser does not know waits for confirmation. */
+export const pendingInstanceLink = shallowRef<{ server: InstanceLink; hash: string }>()
 const link = parseInstanceLink(location.href)
 export const invalidInstanceLink = !!link?.invalid
 if (link) {
-  if (link.server) {
-    // A shared link may name the sender's saved instance; only an address for the imported one is kept.
-    const instance = importInstance(link.server).id
-    if (!link.url.hash.startsWith(`#/i/${instance}/`))
-      link.url.hash = canvasHref({ instance, canvas: 'overview' })
-  }
   history.replaceState(history.state, '', `${link.url.pathname}${link.url.search}${link.url.hash}`)
+  if (link.server) {
+    const known = instances.value.find((instance) => instance.base === link.server!.base)
+    if (known) {
+      selectInstance(known.id)
+      const hash = linkHash(known.id, link.url.hash)
+      if (hash !== link.url.hash)
+        history.replaceState(history.state, '', `${link.url.pathname}${link.url.search}${hash}`)
+    } else pendingInstanceLink.value = { server: link.server, hash: link.url.hash }
+  }
+}
+function linkHash(instance: string, hash: string) {
+  return hash.startsWith(`#/i/${instance}/`) ? hash : canvasHref({ instance, canvas: 'overview' })
+}
+export function acceptInstanceLink() {
+  const pending = pendingInstanceLink.value
+  if (!pending) return
+  pendingInstanceLink.value = undefined
+  const instance = importInstance(pending.server).id
+  const hash = linkHash(instance, pending.hash)
+  history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`)
+}
+export function dismissInstanceLink() {
+  pendingInstanceLink.value = undefined
 }

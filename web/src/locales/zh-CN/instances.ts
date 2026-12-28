@@ -3,6 +3,7 @@ export default {
   versionWarning: '前端 {web} 与服务器 {server} 的次版本不同，部分功能可能无法正常使用。',
   instance: '实例',
   add: '添加实例',
+  linkTitle: '添加此服务器？',
   share: '分享当前实例',
   edit: '编辑当前实例',
   remove: '移除当前实例',
