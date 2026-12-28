@@ -47,43 +47,80 @@ function rowCells(mirror: CellMirror, y: number): Array<Cell | null> {
   return cells
 }
 
+function coveredBy(pane: PaneMapPane, row: number, column: number) {
+  return !!pane.covered?.some(([y, from, to]) => y === row && column >= from && column < to)
+}
+
+interface RowBuilder {
+  line: string
+  link?: { label: string; url: string }
+  runs: { colour: number; text: string }[]
+  links: ContentPane['links']
+}
+
+function visibleCell(
+  cells: Array<Cell | null>,
+  x: number,
+  pane: PaneMapPane,
+  row: number,
+): Cell | undefined {
+  const found = cells[x]
+  if (found === null) return undefined
+  if (!found || coveredBy(pane, row, x - pane.rect.x)) return blank
+  return found
+}
+
+function addCell(state: RowBuilder, cell: Cell) {
+  const text = cell.concealed ? ' '.repeat(cell.width) : clean(cell.text) || ' '
+  const url = cell.concealed ? '' : cell.link
+  state.line += text
+  const colour = cell.concealed || url ? 0 : cell.colour
+  let run = state.runs.at(-1)!
+  if (run.colour !== colour) state.runs.push((run = { colour, text: '' }))
+  run.text += text
+  if (url && url === state.link?.url) state.link.label += text
+  else {
+    if (state.link) state.links.push(state.link)
+    state.link = url ? { label: text, url } : undefined
+  }
+}
+
+function appendRow(lines: string[], wrapped: Set<number>, row: number, line: string) {
+  const text = wrapped.has(row + 1) ? line : line.trimEnd()
+  if (lines.length && wrapped.has(row)) lines[lines.length - 1] += text
+  else lines.push(text)
+}
+
+function readRow(
+  mirror: CellMirror,
+  pane: PaneMapPane,
+  row: number,
+  wrapped: Set<number>,
+  lines: string[],
+  links: ContentPane['links'],
+  coloured: string[],
+) {
+  const { rect } = pane
+  const cells = rowCells(mirror, rect.y + row)
+  const state: RowBuilder = { line: '', runs: [{ colour: 0, text: '' }], links }
+  for (let x = rect.x; x < Math.min(mirror.cols, rect.x + rect.width); x++) {
+    const cell = visibleCell(cells, x, pane, row)
+    if (cell) addCell(state, cell)
+  }
+  if (state.link) links.push(state.link)
+  for (const { colour, text } of state.runs)
+    if (colour && /\S\s+\S/u.test(text)) coloured.push(text.trim())
+  appendRow(lines, wrapped, row, state.line)
+}
+
 function readPane(mirror: CellMirror, pane: PaneMapPane): ContentPane {
   const { rect } = pane
   const wrapped = new Set(pane.wrapped)
-  const covered = (row: number, column: number) =>
-    !!pane.covered?.some(([y, from, to]) => y === row && column >= from && column < to)
   const lines: string[] = [],
     links: ContentPane['links'] = [],
     coloured: string[] = []
-  for (let row = 0; row < rect.height && rect.y + row < mirror.rows; row++) {
-    const cells = rowCells(mirror, rect.y + row)
-    let line = '',
-      link: { label: string; url: string } | undefined
-    let run = { colour: 0, text: '' }
-    const runs = [run]
-    for (let x = rect.x; x < Math.min(mirror.cols, rect.x + rect.width); x++) {
-      const found = cells[x]
-      if (found === null) continue
-      const cell = !found || covered(row, x - rect.x) ? blank : found
-      const text = cell.concealed ? ' '.repeat(cell.width) : clean(cell.text) || ' '
-      const url = cell.concealed ? '' : cell.link
-      line += text
-      const colour = cell.concealed || url ? 0 : cell.colour
-      if (run.colour !== colour) runs.push((run = { colour, text: '' }))
-      run.text += text
-      if (url && url === link?.url) link.label += text
-      else {
-        if (link) links.push(link)
-        link = url ? { label: text, url } : undefined
-      }
-    }
-    if (link) links.push(link)
-    for (const { colour, text } of runs)
-      if (colour && /\S\s+\S/u.test(text)) coloured.push(text.trim())
-    const text = wrapped.has(row + 1) ? line : line.trimEnd()
-    if (lines.length && wrapped.has(row)) lines[lines.length - 1] += text
-    else lines.push(text)
-  }
+  for (let row = 0; row < rect.height && rect.y + row < mirror.rows; row++)
+    readRow(mirror, pane, row, wrapped, lines, links, coloured)
   return {
     id: pane.id,
     name: pane.name,
