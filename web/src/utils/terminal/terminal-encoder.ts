@@ -89,6 +89,59 @@ function keyCode(event: EncodedKey): number {
   return Object.values(PUNCTUATION).find((entry) => entry.includes(key))?.[0] ?? 0
 }
 
+/** A key the switch handles; `undefined` value means it sends nothing here. */
+function namedKey(
+  key: string,
+  shift: boolean,
+  ctrl: boolean,
+  alt: boolean,
+  modifier: number,
+): { value: string | undefined } | undefined {
+  switch (key) {
+    case 'Backspace':
+      return { value: (alt ? ESC : '') + (ctrl ? '\b' : '\x7f') }
+    case 'Tab':
+      return { value: shift ? `${ESC}[Z` : '\t' }
+    case 'Enter':
+      return { value: alt ? `${ESC}\r` : '\r' }
+    case 'Escape':
+      return { value: alt ? ESC + ESC : ESC }
+    case 'Insert':
+      // Shift+Insert and Ctrl+Insert are the browser's paste and copy.
+      return { value: shift || ctrl ? undefined : functionKey(key) }
+    case 'PageUp':
+    case 'PageDown':
+      // Shift scrolls xterm.js's own buffer, which the surface does not have.
+      return { value: shift ? '' : functionKey(key, ctrl ? modifier : 1) }
+  }
+}
+
+/** Ctrl with one key alone: the control byte xterm.js sends, if the key has one. */
+function controlByte(code: number): string | undefined {
+  if (code >= 65 && code <= 90) return String.fromCharCode(code - 64)
+  if (code === 32) return '\0'
+  if (code >= 51 && code <= 55) return String.fromCharCode(code - 51 + 27)
+  if (code === 56) return '\x7f'
+  if (code >= 219 && code <= 221) return String.fromCharCode(code - 219 + 27)
+  return undefined
+}
+
+/** Option with a key: Escape followed by what the key is on the layout. */
+function altByte(code: number, shift: boolean, ctrl: boolean): string | undefined {
+  const punctuation = Object.values(PUNCTUATION).find((entry) => entry[0] === code)
+  if (punctuation) return ESC + punctuation[shift ? 2 : 1]
+  if (code >= 48 && code <= 57)
+    return ESC + (shift ? SHIFTED_DIGITS[code - 48]! : String.fromCharCode(code))
+  if (code >= 65 && code <= 90) {
+    const letter = String.fromCharCode(ctrl ? code - 64 : code + 32)
+    return ESC + (shift ? letter.toUpperCase() : letter)
+  }
+  if (code === 32) return ESC + (ctrl ? '\0' : ' ')
+  return undefined
+}
+
+const CONTROL_ALIASES: Record<string, string> = { _: '\x1f', '@': '\0' }
+
 /**
  * The bytes for a key press, '' for a key that sends nothing, or undefined for a key that is
  * not the terminal's: the browser or an input method produces its text.
@@ -98,50 +151,15 @@ function keyCode(event: EncodedKey): number {
 export function encodeKey(event: EncodedKey, mac = false): string | undefined {
   const { key, ctrlKey: ctrl, altKey: alt, shiftKey: shift, metaKey: meta } = event
   const modifier = modifierParameter({ shift, alt, ctrl, meta })
-
-  switch (key) {
-    case 'Backspace':
-      return (alt ? ESC : '') + (ctrl ? '\b' : '\x7f')
-    case 'Tab':
-      return shift ? `${ESC}[Z` : '\t'
-    case 'Enter':
-      return alt ? `${ESC}\r` : '\r'
-    case 'Escape':
-      return alt ? ESC + ESC : ESC
-    case 'Insert':
-      // Shift+Insert and Ctrl+Insert are the browser's paste and copy.
-      return shift || ctrl ? undefined : functionKey(key)
-    case 'PageUp':
-    case 'PageDown':
-      // Shift scrolls xterm.js's own buffer, which the surface does not have.
-      return shift ? '' : functionKey(key, ctrl ? modifier : 1)
-  }
+  const named = namedKey(key, shift, ctrl, alt, modifier)
+  if (named) return named.value
   if (meta && key.startsWith('Arrow')) return undefined
   const sequence = functionKey(key, modifier)
   if (sequence) return sequence
-
   const code = keyCode(event)
-  if (ctrl && !shift && !alt && !meta) {
-    if (code >= 65 && code <= 90) return String.fromCharCode(code - 64)
-    if (code === 32) return '\0'
-    if (code >= 51 && code <= 55) return String.fromCharCode(code - 51 + 27)
-    if (code === 56) return '\x7f'
-    if (code >= 219 && code <= 221) return String.fromCharCode(code - 219 + 27)
-    return undefined
-  }
-  if (alt && !meta && !mac) {
-    const punctuation = Object.values(PUNCTUATION).find((entry) => entry[0] === code)
-    if (punctuation) return ESC + punctuation[shift ? 2 : 1]
-    if (code >= 48 && code <= 57)
-      return ESC + (shift ? SHIFTED_DIGITS[code - 48]! : String.fromCharCode(code))
-    if (code >= 65 && code <= 90) {
-      const letter = String.fromCharCode(ctrl ? code - 64 : code + 32)
-      return ESC + (shift ? letter.toUpperCase() : letter)
-    }
-    if (code === 32) return ESC + (ctrl ? '\0' : ' ')
-    return undefined
-  }
-  if (ctrl) return key === '_' ? '\x1f' : key === '@' ? '\0' : undefined
+  if (ctrl && !shift && !alt && !meta) return controlByte(code)
+  if (alt && !meta && !mac) return altByte(code, shift, ctrl)
+  if (ctrl) return CONTROL_ALIASES[key]
   if (!alt && !meta && [...key].length === 1) return key
   return undefined
 }
