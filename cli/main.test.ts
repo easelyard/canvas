@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer, type AddressInfo } from 'node:net'
 import { existsSync, mkdirSync, mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -79,6 +81,23 @@ test('serve refuses an unsupported database and bad settings without a stack or 
     'canvas: Invalid CANVAS_ALLOWED_TRANSPORTS. Use local, ssh or connect.\n',
   )
   assert.equal(existsSync(fresh), false, 'a refused start writes nothing')
+})
+
+test('serve reports a bad or busy port without a stack trace', async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'canvas-cli-'))
+  const bad = spawnCanvas(['serve'], directory.path, { CANVAS_PORT: 'abc' })
+  assert.equal(bad.status, 1)
+  assert.equal(bad.stderr, 'canvas: CANVAS_PORT must be a port from 1 to 65535\n')
+  const busy = createServer().listen(0, '127.0.0.1')
+  await once(busy, 'listening')
+  const { port } = busy.address() as AddressInfo
+  const result = spawnCanvas(['serve'], directory.path, { CANVAS_PORT: String(port) })
+  await new Promise((resolve) => busy.close(resolve))
+  assert.equal(result.status, 1)
+  assert.equal(
+    result.stderr,
+    `canvas: Canvas cannot listen on 127.0.0.1:${port}: the address is already in use\n`,
+  )
 })
 
 test('a command whose output pipe closes early exits cleanly', async () => {

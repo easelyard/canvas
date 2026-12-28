@@ -201,7 +201,8 @@ async function main(args: string[]) {
       process.exitCode = 1
     } else {
       if (!args.length || args[0] === 'serve') throw error
-      console.error('canvas:', 'command failed')
+      const message = error instanceof Error && error.message ? error.message : 'command failed'
+      console.error('canvas:', message)
       process.exitCode = 1
     }
   }
