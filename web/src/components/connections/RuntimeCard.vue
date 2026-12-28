@@ -8,7 +8,6 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import type { Connection, ProgramStatus, Runtime, RuntimeSnapshot } from '../../api/types'
 import { editConnection, removeRuntime } from '../../composables/connections/dialogs'
 import { copyIdItem } from '../../composables/copy-id'
-import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { connectionAddress, runtimeKind } from '../../utils/connections/connection-display'
@@ -30,7 +29,6 @@ const { connection, runtime } = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
-const dnd = useDnd()
 const tree = useTreeActions()
 const menuOpen = ref(false)
 const menu = computed<DropdownMenuItem[][]>(() => [
@@ -53,7 +51,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
 ])
 /** A quieted window reads as not reported here too; its own card keeps the real details. */
 const shownStatus = (status: ProgramStatus, terminalId: string) =>
-  dnd.windowMuted(terminalId) ? 'unknown' : status
+  workspace.muted(terminalId) ? 'unknown' : status
 </script>
 
 <template>

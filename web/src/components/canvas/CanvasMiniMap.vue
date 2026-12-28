@@ -10,7 +10,6 @@ import { isCard, type CardNode } from '../../composables/canvas/scene/nodes'
 import { windowAutomation } from '../../composables/terminal/window-automation'
 import { useTimeFormat } from '../../composables/time-format'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { useDnd } from '../../composables/workspace/dnd'
 import { cardName } from '../../utils/canvas/card-name'
 import { minimapEdge } from '../../utils/canvas/minimap-edge'
 import { noteColor, statusColor } from '../../utils/status'
@@ -23,7 +22,6 @@ const { t } = useI18n()
 const time = useTimeFormat()
 const scene = useCanvasScene()
 const { shell, camera, paging } = scene
-const dnd = useDnd()
 const expanded = scene.minimapOpen
 const compact = computed(() => shell.sidebarDrawer && !shell.mobile)
 const root = useTemplateRef('root')
@@ -61,7 +59,7 @@ const ordered = computed(() =>
     .map((node) => ({ node, box: boxOf(node), mark: control(node) })),
 )
 function status(node: Extract<CardNode, { type: 'terminal' }>) {
-  return dnd.windowMuted(node.data.terminalId) ? 'unknown' : node.data.status
+  return scene.workspace.muted(node.data.terminalId) ? 'unknown' : node.data.status
 }
 function color(node: CardNode) {
   if (node.type === 'terminal') return statusColor(status(node))

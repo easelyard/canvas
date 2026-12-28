@@ -697,6 +697,8 @@ export class LiveTerminal {
   }
   /** The browser showed a completion in the focused pane, in the frame it was last sent. */
   private completionRead(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
+    // A held window belongs to its agent: a completion under one stays unread for people.
+    if (this.locked) return
     const frame = view.sentFrame
     const paneId = frame?.focusedPaneId
     if (

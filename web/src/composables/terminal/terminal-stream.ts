@@ -43,6 +43,7 @@ import {
 } from './terminal-session.ts'
 import { receiveUrl } from './urls.ts'
 import { playBellSound } from '../notifications/notification-settings.ts'
+import { useWorkspaceStore } from '../../stores/workspace.ts'
 import type { TerminalGraphics } from '../../../../shared/terminal-graphics.ts'
 
 // A session's stream: the connection, what arrives on it, and when the screen shows it.
@@ -405,7 +406,12 @@ const handlers = new Map<string, (received: Received) => void>([
   ],
   ['pane-focus', ({ session, message }) => receivePaneFocus(session, message)],
   ['clipboard', ({ session, message }) => receiveClipboard(session, message)],
-  ['bell', () => playBellSound()],
+  [
+    'bell',
+    ({ session }) => {
+      if (!useWorkspaceStore().muted(session.target.terminalId)) playBellSound()
+    },
+  ],
   [
     'presentation',
     ({ session, connection, message }) => receivePresentation(session, connection, message),

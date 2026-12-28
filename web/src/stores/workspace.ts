@@ -16,6 +16,7 @@ import { runtimeIdentity } from '../../../shared/connection-endpoint.ts'
 import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
 import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status.ts'
+import { terminalMuted } from '../utils/workspace/dnd.ts'
 import {
   mergeLiveTopology,
   newerListings,
@@ -273,6 +274,17 @@ function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
   const { topology, discovered } = reading
   /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
   const dnd = useDnd()
+  const held = computed(
+    () => new Set((state.value?.automation.takeovers ?? []).map((item) => item.terminalId)),
+  )
+  /** One rule everywhere: manual Do not disturb, canvas Do not disturb, or an agent holding it. */
+  const muted = (terminalId: string) =>
+    terminalMuted({
+      windowMuted: dnd.windowMuted(terminalId),
+      canvases: reading.windowCanvases(terminalId).map((canvas) => canvas.id),
+      canvasMuted: dnd.canvasMuted,
+      held: held.value.has(terminalId),
+    })
   const indicators = computed(() => {
     if (!discovered.value) return {}
     const assets = useViewStore().features.includes('assets')
@@ -280,7 +292,7 @@ function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
       canvases.value,
       topology.value,
       (node) => assets || node.type !== 'asset',
-      { window: dnd.windowMuted, canvas: dnd.canvasMuted },
+      { window: muted, canvas: dnd.canvasMuted },
     )
   })
   // Recent settled windows age out of the working set without any other change.
@@ -291,7 +303,7 @@ function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
   })
   const workingSetEntries = computed(() =>
     discovered.value
-      ? workingSet(topology.value, windowReads.value, clock.value.getTime(), dnd.windowMuted)
+      ? workingSet(topology.value, windowReads.value, clock.value.getTime(), muted)
       : [],
   )
   // Each terminal may have several agent panes. Paging follows first occurrence, in read order.
@@ -302,7 +314,15 @@ function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
   const workingSetIndicator = computed(() =>
     agentIndicator(workingSetEntries.value, dnd.canvasMuted('working-set')),
   )
-  return { dnd, indicators, windowReads, workingSetEntries, workingSetIds, workingSetIndicator }
+  return {
+    dnd,
+    muted,
+    indicators,
+    windowReads,
+    workingSetEntries,
+    workingSetIds,
+    workingSetIndicator,
+  }
 }
 
 function changedRuntimesOf(
@@ -730,6 +750,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     allWindows: reading.allWindows,
     placedWindows: reading.placedWindows,
     connectionGroups: reading.connectionGroups,
+    muted: live.muted,
     indicators: live.indicators,
     workingSetEntries: live.workingSetEntries,
     workingSetIds: live.workingSetIds,

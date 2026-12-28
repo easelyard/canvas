@@ -140,6 +140,10 @@ function toggle(
 }
 // The checkboxes own selection: a row click opens a group or checks a window, the keyboard checks
 // either. A single choice is the row itself: clicking a runtime or a terminal chooses it.
+/** A quieted window reads as unknown in the picker too. */
+function pickerStatus(item: PickerItem) {
+  return item.window && !workspace.muted(item.window.id) ? item.window.status : 'unknown'
+}
 function select(event: CustomEvent<{ originalEvent: Event }>, row: PickerItem) {
   event.preventDefault()
   if (single) {
@@ -195,8 +199,8 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: PickerItem) {
         </span>
         <StatusDot
           v-if="item.window"
-          :status="item.window.status"
-          :pulse="item.live && needsAttention(item.window.status)"
+          :status="pickerStatus(item)"
+          :pulse="item.live && needsAttention(pickerStatus(item))"
           decorative
         />
         <UIcon

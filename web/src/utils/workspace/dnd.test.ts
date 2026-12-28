@@ -1,16 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentNotificationAllowed } from './dnd.ts'
+import { terminalMuted } from './dnd.ts'
 
-test('an agent interrupts unless its terminal, or every canvas showing it, is quieted', () => {
-  const allowed = (windowMuted: boolean, canvases: string[], muted: string[]) =>
-    agentNotificationAllowed({
+test('a terminal is quieted by its setting, every canvas showing it, or an agent holding it', () => {
+  const muted = (windowMuted: boolean, canvases: string[], quiet: string[], held = false) =>
+    terminalMuted({
       windowMuted,
       canvases,
-      canvasMuted: (canvasId) => muted.includes(canvasId),
+      canvasMuted: (canvasId) => quiet.includes(canvasId),
+      held,
     })
-  assert.equal(allowed(true, ['a', 'b'], []), false)
-  assert.equal(allowed(false, [], []), true, 'no canvas holds back a terminal on none')
-  assert.equal(allowed(false, ['a', 'b'], ['a']), true)
-  assert.equal(allowed(false, ['a', 'b'], ['a', 'b']), false)
+  assert.equal(muted(true, ['a', 'b'], []), true)
+  assert.equal(muted(false, [], []), false, 'no canvas holds back a terminal on none')
+  assert.equal(muted(false, ['a', 'b'], ['a']), false)
+  assert.equal(muted(false, ['a', 'b'], ['a', 'b']), true)
+  assert.equal(muted(false, [], [], true), true)
 })

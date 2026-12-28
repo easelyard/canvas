@@ -157,6 +157,7 @@ test('a takeover is exclusive, a kept window refuses it, and keeping one ends th
   records.take(one, target('w1'))
   assert.throws(() => records.take(two, target('w1')), /held by someone else/)
   assert.equal(records.takeover(window('w1'))?.name, 'one')
+  assert.deepEqual(records.summary().takeovers, [{ terminalId: 'w1' }])
   assert.equal(
     records.release(window('w1'), 'release', two.id),
     false,
@@ -165,6 +166,7 @@ test('a takeover is exclusive, a kept window refuses it, and keeping one ends th
   records.grant(one.id, target('w1'), 'take')
   assert.equal(records.setExclusive(window('w1'), true), true)
   assert.equal(records.takeover(window('w1')), undefined)
+  assert.deepEqual(records.summary().takeovers, [])
   assert.equal(records.granted(one.id, window('w1'), 'take'), false, '收回 takes the grant back')
   assert.throws(() => records.take(one, target('w1')), /held by someone else/)
   records.setExclusive(window('w1'), false)

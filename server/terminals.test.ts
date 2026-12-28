@@ -851,6 +851,70 @@ test('shared completion reads follow native frame fences and persist without con
   )
 })
 
+test('a completion under a takeover stays unread until the window is released', async (t) => {
+  const f = await fixture(t)
+  if (!f) return
+  let locked = false
+  f.manager.windowState({
+    message: () => ({ type: 'automation' }),
+    locksInput: (terminalId) => locked && terminalId === f.target.terminalId,
+  })
+  const client = new Client()
+  await f.manager.connect(f.target.terminalId, client.socket)
+  await f.ready()
+  const resource = await snapshot(f.connection),
+    paneId = resource.spaces.find((space) => space.id === f.target.nativeSpaceId)!.terminals[0]!
+      .panes[0]!.id
+  f.reportAgent(paneId, 'working')
+  await waitFor(
+    () =>
+      messages(client).some(
+        (message) =>
+          message.type === 'metadata' &&
+          message.window.panes.some(
+            (pane: { id: string; status: string }) =>
+              pane.id === paneId && pane.status === 'working',
+          ),
+      ),
+    'working state arrives',
+  )
+  f.reportAgent(paneId, 'idle')
+  await waitFor(
+    () =>
+      messages(client).some(
+        (message) =>
+          message.type === 'completion-frame' &&
+          message.focusedPaneId === paneId &&
+          !!message.completion,
+      ),
+    'completion frame arrives',
+  )
+  const frame = messages(client)
+    .filter((message) => message.type === 'completion-frame')
+    .at(-1)
+  const token = frame.completion
+  assert(token)
+  locked = true
+  f.manager.publish(f.target.terminalId, { type: 'automation' })
+  client.command({ type: 'completion-read', generation: 0, paneId, ...token })
+  await sleep(20)
+  assert.equal(
+    f.store.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[paneId],
+    undefined,
+    'a held window cannot be read by people',
+  )
+  locked = false
+  f.manager.publish(f.target.terminalId, { type: 'automation' })
+  client.command({ type: 'completion-read', generation: 0, paneId, ...token })
+  await waitFor(
+    () =>
+      f.store.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[
+        paneId
+      ] === token.sequence,
+    'the completion is readable after release',
+  )
+})
+
 // A read says the user saw a completion; input after it, which the browser may send before the
 // read arrives (typing on as the agent finishes), cannot undo that. The completion's own identity
 // (boot and turn) decides what is read, so any input leaves the painted frame readable.

@@ -7,7 +7,15 @@ import {
   type PaneFocus,
   type WindowTarget,
 } from '../../utils/workspace/completion-focus.ts'
-import { interactive, online, paused, sessions, isShown, type Session } from './terminal-session.ts'
+import {
+  interactive,
+  online,
+  paused,
+  sessions,
+  isShown,
+  takenOver,
+  type Session,
+} from './terminal-session.ts'
 
 // Which pane the user is reading: the focused pane of the window that has logical attention,
 // while its card is really on screen. A completion painted there is reported as read.
@@ -58,7 +66,8 @@ function canRead(session: Session, paneId: string) {
     session.surface.ownerDocument.hasFocus() &&
     interactive(session) &&
     online(session) &&
-    !paused(session)
+    !paused(session) &&
+    !takenOver(session)
   )
 }
 function reportCompletion(session: Session, paneId: string) {

@@ -75,6 +75,8 @@ export interface AutomationSummary {
   /** The sessions that run, the newest first. */
   sessions: Array<{ id: string; name: string; state: AutomationSessionState }>
   prompts: AutomationPrompt[]
+  /** Windows a session holds now: their status stays quiet for everyone else. */
+  takeovers: TerminalRef[]
   edits?: Edit[]
 }
 /** A window's automation, as every viewer of it holds it: a window state, like its recording. */

@@ -20,7 +20,6 @@ import { useTerminalMenu } from '../../composables/terminal/terminal-menu'
 import { useTerminalPanels } from '../../composables/terminal/terminal-panels'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
 import { automations, windowAutomation } from '../../composables/terminal/window-automation'
-import { useDnd } from '../../composables/workspace/dnd'
 import { lazySurface } from '../../utils/lazy-surface'
 import { statusColor } from '../../utils/status'
 import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/terminal/terminal-header'
@@ -126,9 +125,8 @@ function takeBack() {
   if (takenOver.value) void keepWindow(data, true)
   else if (elsewhere.value) terminal.value?.cancelMaximized()
 }
-const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
-const muted = computed(() => dnd.windowMuted(data.terminalId))
+const muted = computed(() => scene.workspace.muted(data.terminalId))
 const mobilePreview = computed(() => data.mobile && !data.focus && !closed.value)
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
 

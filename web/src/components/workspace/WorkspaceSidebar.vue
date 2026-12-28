@@ -80,7 +80,7 @@ function agentsOf(canvas?: Canvas, topology = workspace.topology) {
     canvas,
     topology,
     view.order,
-    (terminalId) => dnd.windowMuted(terminalId) || (!!canvas && dnd.canvasMuted(canvas.id)),
+    (terminalId) => workspace.muted(terminalId) || (!!canvas && dnd.canvasMuted(canvas.id)),
   )
 }
 /** The working set's own quiet hides its agents' statuses; the terminals' cards stay real. */
@@ -223,7 +223,7 @@ async function newCanvas() {
                 :name="runtime.name"
                 :title="runtimeTitle(group.connection, runtime, listing)"
                 v-bind="
-                  runtimeIndicator(listing, t('terminal.connection.connecting'), dnd.windowMuted)
+                  runtimeIndicator(listing, t('terminal.connection.connecting'), workspace.muted)
                 "
                 :agents="() => agentsOf(undefined, listing ? [listing] : [])"
                 :actions-available="scene.reveal.available.value"

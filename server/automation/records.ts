@@ -167,6 +167,7 @@ export class AutomationRecords {
       revision: this.revision,
       sessions: this.states(edits),
       prompts: this.live.prompts(),
+      takeovers: this.takeovers().map(({ terminalId }) => ({ terminalId })),
       ...(edits.length && { edits }),
     }
   }
