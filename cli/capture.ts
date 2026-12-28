@@ -2,11 +2,12 @@
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { constants } from 'node:fs'
-import { open, realpath, stat } from 'node:fs/promises'
+import { open, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { request } from 'node:http'
 import { createConnection, createServer } from 'node:net'
 import { constants as os } from 'node:os'
 import { basename, dirname, sep } from 'node:path'
+import type { Duplex } from 'node:stream'
 import { execa } from 'execa'
 import { commandConnection } from './connect.ts'
 import { CanvasError, UsageError } from './errors.ts'
@@ -133,39 +134,16 @@ function probeHttp(port: number, path: string, publicUrl: URL, deadline: number)
   })
 }
 
-/** A private auth/bootstrap file's launch URL; `false` while the app has not written it yet. */
-async function bootstrapUrl(
-  filename: string | undefined,
-  publicUrl: string,
-  port: number,
-): Promise<string | false | undefined> {
-  if (!filename) return
-  let file
+async function openBootstrap(filename: string): Promise<FileHandle | false> {
   try {
-    file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    return await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
     throw error
   }
-  let value: unknown
-  try {
-    const info = await file.stat()
-    if (!info.isFile() || !owned(info) || !sealed(info, 0o077) || info.size > 32768)
-      throw new CanvasError(
-        'capture bootstrap file must be a private regular file owned by this account',
-      )
-    try {
-      value = JSON.parse(await file.readFile('utf8'))
-    } catch {
-      return false
-    }
-  } finally {
-    await file.close()
-  }
-  const url =
-    value && typeof value === 'object' ? (value as { launchUrl?: unknown }).launchUrl : undefined
-  if (typeof url !== 'string' || Buffer.byteLength(url) > 16384 || /[\x00-\x20\x7f]/u.test(url))
-    throw new CanvasError('invalid application bootstrap URL')
+}
+
+function bootstrapMatches(url: string, publicUrl: string, port: number) {
   try {
     const parsed = new URL(url),
       published = new URL(publicUrl)
@@ -175,11 +153,47 @@ async function bootstrapUrl(
       parsed.protocol === 'http:' &&
       ['localhost', '127.0.0.1'].includes(parsed.hostname) &&
       Number(parsed.port || 80) === port
-    if (parsed.username || parsed.password || !(isPublic || isLoopback)) throw new Error()
+    return !parsed.username && !parsed.password && (isPublic || isLoopback)
   } catch {
-    throw new CanvasError('application bootstrap URL does not match this capture')
+    return false
   }
+}
+
+function bootstrapLaunchUrl(value: unknown, publicUrl: string, port: number) {
+  const url =
+    value && typeof value === 'object' ? (value as { launchUrl?: unknown }).launchUrl : undefined
+  if (typeof url !== 'string' || Buffer.byteLength(url) > 16384 || /[\x00-\x20\x7f]/u.test(url))
+    throw new CanvasError('invalid application bootstrap URL')
+  if (!bootstrapMatches(url, publicUrl, port))
+    throw new CanvasError('application bootstrap URL does not match this capture')
   return url
+}
+
+/** A private auth/bootstrap file's launch URL; `false` while the app has not written it yet. */
+async function bootstrapUrl(
+  filename: string | undefined,
+  publicUrl: string,
+  port: number,
+): Promise<string | false | undefined> {
+  if (!filename) return
+  const file = await openBootstrap(filename)
+  if (file === false) return false
+  try {
+    const info = await file.stat()
+    if (!info.isFile() || !owned(info) || !sealed(info, 0o077) || info.size > 32768)
+      throw new CanvasError(
+        'capture bootstrap file must be a private regular file owned by this account',
+      )
+    let value: unknown
+    try {
+      value = JSON.parse(await file.readFile('utf8'))
+    } catch {
+      return false
+    }
+    return bootstrapLaunchUrl(value, publicUrl, port)
+  } finally {
+    await file.close()
+  }
 }
 
 const startApplication = ([file, ...args]: string[], env: NodeJS.ProcessEnv) =>
@@ -196,11 +210,16 @@ async function terminate(application: ReturnType<typeof startApplication>) {
   application.kill('SIGKILL')
 }
 
-export async function captureApplication(
-  options: CaptureOptions,
-  launchPath?: string,
-): Promise<number> {
-  const { command } = options
+function parseEnv(env: string[]) {
+  return env.map((value) => {
+    const at = value.indexOf('=')
+    const name = value.slice(0, at)
+    if (at < 0 || !NAME.test(name)) throw new UsageError('--env requires NAME=VALUE')
+    return [name, value.slice(at + 1)] as const
+  })
+}
+
+function validateCapture(options: CaptureOptions) {
   if (
     (options.port !== undefined && !(options.port >= 1 && options.port <= 65535)) ||
     !(options.timeout > 0 && options.timeout <= 600)
@@ -210,122 +229,191 @@ export async function captureApplication(
     throw new UsageError('--probe requires an HTTP path without whitespace, e.g. /health')
   if (options.ready === 'tcp' && options.probe !== undefined)
     throw new UsageError('choose one of --ready tcp and --probe')
-  const overrides = options.env.map((value) => {
-    const at = value.indexOf('=')
-    const name = value.slice(0, at)
-    if (at < 0 || !NAME.test(name)) throw new UsageError('--env requires NAME=VALUE')
-    return [name, value.slice(at + 1)] as const
-  })
+  return parseEnv(options.env)
+}
+
+async function capturePort(options: CaptureOptions) {
   if (options.port !== undefined && (await portOpen(options.port)))
     throw new CanvasError('capture port is already in use; the command was not started')
-  const port = options.port ?? (await availablePort())
+  return options.port ?? (await availablePort())
+}
 
-  const identity = await terminalIdentity(options)
-  let application: ReturnType<typeof startApplication> | undefined
-  let requested: NodeJS.Signals | undefined
-  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
-  const interrupted = (name: NodeJS.Signals) => {
-    requested = name
-    application?.kill(name)
+function parsePublicUrl(publicUrl: string) {
+  try {
+    const published = new URL(publicUrl)
+    if (
+      !['http:', 'https:'].includes(published.protocol) ||
+      !published.host ||
+      published.username ||
+      published.password
+    )
+      throw new Error()
+    return published
+  } catch {
+    throw new CanvasError('invalid capture public URL')
   }
-  const signalled = () => 128 + signalNumber(requested!)
+}
+
+function captureEnvironment(
+  publicUrl: string,
+  published: URL,
+  port: number,
+  overrides: ReadonlyArray<readonly [string, string]>,
+) {
+  const environment: NodeJS.ProcessEnv = {
+    ...process.env,
+    CANVAS_CAPTURE_PUBLIC_URL: publicUrl,
+    CANVAS_CAPTURE_HOST: published.host,
+    PORT: String(port),
+    CANVAS_CAPTURE_PORT: String(port),
+  }
+  for (const [name, value] of overrides) environment[name] = expand(value, environment)
+  if (environment.PORT !== String(port) || environment.CANVAS_CAPTURE_PORT !== String(port))
+    throw new CanvasError('use --port to change the capture port')
+  return environment
+}
+
+interface Session {
+  identity: TerminalIdentity
+  connection: Duplex
+  lines: Lines
+  options: CaptureOptions
+  launchPath?: string
+  port: number
+  publicUrl: string
+  published: URL
+  application?: ReturnType<typeof startApplication>
+  requested?: NodeJS.Signals
+  exit?: Awaited<ReturnType<typeof startApplication>>
+  /** The stream has a message, or closed: either way the next read decides. */
+  heard(): boolean
+}
+
+async function prepareCapture(session: Omit<Session, 'publicUrl' | 'published'>) {
+  const { connection, lines, identity, options, port, launchPath } = session
+  await send(
+    connection,
+    commandHeader(identity, 'capture', {
+      port,
+      title: (options.title || basename(options.command[0]!)).slice(0, 120),
+      ...(launchPath !== undefined ? { preview: 'static' } : {}),
+    }),
+  )
+  const response = await lines.next(30_000, lineMessages)
+  const publicUrl = response.publicUrl
+  if (response.ok !== true || response.state !== 'prepared' || typeof publicUrl !== 'string')
+    throw captureRejected(identity, response, 'preparation')
+  return { ...session, publicUrl, published: parsePublicUrl(publicUrl) }
+}
+
+async function serverUp(session: Session, published: URL, deadline: number): Promise<boolean> {
+  const { options, port, launchPath } = session
+  if (options.ready === 'tcp') return portOpen(port)
+  const status = await probeHttp(port, options.probe || '/', published, deadline)
+  if (status === undefined) return false
+  if (launchPath !== undefined) return status >= 200 && status < 400
+  return options.probe ? status >= 200 && status < 300 : status >= 200 && status < 500
+}
+
+function resolveReady({ launchPath, publicUrl, options, port }: Session) {
+  return launchPath !== undefined
+    ? Promise.resolve(publicUrl.replace(/\/+$/u, '') + launchPath)
+    : bootstrapUrl(options.bootstrapFile, publicUrl, port)
+}
+
+type Startup =
+  { kind: 'stop' } | { kind: 'exit'; status: number } | { kind: 'ready'; bootstrap?: string }
+
+async function awaitStartup(session: Session, deadline: number): Promise<Startup> {
+  while (!session.exit && !session.requested) {
+    if (session.heard()) {
+      const value = await session.lines.next(1000, lineMessages)
+      if (value.action === 'stop') return { kind: 'stop' }
+      throw captureRejected(session.identity, value, 'startup')
+    }
+    if ((await serverUp(session, session.published, deadline)) && Date.now() < deadline) {
+      const ready = await resolveReady(session)
+      if (ready !== false) return { kind: 'ready', bootstrap: ready }
+    }
+    if (Date.now() >= deadline)
+      throw new CanvasError(
+        'command did not become ready on PORT before the startup deadline; use PORT or specify --port',
+      )
+    await sleep(100)
+  }
+  return {
+    kind: 'exit',
+    status: session.requested ? signalled(session.requested) : exitStatus(session.exit!),
+  }
+}
+
+async function awaitDisplay(session: Session, bootstrap: string | undefined) {
+  await send(
+    session.connection,
+    { action: 'ready', ...(bootstrap ? { bootstrapUrl: bootstrap } : {}) },
+    32768,
+  )
+  const response = await session.lines.next(30_000, lineMessages)
+  if (response.ok !== true || response.state !== 'ready')
+    throw captureRejected(session.identity, response, 'display')
+  process.stderr.write(
+    'canvas: Web view ready; return to this terminal without stopping, or stop the captured command.\n',
+  )
+}
+
+async function awaitContinuation(session: Session): Promise<number | 'stop'> {
+  while (!session.exit && !session.requested) {
+    if (session.heard()) {
+      const response = await session.lines.next(1000, lineMessages)
+      if (response.action === 'stop') return 'stop'
+      throw captureRejected(session.identity, response, 'continuation')
+    }
+    await sleep(200)
+  }
+  return session.requested ? signalled(session.requested) : exitStatus(session.exit!)
+}
+
+export async function captureApplication(
+  options: CaptureOptions,
+  launchPath?: string,
+): Promise<number> {
+  const { command } = options
+  const overrides = validateCapture(options)
+  const port = await capturePort(options)
+  const identity = await terminalIdentity(options)
+  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
   const connection = await commandConnection()
   const lines = new Lines(connection)
-  let exit: Awaited<typeof application>
+  let application: ReturnType<typeof startApplication> | undefined
+  let session: Session | undefined
+  const interrupted = (name: NodeJS.Signals) => {
+    session!.requested = name
+    session!.application?.kill(name)
+  }
   try {
-    await send(
+    const running = await prepareCapture({
+      identity,
       connection,
-      commandHeader(identity, 'capture', {
-        port,
-        title: (options.title || basename(command[0]!)).slice(0, 120),
-        ...(launchPath !== undefined ? { preview: 'static' } : {}),
-      }),
-    )
-    let response = await lines.next(30_000, lineMessages)
-    const publicUrl = response.publicUrl
-    if (response.ok !== true || response.state !== 'prepared' || typeof publicUrl !== 'string')
-      throw captureRejected(identity, response, 'preparation')
-    let published: URL
-    try {
-      published = new URL(publicUrl)
-      if (
-        !['http:', 'https:'].includes(published.protocol) ||
-        !published.host ||
-        published.username ||
-        published.password
-      )
-        throw new Error()
-    } catch {
-      throw new CanvasError('invalid capture public URL')
-    }
-    const environment: NodeJS.ProcessEnv = {
-      ...process.env,
-      CANVAS_CAPTURE_PUBLIC_URL: publicUrl,
-      CANVAS_CAPTURE_HOST: published.host,
-      PORT: String(port),
-      CANVAS_CAPTURE_PORT: String(port),
-    }
-    for (const [name, value] of overrides) environment[name] = expand(value, environment)
-    if (environment.PORT !== String(port) || environment.CANVAS_CAPTURE_PORT !== String(port))
-      throw new CanvasError('use --port to change the capture port')
+      lines,
+      options,
+      launchPath,
+      port,
+      heard: () => lines.ready || connectionClosed(connection),
+    })
+    session = running
+    const environment = captureEnvironment(running.publicUrl, running.published, port, overrides)
     // Until the command runs, a signal ends this process as it ends any other.
     for (const name of signals) process.on(name, interrupted)
-    application = startApplication(command, environment)
+    application = running.application = startApplication(command, environment)
     if (application.pid === undefined)
       throw new CanvasError(`could not start ${command[0]} (${(await application).code})`)
-    void application.then((result) => (exit = result))
-    /** The stream has a message, or closed: either way the next read decides. */
-    const heard = () => lines.ready || connectionClosed(connection)
-    const deadline = Date.now() + options.timeout * 1000
-    let ready: string | false | undefined = false
-    while (!exit && !requested) {
-      if (heard()) {
-        const value = await lines.next(1000, lineMessages)
-        if (value.action === 'stop') return 0
-        throw captureRejected(identity, value, 'startup')
-      }
-      let up: boolean
-      if (options.ready === 'tcp') up = await portOpen(port)
-      else {
-        const status = await probeHttp(port, options.probe || '/', published, deadline)
-        up =
-          status !== undefined &&
-          (launchPath !== undefined
-            ? status >= 200 && status < 400
-            : options.probe
-              ? status >= 200 && status < 300
-              : status >= 200 && status < 500)
-      }
-      if (up && Date.now() < deadline) {
-        ready =
-          launchPath !== undefined
-            ? publicUrl.replace(/\/+$/u, '') + launchPath
-            : await bootstrapUrl(options.bootstrapFile, publicUrl, port)
-        if (ready !== false) break
-      }
-      if (Date.now() >= deadline)
-        throw new CanvasError(
-          'command did not become ready on PORT before the startup deadline; use PORT or specify --port',
-        )
-      await sleep(100)
-    }
-    if (exit || requested) return requested ? signalled() : exitStatus(exit!)
-    await send(connection, { action: 'ready', ...(ready ? { bootstrapUrl: ready } : {}) }, 32768)
-    response = await lines.next(30_000, lineMessages)
-    if (response.ok !== true || response.state !== 'ready')
-      throw captureRejected(identity, response, 'display')
-    process.stderr.write(
-      'canvas: Web view ready; return to this terminal without stopping, or stop the captured command.\n',
-    )
-    while (!exit && !requested) {
-      if (heard()) {
-        response = await lines.next(1000, lineMessages)
-        if (response.action === 'stop') return 0
-        throw captureRejected(identity, response, 'continuation')
-      }
-      await sleep(200)
-    }
-    return requested ? signalled() : exitStatus(exit!)
+    void application.then((result) => (running.exit = result))
+    const startup = await awaitStartup(running, Date.now() + options.timeout * 1000)
+    if (startup.kind === 'stop') return 0
+    if (startup.kind === 'exit') return startup.status
+    await awaitDisplay(running, startup.bootstrap)
+    const done = await awaitContinuation(running)
+    return done === 'stop' ? 0 : done
   } finally {
     if (application) await terminate(application)
     for (const name of signals) process.off(name, interrupted)
@@ -337,6 +425,7 @@ const connectionClosed = (socket: { readableEnded: boolean; destroyed: boolean }
   socket.readableEnded || socket.destroyed
 
 const signalNumber = (name: NodeJS.Signals) => os.signals[name] ?? 0
+const signalled = (requested: NodeJS.Signals) => 128 + signalNumber(requested)
 const exitStatus = ({ exitCode, signal }: { exitCode?: number; signal?: NodeJS.Signals }) =>
   exitCode ?? 128 + (signal ? signalNumber(signal) : 0)
 
