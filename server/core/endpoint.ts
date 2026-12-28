@@ -32,65 +32,63 @@ export function parseCoreSocket(reply: unknown): string {
   return reply.socket
 }
 
-/**
- * Where a Core session listens on this machine: the explicit socket, then HC_SOCKET, the
- * `socket` of herdr-core's config.toml, and the runtime default. It reads one named config field
- * and never starts or changes Core. It runs on the connection's own machine, local or SSH, through
- * that machine's `canvas connect`.
- */
-export async function localCoreSocket(
-  location: CoreLocation,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<string> {
-  validateCoreLocation(location)
+function coreSession(location: CoreLocation, env: NodeJS.ProcessEnv) {
   const session = location.herdrSession || env.HC_SESSION?.trim() || 'default'
   if (session === '.' || session === '..' || /[\x00-\x1f/\\:*?"<>|]/u.test(session))
     throw new Error('Invalid core session name')
-  const home = env.HOME || homedir()
-  let chosen = location.herdrSocket || env.HC_SOCKET
-  if (!chosen) {
-    const configHome =
-      env.XDG_CONFIG_HOME ||
-      (process.platform === 'win32'
-        ? (env.APPDATA ?? join(env.USERPROFILE ?? homedir(), 'AppData', 'Roaming'))
-        : join(home, '.config'))
-    let text: string | undefined
-    try {
-      text = await readFile(join(configHome, 'herdr-core/config.toml'), 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-    if (text !== undefined) {
-      let config: Record<string, unknown>
-      try {
-        config = parse(text)
-      } catch {
-        throw new Error('Cannot parse core config; supply an explicit socket path')
-      }
-      if (config.socket !== undefined && typeof config.socket !== 'string')
-        throw new Error('Invalid core config socket')
-      chosen = config.socket as string | undefined
-    }
+  return session
+}
+
+function configHome(env: NodeJS.ProcessEnv, home: string) {
+  return (
+    env.XDG_CONFIG_HOME ||
+    (process.platform === 'win32'
+      ? (env.APPDATA ?? join(env.USERPROFILE ?? homedir(), 'AppData', 'Roaming'))
+      : join(home, '.config'))
+  )
+}
+
+/** The `socket` of herdr-core's config.toml, when there is one. */
+async function configSocket(env: NodeJS.ProcessEnv, home: string): Promise<string | undefined> {
+  let text: string | undefined
+  try {
+    text = await readFile(join(configHome(env, home), 'herdr-core/config.toml'), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
-  if (!chosen && process.platform === 'win32') {
+  if (text === undefined) return undefined
+  let config: Record<string, unknown>
+  try {
+    config = parse(text)
+  } catch {
+    throw new Error('Cannot parse core config; supply an explicit socket path')
+  }
+  if (config.socket !== undefined && typeof config.socket !== 'string')
+    throw new Error('Invalid core config socket')
+  return config.socket as string | undefined
+}
+
+async function defaultSocket(env: NodeJS.ProcessEnv, session: string, home: string) {
+  if (process.platform === 'win32') {
     const user = (env.USERNAME ?? '').replace(/[^a-zA-Z0-9]/gu, '')
-    chosen = '\\\\.\\pipe\\herdr-core-' + user + '-' + session + '.sock'
+    return '\\\\.\\pipe\\herdr-core-' + user + '-' + session + '.sock'
   }
-  if (!chosen) {
-    let run = env.XDG_RUNTIME_DIR
-    if (!run) {
-      const user = join('/run/user', String(process.getuid?.()))
-      if ((await stat(user).catch(() => undefined))?.isDirectory()) run = user
-    }
-    chosen = run
-      ? join(run, 'herdr-core', `${session}.sock`)
-      : join(
-          env.XDG_STATE_HOME || join(home, '.local/state'),
-          'herdr-core',
-          session,
-          `${session}.sock`,
-        )
+  let run = env.XDG_RUNTIME_DIR
+  if (!run) {
+    const user = join('/run/user', String(process.getuid?.()))
+    if ((await stat(user).catch(() => undefined))?.isDirectory()) run = user
   }
+  return run
+    ? join(run, 'herdr-core', `${session}.sock`)
+    : join(
+        env.XDG_STATE_HOME || join(home, '.local/state'),
+        'herdr-core',
+        session,
+        `${session}.sock`,
+      )
+}
+
+async function activeSocket(chosen: string) {
   if (!isSocketPath(chosen, process.platform))
     throw new Error('Invalid core socket path for this machine')
   // A named pipe is resolved by the machine's own client, not by this filesystem.
@@ -103,4 +101,25 @@ export async function localCoreSocket(
   }
   if (!(await stat(resolved)).isSocket()) throw new Error('Core endpoint is not a Unix socket')
   return resolved
+}
+
+/**
+ * Where a Core session listens on this machine: the explicit socket, then HC_SOCKET, the
+ * `socket` of herdr-core's config.toml, and the runtime default. It reads one named config field
+ * and never starts or changes Core. It runs on the connection's own machine, local or SSH, through
+ * that machine's `canvas connect`.
+ */
+export async function localCoreSocket(
+  location: CoreLocation,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  validateCoreLocation(location)
+  const session = coreSession(location, env)
+  const home = env.HOME || homedir()
+  const chosen =
+    location.herdrSocket ||
+    env.HC_SOCKET ||
+    (await configSocket(env, home)) ||
+    (await defaultSocket(env, session, home))
+  return activeSocket(chosen)
 }
