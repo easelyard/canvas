@@ -86,6 +86,21 @@ const UNDER = 4
  * A paint rebuilds only the rows that changed and reads nothing from layout. Sizes come from one
  * measurement per font, shared by every painter.
  */
+function cursorClasses(face: number) {
+  return 'tg-cursor' + (face & FACE_BOLD ? ' tg-b' : '') + (face & FACE_ITALIC ? ' tg-i' : '')
+}
+
+function blockCursorGlyph(font: CellFont, cell: NonNullable<ReturnType<typeof clusterAt>>) {
+  const code = cell.cluster.codePointAt(0) ?? 0
+  return cell.cells === 1 && cell.cluster.length === 1 && isDrawnGlyph(code)
+    ? font.glyphs.paint(
+        [{ code, x: 0, end: font.width * font.ratio }],
+        'var(--tg-cursor-accent)',
+        'var(--tg-cursor)',
+      )
+    : ''
+}
+
 export class CellPainter {
   readonly element: HTMLDivElement
   private readonly graphics = new CellGraphics(() => this.schedule())
@@ -495,6 +510,19 @@ export class CellPainter {
     return element
   }
 
+  private paintPreedit(place: string) {
+    if (!this.preedit && !this.preeditElement) return
+    if (!this.preeditElement) {
+      this.preeditElement = document.createElement('div')
+      this.preeditElement.className = 'tg-preedit'
+      this.preeditElement.setAttribute('aria-hidden', 'true')
+      this.cursorElement.after(this.preeditElement)
+    }
+    this.preeditElement.hidden = !this.preedit
+    this.preeditElement.textContent = this.preedit
+    this.preeditElement.style.transform = place
+  }
+
   private paintCursor() {
     const { font, cursorElement: element } = this
     const { cursor, lines } = this.screen
@@ -505,18 +533,9 @@ export class CellPainter {
     const place = `translate(${box.left}px,${box.top}px)`
     const shape = this.focused ? cursor.shape : 'outline'
     const cell = shape === 'block' ? clusterAt(lines[cursor.y] ?? NO_RUNS, cursor.x) : undefined
-    const code = cell?.cluster.codePointAt(0) ?? 0
-    const drawn =
-      !!cell && cell.cells === 1 && cell.cluster.length === 1 && isDrawnGlyph(code)
-        ? font.glyphs.paint(
-            [{ code, x: 0, end: font.width * font.ratio }],
-            'var(--tg-cursor-accent)',
-            'var(--tg-cursor)',
-          )
-        : ''
+    const drawn = cell ? blockCursorGlyph(font, cell) : ''
     const face = cell ? this.paintOf(cell.style).face : 0
-    element.className =
-      'tg-cursor' + (face & FACE_BOLD ? ' tg-b' : '') + (face & FACE_ITALIC ? ' tg-i' : '')
+    element.className = cursorClasses(face)
     element.dataset.shape = shape
     element.style.cssText =
       `width:${box.width}px;transform:${place};` + (drawn ? `background-image:${drawn};` : '')
@@ -530,17 +549,7 @@ export class CellPainter {
     }
     if (this.focused && cursor.blink) element.dataset.blink = this.cursorPhase
     else delete element.dataset.blink
-
-    if (!this.preedit && !this.preeditElement) return
-    if (!this.preeditElement) {
-      this.preeditElement = document.createElement('div')
-      this.preeditElement.className = 'tg-preedit'
-      this.preeditElement.setAttribute('aria-hidden', 'true')
-      element.after(this.preeditElement)
-    }
-    this.preeditElement.hidden = !this.preedit
-    this.preeditElement.textContent = this.preedit
-    this.preeditElement.style.transform = place
+    this.paintPreedit(place)
   }
 
   /** Marks the selected cells, row by row, over the text. */
