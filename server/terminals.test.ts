@@ -1670,3 +1670,28 @@ test('a takeover refuses a person’s pane actions on the window, as it does the
   await manager.closeAll()
   store.close()
 })
+
+test('a socket that cannot drain is owed only the latest clipboard copy', async () => {
+  const f = fakeWindow(),
+    fast = new Client(),
+    slow = new Client()
+  f.show('zero')
+  f.terminal.join(fast.socket)
+  f.terminal.join(slow.socket)
+  await tick()
+  const copies = (client: Client) =>
+    messages(client)
+      .filter((message) => message.type === 'clipboard')
+      .map((message) => message.data)
+  slow.stalled = []
+  f.copy('b25l')
+  f.copy('dHdv')
+  f.copy('dGhyZWU=')
+  await tick()
+  assert.deepEqual(copies(fast), ['b25l', 'dGhyZWU='])
+  assert.deepEqual(copies(slow), ['b25l'], 'one copy is in flight, the rest wait as the latest')
+  slow.drain()
+  await tick()
+  assert.deepEqual(copies(slow), ['b25l', 'dGhyZWU='])
+  await f.terminal.close()
+})

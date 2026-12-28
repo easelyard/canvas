@@ -105,6 +105,8 @@ interface View {
   sending: boolean
   /** Metadata is on its way out; `due` when newer came meanwhile, which follows it. */
   metadata?: { due: boolean }
+  /** A clipboard copy is on its way out; `due` when a newer one came meanwhile, which follows it. */
+  clipboard?: { due?: string }
   /** The completion frame, then the presentation, follow the next cell message. */
   frameDue: boolean
   presentationDue: boolean
@@ -280,8 +282,7 @@ export class LiveTerminal {
     )
     owned.use(
       proc.copies.subscribe((data) => {
-        for (const ws of this.clients.keys())
-          if (this.canRender(ws)) ws.send({ type: 'clipboard', data })
+        for (const ws of this.clients.keys()) if (this.canRender(ws)) this.sendClipboard(ws, data)
       }),
     )
     // An agent that reports its state says when it needs you; its bell would say it again. herdr
@@ -346,6 +347,21 @@ export class LiveTerminal {
     ws.send({ type: 'metadata', window: this.metadata, at: this.metadataAt }, () => {
       view.metadata = undefined
       if (sending.due && !this.closed) this.sendMetadata(ws)
+    })
+  }
+  /** Like cells, a browser has at most one clipboard copy in flight; the newest follows it. */
+  private sendClipboard(ws: TerminalChannel, data: string) {
+    const view = this.clients.get(ws)
+    if (!view) return
+    if (view.clipboard) {
+      view.clipboard.due = data
+      return
+    }
+    const sending = (view.clipboard = {})
+    ws.send({ type: 'clipboard', data }, () => {
+      view.clipboard = undefined
+      if (sending.due !== undefined && !this.closed && this.canRender(ws))
+        this.sendClipboard(ws, sending.due)
     })
   }
   private sendMouseAreas(ws: TerminalChannel) {
