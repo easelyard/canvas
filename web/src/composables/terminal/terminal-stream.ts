@@ -272,6 +272,139 @@ function receiveState(session: Session, message: Record<string, unknown>) {
   }
   return true
 }
+function receiveMouseAreas(session: Session, message: Record<string, unknown>) {
+  if (isMouseAreas(message.areas)) session.painter.setMouseAreas(message.areas)
+}
+
+function receiveMetadata(session: Session, message: Record<string, unknown>) {
+  if (isWindowMetadata(message.window) && message.window.id === session.target.terminalId)
+    updateMetadata(session, message.window, message.at)
+}
+
+function receiveCompletion(session: Session, message: Record<string, unknown>) {
+  const frame = completionFrame(message)
+  // It follows the cells that painted it: it counts once those are on screen.
+  if (frame?.generation === session.readGeneration)
+    afterPaint(session, () => {
+      if (frame.generation !== session.readGeneration) return
+      session.completion = frame
+      refreshReadFocus()
+    })
+}
+
+function receivePaneFocus(session: Session, message: Record<string, unknown>) {
+  setState(session, {
+    focusedPaneId: typeof message.paneId === 'string' ? message.paneId : undefined,
+  })
+}
+
+function receiveClipboard(session: Session, message: Record<string, unknown>) {
+  if (typeof message.data === 'string') session.clipboard.programCopy(message.data)
+}
+
+function receivePresentation(
+  session: Session,
+  connection: TerminalConnection,
+  message: Record<string, unknown>,
+) {
+  // The server answers every request in turn. Ownership of one this view has already ended
+  // is followed by its release, which would read as another view taking the window.
+  if (message.owned === true && message.token !== session.focusResize?.token) {
+    // The size this view had on its channel before passed to this one. A view no longer
+    // maximized gives it back; a maximized one asks again and the window keeps its size, or
+    // holds it until it is restored.
+    if (typeof message.token !== 'string') return
+    if (!session.magnified) connection.send({ type: 'focus-resize-end', token: message.token })
+    else if (!session.focusResize) session.handedLease = message.token
+    return
+  }
+  const revision = ++session.presentationRevision
+  const presentation = {
+    maximized: message.maximized === true,
+    owned: message.owned === true,
+    ...(typeof message.token === 'string' && Number.isSafeInteger(message.lease)
+      ? { token: message.token, lease: message.lease as number }
+      : {}),
+  }
+  const update = () => {
+    if (session.presentationRevision !== revision) return
+    if (!presentation.owned && session.state.presentation?.owned && session.focusResize)
+      session.focusResize.suspended = true
+    setState(session, { presentation, presentationCancelling: false })
+    schedulePresentation(session)
+  }
+  // A view that resumes shows its fresh frame first; one that pauses is covered at once.
+  if (presentation.maximized && !presentation.owned) update()
+  else afterPaint(session, update)
+}
+
+function receiveStatus(session: Session, message: Record<string, unknown>, probe: boolean) {
+  if (message.status === 'removed') return windowRemoved(session, message.at)
+  if (message.status === 'closed' || message.status === 'error')
+    return connectionFailed(session, typeof message.error === 'string' ? message.error : undefined)
+  if (message.status !== 'connected' && message.status !== 'connecting') return
+  const restoreInputFocus =
+    probe && message.status === 'connected' && session.state.status !== 'connected'
+  if (message.status === 'connected') session.reconnect.connected()
+  setState(session, {
+    status: message.status,
+    error: undefined,
+    retryAttempt: message.status === 'connected' ? undefined : session.state.retryAttempt,
+    readOnly: message.readOnly === true,
+  })
+  syncViewVisibility(session)
+  // A maximized view asks for its size at once, so the loading panel and that wait are one.
+  updateFocusSize(session)
+  present(session)
+  schedulePresentation(session)
+  if (
+    restoreInputFocus &&
+    session.host?.isConnected &&
+    session.viewVisible !== false &&
+    terminalInputHasFocus(inputElement(session))
+  )
+    claimFocus(session)
+}
+
+function receiveFocusResize(session: Session, message: Record<string, unknown>) {
+  const request = session.focusResize
+  if (!request) return
+  // A competing view's token can revoke our request, but a late ended
+  // acknowledgement from an older request must not end the new one.
+  const revoked = !message.owned && message.reason === 'superseded'
+  if (message.token !== request.token && !revoked) return
+  request.suspended = message.owned !== true
+  setState(session, { focusResize: { owned: message.owned === true } })
+  present(session)
+  schedulePresentation(session)
+}
+
+interface Received {
+  session: Session
+  connection: TerminalConnection
+  message: Record<string, unknown>
+  probe: boolean
+}
+
+const handlers = new Map<string, (received: Received) => void>([
+  ['mouse-areas', ({ session, message }) => receiveMouseAreas(session, message)],
+  ['metadata', ({ session, message }) => receiveMetadata(session, message)],
+  ['completion-frame', ({ session, message }) => receiveCompletion(session, message)],
+  [
+    'graphics',
+    ({ session, message }) => session.painter.setGraphics(message.graphics as TerminalGraphics),
+  ],
+  ['pane-focus', ({ session, message }) => receivePaneFocus(session, message)],
+  ['clipboard', ({ session, message }) => receiveClipboard(session, message)],
+  ['bell', () => playBellSound()],
+  [
+    'presentation',
+    ({ session, connection, message }) => receivePresentation(session, connection, message),
+  ],
+  ['status', ({ session, message, probe }) => receiveStatus(session, message, probe)],
+  ['focus-resize', ({ session, message }) => receiveFocusResize(session, message)],
+])
+
 /** A JSON message; `probe` marks a connection that replaced a lost one. */
 function receive(
   session: Session,
@@ -279,12 +412,13 @@ function receive(
   message: Record<string, unknown>,
   probe: boolean,
 ) {
-  const { terminalId } = session.target
   if (message.type === 'pong' && session.pickerPing?.id === message.id) {
     clearPickerPing(session)
     session.uploadUnverified = false
     refreshUploads(session)
-  } else if (
+    return
+  }
+  if (
     receiveDownload(connection, message) ||
     receiveState(session, message) ||
     receiveDirectory(connection, message) ||
@@ -292,98 +426,7 @@ function receive(
     session.uploads.receive(message)
   )
     return
-  else if (message.type === 'mouse-areas') {
-    if (isMouseAreas(message.areas)) session.painter.setMouseAreas(message.areas)
-  } else if (message.type === 'metadata') {
-    if (isWindowMetadata(message.window) && message.window.id === terminalId)
-      updateMetadata(session, message.window, message.at)
-  } else if (message.type === 'completion-frame') {
-    const frame = completionFrame(message)
-    // It follows the cells that painted it: it counts once those are on screen.
-    if (frame?.generation === session.readGeneration)
-      afterPaint(session, () => {
-        if (frame.generation !== session.readGeneration) return
-        session.completion = frame
-        refreshReadFocus()
-      })
-  } else if (message.type === 'graphics') {
-    session.painter.setGraphics(message.graphics as TerminalGraphics)
-  } else if (message.type === 'pane-focus')
-    setState(session, {
-      focusedPaneId: typeof message.paneId === 'string' ? message.paneId : undefined,
-    })
-  else if (message.type === 'clipboard') {
-    if (typeof message.data === 'string') session.clipboard.programCopy(message.data)
-  } else if (message.type === 'bell') playBellSound()
-  else if (message.type === 'presentation') {
-    // The server answers every request in turn. Ownership of one this view has already ended
-    // is followed by its release, which would read as another view taking the window.
-    if (message.owned === true && message.token !== session.focusResize?.token) {
-      // The size this view had on its channel before passed to this one. A view no longer
-      // maximized gives it back; a maximized one asks again and the window keeps its size, or
-      // holds it until it is restored.
-      if (typeof message.token !== 'string') return
-      if (!session.magnified) connection.send({ type: 'focus-resize-end', token: message.token })
-      else if (!session.focusResize) session.handedLease = message.token
-      return
-    }
-    const revision = ++session.presentationRevision
-    const presentation = {
-      maximized: message.maximized === true,
-      owned: message.owned === true,
-      ...(typeof message.token === 'string' && Number.isSafeInteger(message.lease)
-        ? { token: message.token, lease: message.lease as number }
-        : {}),
-    }
-    const update = () => {
-      if (session.presentationRevision !== revision) return
-      if (!presentation.owned && session.state.presentation?.owned && session.focusResize)
-        session.focusResize.suspended = true
-      setState(session, { presentation, presentationCancelling: false })
-      schedulePresentation(session)
-    }
-    // A view that resumes shows its fresh frame first; one that pauses is covered at once.
-    if (presentation.maximized && !presentation.owned) update()
-    else afterPaint(session, update)
-  } else if (message.type === 'status') {
-    if (message.status === 'removed') windowRemoved(session, message.at)
-    else if (message.status === 'closed' || message.status === 'error')
-      connectionFailed(session, typeof message.error === 'string' ? message.error : undefined)
-    else if (message.status === 'connected' || message.status === 'connecting') {
-      const restoreInputFocus =
-        probe && message.status === 'connected' && session.state.status !== 'connected'
-      if (message.status === 'connected') session.reconnect.connected()
-      setState(session, {
-        status: message.status,
-        error: undefined,
-        retryAttempt: message.status === 'connected' ? undefined : session.state.retryAttempt,
-        readOnly: message.readOnly === true,
-      })
-      syncViewVisibility(session)
-      // A maximized view asks for its size at once, so the loading panel and that wait are one.
-      updateFocusSize(session)
-      present(session)
-      schedulePresentation(session)
-      if (
-        restoreInputFocus &&
-        session.host?.isConnected &&
-        session.viewVisible !== false &&
-        terminalInputHasFocus(inputElement(session))
-      )
-        claimFocus(session)
-    }
-  } else if (message.type === 'focus-resize') {
-    const request = session.focusResize
-    if (!request) return
-    // A competing view's token can revoke our request, but a late ended
-    // acknowledgement from an older request must not end the new one.
-    const revoked = !message.owned && message.reason === 'superseded'
-    if (message.token !== request.token && !revoked) return
-    request.suspended = message.owned !== true
-    setState(session, { focusResize: { owned: message.owned === true } })
-    present(session)
-    schedulePresentation(session)
-  }
+  handlers.get(String(message.type))?.({ session, connection, message, probe })
 }
 
 export async function connect(session: Session, probe: boolean) {
