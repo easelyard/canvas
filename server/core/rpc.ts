@@ -58,6 +58,35 @@ function frame(channel: number, kind: number, data: Buffer): Buffer {
 function dimension(value: number): boolean {
   return Number.isInteger(value) && value > 0 && value <= 65535
 }
+const REQUIRED_FEATURES = ['framed', 'attach', 'events']
+const REQUIRED_METHODS = ['terminal.list', 'terminal.attach', 'events.subscribe', 'doc.get']
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+function validCore(core: unknown): boolean {
+  return (
+    object(core) &&
+    typeof core.id === 'string' &&
+    !!core.id &&
+    core.id.length <= 256 &&
+    !/[\x00-\x1f\x7f]/u.test(core.id) &&
+    typeof core.name === 'string'
+  )
+}
+function validHello(hello: unknown): hello is CoreHello {
+  return (
+    object(hello) &&
+    hello.generation === 1 &&
+    hello.framed === true &&
+    validCore(hello.core) &&
+    typeof hello.version === 'string' &&
+    /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/u.test(hello.version) &&
+    strings(hello.methods) &&
+    strings(hello.features) &&
+    REQUIRED_FEATURES.every((feature) => hello.features.includes(feature)) &&
+    REQUIRED_METHODS.every((method) => hello.methods.includes(method))
+  )
+}
 
 /** An ordered channel. Credit follows completed parsing, never just receipt. */
 export class CoreStream {
@@ -403,47 +432,27 @@ export class CoreRpc {
   }
   private receive(data: Buffer): void {
     this.input = Buffer.concat([this.input, data])
-    if (!this.framed) {
-      const end = this.input.indexOf(10)
-      if (end < 0) {
-        if (this.input.length > 1024 * 1024) throw new Error('Core hello is too large')
-        return
-      }
-      if (end > 1024 * 1024) throw new Error('Core hello is too large')
-      const reply = json(this.input.subarray(0, end))
-      this.input = this.input.subarray(end + 1)
-      if (reply.jsonrpc !== '2.0' || reply.id !== 0) throw new Error('Invalid core hello reply')
-      if (object(reply.error)) throw new CoreRpcError(reply.error)
-      const hello = reply.result
-      if (
-        !object(hello) ||
-        hello.generation !== 1 ||
-        hello.framed !== true ||
-        !object(hello.core) ||
-        typeof hello.core.id !== 'string' ||
-        !hello.core.id ||
-        hello.core.id.length > 256 ||
-        /[\x00-\x1f\x7f]/u.test(hello.core.id) ||
-        typeof hello.core.name !== 'string' ||
-        typeof hello.version !== 'string' ||
-        !/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/u.test(hello.version) ||
-        !Array.isArray(hello.methods) ||
-        !hello.methods.every((value) => typeof value === 'string') ||
-        !Array.isArray(hello.features) ||
-        !hello.features.every((value) => typeof value === 'string') ||
-        !['framed', 'attach', 'events'].every((feature) =>
-          (hello.features as string[]).includes(feature),
-        ) ||
-        !['terminal.list', 'terminal.attach', 'events.subscribe', 'doc.get'].every((method) =>
-          (hello.methods as string[]).includes(method),
-        )
-      )
-        throw new Error('Incompatible herdr-core hello')
-      this.hello = hello as unknown as CoreHello
-      this.framed = true
-      clearTimeout(this.deadline)
-      this.ready.resolve(this)
+    if (!this.framed) this.handshake()
+    this.drain()
+  }
+  private handshake(): void {
+    const end = this.input.indexOf(10)
+    if (end < 0) {
+      if (this.input.length > 1024 * 1024) throw new Error('Core hello is too large')
+      return
     }
+    if (end > 1024 * 1024) throw new Error('Core hello is too large')
+    const reply = json(this.input.subarray(0, end))
+    this.input = this.input.subarray(end + 1)
+    if (reply.jsonrpc !== '2.0' || reply.id !== 0) throw new Error('Invalid core hello reply')
+    if (object(reply.error)) throw new CoreRpcError(reply.error)
+    if (!validHello(reply.result)) throw new Error('Incompatible herdr-core hello')
+    this.hello = reply.result
+    this.framed = true
+    clearTimeout(this.deadline)
+    this.ready.resolve(this)
+  }
+  private drain(): void {
     while (this.input.length >= HEADER) {
       const channel = this.input.readUInt32LE(0),
         kind = this.input[4]!,
@@ -452,33 +461,36 @@ export class CoreRpc {
       if (this.input.length < HEADER + length) break
       const payload = this.input.subarray(HEADER, HEADER + length)
       this.input = this.input.subarray(HEADER + length)
-      if (channel === 0) {
-        if (kind !== 0) throw new Error('Invalid core control frame')
-        this.reply(json(payload))
-        continue
-      }
-      const stream = this.streams.get(channel)
-      if (!stream) {
-        if (this.retired.has(channel)) continue
-        throw new Error('Unknown core stream channel')
-      }
-      if (kind === 0) stream.receive({ kind: 'data', data: payload })
-      else if (
-        kind === 3 &&
-        payload.length === 4 &&
-        dimension(payload.readUInt16LE(0)) &&
-        dimension(payload.readUInt16LE(2))
-      )
-        stream.receive({
-          kind: 'resize',
-          cols: payload.readUInt16LE(0),
-          rows: payload.readUInt16LE(2),
-        })
-      else if (kind === 2) {
-        this.retire(channel)
-        stream.receive({ kind: 'close', ...(payload.length ? { reason: json(payload) } : {}) })
-      } else if (kind !== 1 || payload.length !== 4) throw new Error('Invalid core stream frame')
+      this.dispatch(channel, kind, payload)
     }
+  }
+  private dispatch(channel: number, kind: number, payload: Buffer): void {
+    if (channel === 0) {
+      if (kind !== 0) throw new Error('Invalid core control frame')
+      this.reply(json(payload))
+      return
+    }
+    const stream = this.streams.get(channel)
+    if (!stream) {
+      if (this.retired.has(channel)) return
+      throw new Error('Unknown core stream channel')
+    }
+    if (kind === 0) stream.receive({ kind: 'data', data: payload })
+    else if (
+      kind === 3 &&
+      payload.length === 4 &&
+      dimension(payload.readUInt16LE(0)) &&
+      dimension(payload.readUInt16LE(2))
+    )
+      stream.receive({
+        kind: 'resize',
+        cols: payload.readUInt16LE(0),
+        rows: payload.readUInt16LE(2),
+      })
+    else if (kind === 2) {
+      this.retire(channel)
+      stream.receive({ kind: 'close', ...(payload.length ? { reason: json(payload) } : {}) })
+    } else if (kind !== 1 || payload.length !== 4) throw new Error('Invalid core stream frame')
   }
   private reply(value: Record<string, unknown>): void {
     if (value.jsonrpc !== '2.0' || !Number.isSafeInteger(value.id))
