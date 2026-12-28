@@ -1,5 +1,5 @@
 import type { TerminalRef } from '../../../../../shared/ids.ts'
-import { computed, nextTick, shallowRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, watch, type ShallowRef } from 'vue'
 import { apiContext, isCurrentApi } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
 import { notificationSurface } from '../../notifications/notification-surface.ts'
@@ -29,41 +29,146 @@ import type { CanvasScene } from './scene.ts'
 /** What takes focus after a jump: a pointer's returns to the card, a keyboard's stays on the button. */
 type JumpFocus = 'content' | 'button'
 
-/** Going to a particular window: from a notification, the sidebar, or a card's canvas jump. */
-export function useWindowReveal(scene: CanvasScene) {
-  const { workspace, shell } = scene
-  /** A window to bring into view on a canvas, once that canvas and its nodes are there. */
-  const reveal = shallowRef<{ canvasId: string; target: WindowTarget; pending: boolean }>()
-  /** A card's jump to its neighbouring canvas keeps that window fixed on screen. */
-  const jumping = shallowRef<{
-    canvasId: string
-    anchor: CanvasAnchor
-    focus: JumpFocus
-    direction: CanvasDirection
-  }>()
-  /** An Asset push opened directly inside its focused or maximized terminal's drop-down. */
-  const terminalAssets = shallowRef<{
-    mode: 'maximized' | 'canvas'
-    terminalId: string
-    assetId: string
-  }>()
-  const assetFocus = shallowRef<{ assetId: string }>()
-  watch(
-    () => shell.featurePage,
-    () => {
-      assetFocus.value = undefined
-    },
-  )
-  let intent = 0
+type Reveal = { canvasId: string; target: WindowTarget; pending: boolean }
+type Jumping = {
+  canvasId: string
+  anchor: CanvasAnchor
+  focus: JumpFocus
+  direction: CanvasDirection
+}
+type TerminalAssets = { mode: 'maximized' | 'canvas'; terminalId: string; assetId: string }
 
-  function cancel() {
-    intent++
-    if (reveal.value) scene.camera.halt()
-    reveal.value = undefined
-    terminalAssets.value = undefined
+function cancelReveal(
+  scene: CanvasScene,
+  reveal: ShallowRef<Reveal | undefined>,
+  terminalAssets: ShallowRef<TerminalAssets | undefined>,
+) {
+  if (reveal.value) scene.camera.halt()
+  reveal.value = undefined
+  terminalAssets.value = undefined
+}
+
+/** The terminal an Asset push notice belongs to, maximized or on a canvas card. */
+function assetTarget(scene: CanvasScene, notice: CanvasNotification) {
+  const target = notice.terminalId ? { terminalId: notice.terminalId } : undefined
+  const maximizedTerminal = scene.focus.terminal.value
+  const canvasCard =
+    !scene.focus.maximized.value && target && !scene.pip.holds(target.terminalId)
+      ? scene.nodes.find(target.terminalId)
+      : undefined
+  const terminalClosed = maximizedTerminal
+    ? !!scene.graph.terminalData(maximizedTerminal).closed
+    : canvasCard?.type === 'terminal' && canvasCard.data.closed
+  const terminalCanShowAssets =
+    !!target && !terminalClosed && !capturedApp(target.terminalId)?.visible
+  return { target, maximizedTerminal, canvasCard, terminalCanShowAssets }
+}
+async function showTerminalAssets(
+  scene: CanvasScene,
+  terminalAssets: ShallowRef<TerminalAssets | undefined>,
+  intent: { value: number },
+  action: Extract<AssetPushAction, { kind: 'terminal-dropdown' }>,
+  canvasCard: GraphNode | undefined,
+  context: ReturnType<typeof apiContext>,
+) {
+  const shell = scene.shell
+  shell.settingsOpen = false
+  shell.closePanels()
+  if (action.mode === 'canvas' && canvasCard) {
+    const started = ++intent.value
+    if (!cardVisible(scene, canvasCard.id) && !(await scene.camera.show(canvasCard))) return
+    if (
+      !isCurrentApi(context) ||
+      started !== intent.value ||
+      scene.focus.maximized.value ||
+      shell.featurePage
+    )
+      return
   }
-  /** Whether a notification may take the user elsewhere right now. */
-  const available = computed(
+  terminalAssets.value = action
+}
+/** Opens an Asset push notice in its focused/maximized terminal, or in the global Assets page. */
+async function askAssetNotice(
+  scene: CanvasScene,
+  terminalAssets: ShallowRef<TerminalAssets | undefined>,
+  assetFocus: ShallowRef<{ assetId: string } | undefined>,
+  available: { readonly value: boolean },
+  intent: { value: number },
+  notice: CanvasNotification,
+) {
+  if (!available.value) return
+  const shell = scene.shell
+  const context = apiContext()
+  const { maximizedTerminal, canvasCard, terminalCanShowAssets } = assetTarget(scene, notice)
+  const action = resolveAssetPushAction({
+    assetsEnabled: scene.view.features.includes('assets'),
+    notice,
+    maximizedTerminal: maximizedTerminal?.id,
+    maximizedCard: !!scene.focus.card.value,
+    selectedTerminal: scene.focus.selected.value?.terminalId,
+    featurePageOpen: !!shell.featurePage,
+    mobile: shell.mobile,
+    layoutEditing: scene.layout.editing.value,
+    panelOpen: shell.sidebarOpen || shell.connectionsOpen,
+    canvasHasTerminal: !!canvasCard,
+    terminalCanShowAssets,
+  })
+  if (action.kind === 'ignore') return
+  if (action.kind === 'terminal-dropdown')
+    return showTerminalAssets(scene, terminalAssets, intent, action, canvasCard, context)
+  await openFeaturePageOn(scene, assetFocus, available, 'assets', action.assetId, {
+    fromNotice: true,
+  })
+}
+/** Follow a window to the previous or next canvas that also shows it. */
+function jumpToCanvas(
+  scene: CanvasScene,
+  jumping: ShallowRef<Jumping | undefined>,
+  nodeId: string,
+  direction: CanvasDirection,
+  focusAfter: JumpFocus,
+) {
+  const workspace = scene.workspace
+  const node = scene.graph.terminalOf(nodeId),
+    card = scene.nodes.find(nodeId)
+  if (!node || !card || scene.focus.maximized.value) return
+  const next = adjacentCanvas(
+    workspace.windowCanvases(node.id),
+    scene.route.canvasId.value,
+    direction,
+  )
+  if (!next) return
+  const anchor = canvasAnchor({ terminalId: node.id }, card.position, scene.flow.getViewport())
+  jumping.value = { canvasId: next.id, anchor, focus: focusAfter, direction }
+  void scene.visit(next.id, { anchor })
+}
+/** The identity key of the window in the focused input, so it is remembered on this canvas. */
+function windowCanvasKey(
+  scene: CanvasScene,
+  holds: (canvasId: string, target: TerminalRef) => boolean,
+) {
+  const { workspace } = scene
+  const element = scene.focus.activeElement.value
+  if (
+    scene.layout.editing.value ||
+    !workspace.pageVisible ||
+    !scene.focus.windowFocused.value ||
+    !element?.matches('.terminal-desktop-input, .terminal-mobile-input')
+  )
+    return
+  const card = element.closest<HTMLElement>('.terminal-card'),
+    terminalId = card?.dataset.terminalId
+  if (!terminalId || !workspace.state) return
+  // A notification may maximize a window on a canvas that has no card for it.
+  if (scene.kind.value === 'working-set' || !holds(scene.route.canvasId.value, { terminalId }))
+    return
+  return terminalIdentityKey(activeInstance.value.id, terminalId)
+}
+
+/** Going to a particular window: from a notification, the sidebar, or a card's canvas jump. */
+function notificationsAvailable(scene: CanvasScene) {
+  const { shell } = scene
+  return computed(
     () =>
       !scene.layout.busy.value &&
       (!notificationSurface.value ||
@@ -71,6 +176,130 @@ export function useWindowReveal(scene: CanvasScene) {
           shell.settingsOpen &&
           !shell.dialogOpen)),
   )
+}
+
+function canvasHolds(workspace: CanvasScene['workspace'], canvasId: string, target: TerminalRef) {
+  return (
+    canvasId === 'overview' ||
+    (canvasId === 'working-set' && workspace.workingSetIds.has(target.terminalId)) ||
+    !!workspace.canvases
+      .find((canvas) => canvas.id === canvasId)
+      ?.nodes.some((node) => isTerminalNode(node) && node.id === target.terminalId)
+  )
+}
+
+async function showReveal(
+  scene: CanvasScene,
+  reveal: ShallowRef<Reveal | undefined>,
+  cancel: () => void,
+  animate: boolean,
+) {
+  const { shell } = scene
+  const request = reveal.value
+  if (
+    !request?.pending ||
+    request.canvasId !== scene.route.canvasId.value ||
+    scene.camera.restoring() ||
+    scene.route.request.value ||
+    scene.focus.maximized.value
+  )
+    return
+  const card = scene.nodes.find(request.target.terminalId)
+  if (!card) {
+    cancel()
+    return
+  }
+  const settled = (reveal.value = { ...request, pending: false })
+  // Touch cards stay read-only: frame the card, then let the maximized view own interaction.
+  const shown = await scene.camera.show(card, animate)
+  if (reveal.value !== settled) return
+  reveal.value = undefined
+  if (!shown) return
+  if (windowAutomation(card.id)?.takeover || capturedApp(card.id)?.visible) return
+  const { terminalId, paneId } = request.target
+  if (shell.mobile) scene.cards.maximize(terminalId, paneId)
+  else scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas', { paneId })
+}
+
+function cardVisible(scene: CanvasScene, nodeId: string) {
+  const surface = scene.surface.value
+  const card = surface?.querySelector<HTMLElement>(
+    `.vue-flow__node[data-id="${CSS.escape(nodeId)}"]`,
+  )
+  if (!surface || !card) return false
+  const stage = surface.getBoundingClientRect()
+  const box = card.getBoundingClientRect()
+  const pad = 2
+  return (
+    box.width > 0 &&
+    box.height > 0 &&
+    box.left >= stage.left - pad &&
+    box.right <= stage.right + pad &&
+    box.top >= stage.top - pad &&
+    box.bottom <= stage.bottom + pad
+  )
+}
+
+async function openFeaturePageOn(
+  scene: CanvasScene,
+  assetFocus: ShallowRef<{ assetId: string } | undefined>,
+  available: { readonly value: boolean },
+  feature: FeaturePage,
+  focusId: string | undefined,
+  options: { fromNotice?: boolean } | undefined,
+) {
+  const { shell } = scene
+  if (!scene.view.features.includes(feature)) return
+  if (options?.fromNotice && !available.value) return
+  const context = apiContext()
+  if (options?.fromNotice) shell.settingsOpen = false
+  shell.closePanels()
+  await scene.camera.save()
+  if (!isCurrentApi(context)) return
+  await scene.route.feature(feature, feature === 'assets' ? undefined : focusId)
+  if (feature === 'assets' && shell.featurePage === 'assets' && isCurrentApi(context))
+    assetFocus.value = focusId ? { assetId: focusId } : undefined
+}
+
+function finishJumpOn(
+  scene: CanvasScene,
+  jumping: ShallowRef<Jumping | undefined>,
+  card: GraphNode,
+) {
+  const done = jumping.value
+  jumping.value = undefined
+  if (!done || done.canvasId !== scene.route.canvasId.value) return
+  scene.presence.activity(card.id)
+  if (scene.focus.maximized.value) return
+  // The cached terminal moves into the destination card; keep keyboard context there.
+  scene.focus.requestFocus({ kind: 'terminal', id: card.id }, 'canvas', {
+    control: done.focus === 'button' ? `.card-${done.direction}-canvas` : undefined,
+  })
+}
+
+export function useWindowReveal(scene: CanvasScene) {
+  const { workspace, shell } = scene
+  /** A window to bring into view on a canvas, once that canvas and its nodes are there. */
+  const reveal = shallowRef<Reveal>()
+  /** A card's jump to its neighbouring canvas keeps that window fixed on screen. */
+  const jumping = shallowRef<Jumping>()
+  /** An Asset push opened directly inside its focused or maximized terminal's drop-down. */
+  const terminalAssets = shallowRef<TerminalAssets>()
+  const assetFocus = shallowRef<{ assetId: string }>()
+  watch(
+    () => shell.featurePage,
+    () => {
+      assetFocus.value = undefined
+    },
+  )
+  const intent = { value: 0 }
+
+  function cancel() {
+    intent.value++
+    cancelReveal(scene, reveal, terminalAssets)
+  }
+  /** Whether a notification may take the user elsewhere right now. */
+  const available = notificationsAvailable(scene)
   function prepare() {
     if (!available.value) return false
     scene.focus.clearContent()
@@ -78,21 +307,16 @@ export function useWindowReveal(scene: CanvasScene) {
     return true
   }
   /** Whether the canvas shows the window: Overview every one, the Working set the recent ones it lists. */
-  const holds = (canvasId: string, target: TerminalRef) =>
-    canvasId === 'overview' ||
-    (canvasId === 'working-set' && workspace.workingSetIds.has(target.terminalId)) ||
-    !!workspace.canvases
-      .find((canvas) => canvas.id === canvasId)
-      ?.nodes.some((node) => isTerminalNode(node) && node.id === target.terminalId)
+  const holds = (canvasId: string, target: TerminalRef) => canvasHolds(workspace, canvasId, target)
 
   /** Open a window's card on a canvas that holds it, then focus its terminal. */
   async function goTo(canvasId: string, target: WindowTarget) {
     const context = apiContext()
     if (!(await scene.layout.leave()) || !isCurrentApi(context) || !prepare()) return
     cancel()
-    const started = intent
+    const started = intent.value
     if (canvasId === scene.route.canvasId.value) await scene.focus.dismiss()
-    if (!isCurrentApi(context) || started !== intent) return
+    if (!isCurrentApi(context) || started !== intent.value) return
     if (!holds(canvasId, target)) return
     reveal.value = { canvasId, target, pending: true }
     shell.closePanels()
@@ -100,7 +324,7 @@ export function useWindowReveal(scene: CanvasScene) {
     scene.morph.cancel()
     scene.graph.rebuild()
     await nextTick()
-    if (isCurrentApi(context) && started === intent) void show()
+    if (isCurrentApi(context) && started === intent.value) void show()
   }
   /** The canvas where this browser last used the window; Overview if it never has. */
   async function goToWindow(target: WindowTarget) {
@@ -115,31 +339,8 @@ export function useWindowReveal(scene: CanvasScene) {
     )
   }
   /** Centre the revealed window (maximize it on touch). */
-  async function show(animate = true) {
-    const request = reveal.value
-    if (
-      !request?.pending ||
-      request.canvasId !== scene.route.canvasId.value ||
-      scene.camera.restoring() ||
-      scene.route.request.value ||
-      scene.focus.maximized.value
-    )
-      return
-    const card = scene.nodes.find(request.target.terminalId)
-    if (!card) {
-      cancel()
-      return
-    }
-    const settled = (reveal.value = { ...request, pending: false })
-    // Touch cards stay read-only: frame the card, then let the maximized view own interaction.
-    const shown = await scene.camera.show(card, animate)
-    if (reveal.value !== settled) return
-    reveal.value = undefined
-    if (!shown) return
-    if (windowAutomation(card.id)?.takeover || capturedApp(card.id)?.visible) return
-    const { terminalId, paneId } = request.target
-    if (shell.mobile) scene.cards.maximize(terminalId, paneId)
-    else scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas', { paneId })
+  function show(animate = true) {
+    return showReveal(scene, reveal, cancel, animate)
   }
   /**
    * Open the notification's window maximized where the user is, without changing canvas. A window
@@ -152,9 +353,9 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!(await scene.layout.leave()) || !prepare()) return
     cancel()
     const context = apiContext(),
-      started = intent
+      started = intent.value
     await scene.focus.dismiss()
-    if (!isCurrentApi(context) || started !== intent) return
+    if (!isCurrentApi(context) || started !== intent.value) return
     const { id } = found.window
     scene.focus.maximize(
       scene.graph.nodeOf(id) ?? { type: 'terminal', id, x: 0, y: 0, ...workspace.windowSize(id) },
@@ -167,22 +368,7 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   /** Whether a canvas card sits wholly inside the visible stage, so it needs no camera move. */
   function cardInView(nodeId: string) {
-    const surface = scene.surface.value
-    const card = surface?.querySelector<HTMLElement>(
-      `.vue-flow__node[data-id="${CSS.escape(nodeId)}"]`,
-    )
-    if (!surface || !card) return false
-    const stage = surface.getBoundingClientRect()
-    const box = card.getBoundingClientRect()
-    const pad = 2
-    return (
-      box.width > 0 &&
-      box.height > 0 &&
-      box.left >= stage.left - pad &&
-      box.right <= stage.right + pad &&
-      box.top >= stage.top - pad &&
-      box.bottom <= stage.bottom + pad
-    )
+    return cardVisible(scene, nodeId)
   }
   /** Opens a Feature page over the canvas. The route guard ends layout editing and hidden focus. */
   async function openFeaturePage(
@@ -190,77 +376,11 @@ export function useWindowReveal(scene: CanvasScene) {
     focusId?: string,
     options?: { fromNotice?: boolean },
   ) {
-    if (!scene.view.features.includes(feature)) return
-    if (options?.fromNotice && !available.value) return
-    const context = apiContext()
-    if (options?.fromNotice) shell.settingsOpen = false
-    shell.closePanels()
-    await scene.camera.save()
-    if (!isCurrentApi(context)) return
-    await scene.route.feature(feature, feature === 'assets' ? undefined : focusId)
-    if (feature === 'assets' && shell.featurePage === 'assets' && isCurrentApi(context))
-      assetFocus.value = focusId ? { assetId: focusId } : undefined
+    await openFeaturePageOn(scene, assetFocus, available, feature, focusId, options)
   }
   /** Opens the global Assets page on `assetId`, closing any maximized overlay first. */
   async function openAssetPage(assetId: string) {
     await openFeaturePage('assets', assetId)
-  }
-  /** The terminal an Asset push notice belongs to, maximized or on a canvas card. */
-  function assetTarget(notice: CanvasNotification) {
-    const target = notice.terminalId ? { terminalId: notice.terminalId } : undefined
-    const maximizedTerminal = scene.focus.terminal.value
-    const canvasCard =
-      !scene.focus.maximized.value && target && !scene.pip.holds(target.terminalId)
-        ? scene.nodes.find(target.terminalId)
-        : undefined
-    const terminalClosed = maximizedTerminal
-      ? !!scene.graph.terminalData(maximizedTerminal).closed
-      : canvasCard?.type === 'terminal' && canvasCard.data.closed
-    const terminalCanShowAssets =
-      !!target && !terminalClosed && !capturedApp(target.terminalId)?.visible
-    return { target, maximizedTerminal, canvasCard, terminalCanShowAssets }
-  }
-  async function showTerminalAssets(
-    action: Extract<AssetPushAction, { kind: 'terminal-dropdown' }>,
-    canvasCard: GraphNode | undefined,
-    context: ReturnType<typeof apiContext>,
-  ) {
-    shell.settingsOpen = false
-    shell.closePanels()
-    if (action.mode === 'canvas' && canvasCard) {
-      const started = ++intent
-      if (!cardInView(canvasCard.id) && !(await scene.camera.show(canvasCard))) return
-      if (
-        !isCurrentApi(context) ||
-        started !== intent ||
-        scene.focus.maximized.value ||
-        shell.featurePage
-      )
-        return
-    }
-    terminalAssets.value = action
-  }
-  /** Opens an Asset push notice in its focused/maximized terminal, or in the global Assets page. */
-  async function openAssetNotice(notice: CanvasNotification) {
-    if (!available.value) return
-    const context = apiContext()
-    const { maximizedTerminal, canvasCard, terminalCanShowAssets } = assetTarget(notice)
-    const action = resolveAssetPushAction({
-      assetsEnabled: scene.view.features.includes('assets'),
-      notice,
-      maximizedTerminal: maximizedTerminal?.id,
-      maximizedCard: !!scene.focus.card.value,
-      selectedTerminal: scene.focus.selected.value?.terminalId,
-      featurePageOpen: !!shell.featurePage,
-      mobile: shell.mobile,
-      layoutEditing: scene.layout.editing.value,
-      panelOpen: shell.sidebarOpen || shell.connectionsOpen,
-      canvasHasTerminal: !!canvasCard,
-      terminalCanShowAssets,
-    })
-    if (action.kind === 'ignore') return
-    if (action.kind === 'terminal-dropdown') return showTerminalAssets(action, canvasCard, context)
-    await openFeaturePage('assets', action.assetId, { fromNotice: true })
   }
   /** Opens any notification: an Asset push, an Automation session, or a terminal window. */
   async function openNotice(notice: CanvasNotification) {
@@ -274,52 +394,18 @@ export function useWindowReveal(scene: CanvasScene) {
     }
     await open(notice)
   }
-  /** Follow a window to the previous or next canvas that also shows it. */
-  function jump(nodeId: string, direction: CanvasDirection, focusAfter: JumpFocus) {
-    const node = scene.graph.terminalOf(nodeId),
-      card = scene.nodes.find(nodeId)
-    if (!node || !card || scene.focus.maximized.value) return
-    const next = adjacentCanvas(
-      workspace.windowCanvases(node.id),
-      scene.route.canvasId.value,
-      direction,
-    )
-    if (!next) return
-    const anchor = canvasAnchor({ terminalId: node.id }, card.position, scene.flow.getViewport())
-    jumping.value = { canvasId: next.id, anchor, focus: focusAfter, direction }
-    void scene.visit(next.id, { anchor })
+  /** Opens an Asset push notice in its focused/maximized terminal, or in the global Assets page. */
+  async function openAssetNotice(notice: CanvasNotification) {
+    if (available.value)
+      await askAssetNotice(scene, terminalAssets, assetFocus, available, intent, notice)
   }
   function finishJump(card: GraphNode) {
-    const done = jumping.value
-    jumping.value = undefined
-    if (!done || done.canvasId !== scene.route.canvasId.value) return
-    scene.presence.activity(card.id)
-    if (scene.focus.maximized.value) return
-    // The cached terminal moves into the destination card; keep keyboard context there.
-    scene.focus.requestFocus({ kind: 'terminal', id: card.id }, 'canvas', {
-      control: done.focus === 'button' ? `.card-${done.direction}-canvas` : undefined,
-    })
+    finishJumpOn(scene, jumping, card)
   }
 
   // Remember which canvas each native window was last used on.
   useWindowCanvasHistory(
-    () => {
-      const element = scene.focus.activeElement.value
-      if (
-        scene.layout.editing.value ||
-        !workspace.pageVisible ||
-        !scene.focus.windowFocused.value ||
-        !element?.matches('.terminal-desktop-input, .terminal-mobile-input')
-      )
-        return
-      const card = element.closest<HTMLElement>('.terminal-card'),
-        terminalId = card?.dataset.terminalId
-      if (!terminalId || !workspace.state) return
-      // A notification may maximize a window on a canvas that has no card for it.
-      if (scene.kind.value === 'working-set' || !holds(scene.route.canvasId.value, { terminalId }))
-        return
-      return terminalIdentityKey(activeInstance.value.id, terminalId)
-    },
+    () => windowCanvasKey(scene, holds),
     () => scene.route.canvasId.value,
     scene.focus.activeElement,
   )
@@ -339,7 +425,9 @@ export function useWindowReveal(scene: CanvasScene) {
     assetFocus,
     cardInView,
     show,
-    jump,
+    jump(nodeId: string, direction: CanvasDirection, focusAfter: JumpFocus) {
+      jumpToCanvas(scene, jumping, nodeId, direction, focusAfter)
+    },
     finishJump,
     cancelJump() {
       jumping.value = undefined

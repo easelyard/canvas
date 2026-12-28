@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
 import type { NodeChangeset, NodeDragEvent, PositionChange } from '@xyflow/vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -26,21 +26,14 @@ import type { CanvasScene } from './scene.ts'
 export const minimumCardSize = (kind?: string) =>
   kind === 'terminal' ? { width: 360, height: 220 } : { width: 240, height: 160 }
 
-/**
- * Moving and resizing cards on a custom canvas. With a pointer each gesture saves by
- * itself; on touch the layout is edited as a draft that is applied or discarded whole.
- */
-export function useCanvasLayout(scene: CanvasScene) {
-  const { workspace, edits, shell, nodes } = scene
-  const { t } = useI18n()
+/** Drag and resize gestures with snapping to neighbours; changes go through `store`. */
+function layoutGestures(
+  scene: CanvasScene,
+  draft: ShallowRef<LayoutDraft | undefined>,
+  selected: Ref<string>,
+) {
+  const { workspace, edits, nodes } = scene
   const zoom = () => scene.flow.viewport.value.zoom
-  const draft = shallowRef<LayoutDraft>()
-  const editing = computed(() => !!draft.value)
-  const busy = ref(false),
-    selected = ref(''),
-    error = ref('')
-  /** The unsaved-draft prompt, while a navigation waits for its answer. */
-  let exit: Promise<boolean> | undefined
   /** The canvas a drag or resize is in progress on; shared updates wait for it to end. */
   let gesture = ''
   /** The last pointer event of the drag in progress. */
@@ -49,13 +42,6 @@ export function useCanvasLayout(scene: CanvasScene) {
   let resizing:
     { origin: CardBounds; rawOrigin: CardBounds; raw: CardBounds; snapped?: CardBounds } | undefined
   const snaps = () => !!scene.canvas.value?.snapToGrid
-
-  // Closing the page would lose a draft with changes.
-  useEventListener(window, 'beforeunload', (event) => {
-    if (!draft.value?.changes.size) return
-    event.preventDefault()
-    event.returnValue = ''
-  })
 
   function endGesture() {
     gesture = ''
@@ -178,6 +164,46 @@ export function useCanvasLayout(scene: CanvasScene) {
     else scene.graph.announceMove(moves)
   }
 
+  return {
+    endGesture,
+    dragStart,
+    drag(event: NodeDragEvent['event']) {
+      pointer = event
+    },
+    dragStop() {
+      if (gesture) finish()
+    },
+    resizeStart,
+    resizeEnd,
+    change,
+    cancelGesture: finish,
+    gesturing: () => !!gesture,
+  }
+}
+
+/**
+ * Moving and resizing cards on a custom canvas. With a pointer each gesture saves by
+ * itself; on touch the layout is edited as a draft that is applied or discarded whole.
+ */
+export function useCanvasLayout(scene: CanvasScene) {
+  const { workspace, edits, shell, nodes } = scene
+  const { t } = useI18n()
+  const draft = shallowRef<LayoutDraft>()
+  const editing = computed(() => !!draft.value)
+  const busy = ref(false),
+    selected = ref(''),
+    error = ref('')
+  /** The unsaved-draft prompt, while a navigation waits for its answer. */
+  let exit: Promise<boolean> | undefined
+  const gestures = layoutGestures(scene, draft, selected)
+
+  // Closing the page would lose a draft with changes.
+  useEventListener(window, 'beforeunload', (event) => {
+    if (!draft.value?.changes.size) return
+    event.preventDefault()
+    event.returnValue = ''
+  })
+
   /** Touch: stage every move and resize until the whole layout is applied. */
   async function start() {
     shell.menu = ''
@@ -203,7 +229,7 @@ export function useCanvasLayout(scene: CanvasScene) {
     draft.value = undefined
     selected.value = ''
     error.value = ''
-    finish()
+    gestures.cancelGesture()
   }
   async function apply(): Promise<boolean> {
     const staged = draft.value
@@ -301,25 +327,21 @@ export function useCanvasLayout(scene: CanvasScene) {
     selected,
     error,
     geometry: (id: string) => draft.value?.geometry(id),
-    gesturing: () => !!gesture,
-    dragStart,
-    drag(event: NodeDragEvent['event']) {
-      pointer = event
-    },
+    gesturing: gestures.gesturing,
+    dragStart: gestures.dragStart,
+    drag: gestures.drag,
     /** A drag that moved nothing ends without a last position. */
-    dragStop() {
-      if (gesture) finish()
-    },
-    resizeStart,
-    resizeEnd,
-    change,
-    cancelGesture: finish,
+    dragStop: gestures.dragStop,
+    resizeStart: gestures.resizeStart,
+    resizeEnd: gestures.resizeEnd,
+    change: gestures.change,
+    cancelGesture: gestures.cancelGesture,
     start,
     discard,
     apply,
     leave,
     /** A canvas switch abandons any gesture in progress. */
-    endGesture,
+    endGesture: gestures.endGesture,
   }
 }
 export type CanvasLayout = ReturnType<typeof useCanvasLayout>
