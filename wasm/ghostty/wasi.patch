@@ -1,19 +1,63 @@
 --- a/src/build/GhosttyZig.zig
 +++ b/src/build/GhosttyZig.zig
-@@ -167 +167 @@
+@@ -175,7 +175,7 @@
+         // no-libcxx mode (HWY_NO_LIBCXX / SIMDUTF_NO_LIBCXX) so we
+         // don't need libcpp. System-provided simdutf headers still
+         // use C++ stdlib headers, so we need libcpp in that case.
 -        .link_libc = if (cfg.simd) true else null,
 +        .link_libc = if (cfg.simd or cfg.target.result.os.tag == .wasi) true else null,
+         .link_libcpp = if (cfg.simd and
+             b.systemIntegrationOption("simdutf", .{}) and
+             cfg.target.result.abi != .msvc) true else null,
 --- a/src/terminal/kitty/graphics_image.zig
 +++ b/src/terminal/kitty/graphics_image.zig
-@@ -206 +206 @@
+@@ -203,7 +203,7 @@
+     ) !void {
+         // android does not support POSIX shared memory.
+         // windows is currently unsupported, does it support shm?
 -        if (comptime builtin.target.abi.isAndroid() or builtin.target.os.tag == .windows) {
 +        if (comptime builtin.target.abi.isAndroid() or builtin.target.os.tag == .windows or builtin.target.os.tag == .wasi) {
+             return error.UnsupportedMedium;
+         }
+ 
 --- a/src/terminal/sys.zig
 +++ b/src/terminal/sys.zig
-@@ -19 +19 @@
+@@ -16,7 +16,7 @@
+ /// and the exact semantics are up to callers. For example, the Kitty Graphics
+ /// Protocol will work but cannot accept PNG images.
+ pub var decode_png: ?DecodePngFn = png: {
 -    if (build_options.artifact == .lib) break :png null;
 +    if (build_options.artifact == .lib and @import("builtin").target.os.tag != .wasi) break :png null;
+     break :png &decodePngWuffs;
+ };
+ 
 --- a/src/build/GhosttyLibVt.zig
 +++ b/src/build/GhosttyLibVt.zig
-@@ -67,0 +68 @@
+@@ -65,6 +65,7 @@
+     exe.export_table = true;
+ 
+     // There is no entrypoint for this wasm module.
 +    if (target.result.os.tag == .wasi) exe.wasi_exec_model = .reactor;
+     exe.entry = .disabled;
+ 
+     // Default Zig stack size in Zig 0.16 is 1MB. Lower to 128 KB since
+--- a/src/terminal/PageList.zig
++++ b/src/terminal/PageList.zig
+@@ -777,7 +777,7 @@
+         // (WASM), the WasmAllocator reuses freed slots without zeroing since
+         // only fresh memory.grow pages are guaranteed zero by the WASM spec.
+         // On native, the OS page allocator (mmap) returns zeroed pages.
+-        if (comptime std.debug.runtime_safety or builtin.target.os.tag == .freestanding)
++        if (comptime std.debug.runtime_safety or builtin.target.os.tag == .freestanding or builtin.target.os.tag == .wasi)
+             @memset(page_buf, 0);
+ 
+         // Initialize the first set of pages to contain our viewport so that
+@@ -5536,7 +5536,7 @@
+     // come from the OS page allocator (zeroed pages), destroyNodeExt
+     // zeroes buffers before returning them to the pool, and the pool
+     // never writes into its items (see PagePool).
+-    if (comptime std.debug.runtime_safety or builtin.target.os.tag == .freestanding)
++    if (comptime std.debug.runtime_safety or builtin.target.os.tag == .freestanding or builtin.target.os.tag == .wasi)
+         @memset(page_buf, 0);
+ 
+     page.* = .{

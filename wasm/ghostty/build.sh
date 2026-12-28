@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 output_dir=$PWD
-ghostty_tag=vt-1.0.2
-ghostty_sha256=c5c138c4a5673999b6678a4c7b48791c195ea86376cbb2221460a826eeaa16fc
+ghostty_tag=vt-1.1.0
+ghostty_sha256=8ea373bc7cd5b341fbe3ab9a96d7a2698ace6eab2ceb1e7ec781789174ad765f
 if [[ ghostty-vt.wasm -nt build.sh && ghostty-vt.wasm -nt wasi.patch ]]; then
   exit 0
 fi
