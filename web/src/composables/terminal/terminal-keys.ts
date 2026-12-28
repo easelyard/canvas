@@ -114,14 +114,84 @@ export function inputFocused(session: Session, focused: boolean) {
   sendInput(session, encodeFocus(focused), false)
 }
 
+const MODIFIER_KEYS = ['Alt', 'Control', 'Shift', 'Meta']
+
+const shiftPasteChord = (event: KeyboardEvent) =>
+  event.ctrlKey &&
+  event.shiftKey &&
+  !event.altKey &&
+  !event.metaKey &&
+  (event.code === 'KeyV' || event.key.toLowerCase() === 'v')
+
+/** Pastes through the clipboard API once the terminal has not taken the Shift+Ctrl+V chord. */
+function requestShiftPaste(session: Session) {
+  const input = inputElement(session)
+  clearTimeout(session.shiftPaste)
+  const request = (session.shiftPaste = setTimeout(() => {
+    if (!input || input.ownerDocument.activeElement !== input) return
+    void input.ownerDocument.defaultView?.navigator.clipboard?.readText?.().then(
+      (text) => {
+        if (text && session.shiftPaste === request && input.ownerDocument.activeElement === input)
+          pasteText(session, text)
+      },
+      () => {},
+    )
+  }, 150))
+}
+
+/** A clipboard chord the terminal handles, or the browser's Shift+paste left to the browser. */
+function clipboardKey(session: Session, event: KeyboardEvent) {
+  const chord = shiftPasteChord(event)
+  if (chord && session.settings.shiftPaste === 'paste' && event.type === 'keydown' && !event.repeat)
+    requestShiftPaste(session)
+  if (chord && session.settings.shiftPaste === 'terminal') return
+  const key = session.clipboard.key(event)
+  if (key) session.nativeKey = undefined
+  return key
+}
+
+/** A shortcut for the terminal, with the modifiers a virtual latch holds on auto-repeat. */
+function sendShortcut(session: Session, event: KeyboardEvent, id: string) {
+  // A virtual latch is consumed once, but remains held for auto-repeat.
+  // Physical modifiers are read afresh on every repeated keydown.
+  const virtual =
+    session.mobile && event.repeat && session.nativeKey?.id === id
+      ? session.nativeKey.virtual
+      : session.state.modifiers
+  session.nativeKey = undefined
+  const data = terminalShortcut(event, virtual, navigator.platform)
+  if (data && sendTerminalData(session, data)) {
+    session.nativeKey = { id, virtual }
+    return true
+  }
+  return false
+}
+
+/** A key into the mobile input element, which the browser's own input does not carry. */
+function mobileKey(session: Session, event: KeyboardEvent) {
+  const element = session.mobileInput?.element
+  return !!(
+    element &&
+    inputActive(session) &&
+    event.type === 'keydown' &&
+    (event.key.length !== 1 ||
+      (!element.isContentEditable && !event.ctrlKey && !event.altKey && !event.metaKey)) &&
+    sendTerminalKey(session, event.key, {
+      shift: event.key.length !== 1 && event.shiftKey,
+      ctrl: event.ctrlKey,
+      alt: event.altKey,
+      meta: event.metaKey,
+    })
+  )
+}
+
 /**
  * A key before it is encoded as text: `sent` when the terminal took it, `native` when the browser
  * must keep it (a paste, an input method), otherwise the caller's.
  */
 export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'native' | undefined {
   // Holding a modifier for a pointer gesture must not reclaim a read-only terminal.
-  if (!interactive(session) || ['Alt', 'Control', 'Shift', 'Meta'].includes(event.key))
-    return 'native'
+  if (!interactive(session) || MODIFIER_KEYS.includes(event.key)) return 'native'
   if (inputMethodKey(event)) {
     // The input method owns every key of a composition, including copy and paste chords
     // reported with real key codes by some Linux IME bridges. Modifiers stay latched for the
@@ -130,72 +200,15 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
     return 'native'
   }
   if (takenOver(session)) return session.clipboard.key(event) ?? 'sent'
-  const shiftPaste =
-    event.ctrlKey &&
-    event.shiftKey &&
-    !event.altKey &&
-    !event.metaKey &&
-    (event.code === 'KeyV' || event.key.toLowerCase() === 'v')
-  if (
-    shiftPaste &&
-    session.settings.shiftPaste === 'paste' &&
-    event.type === 'keydown' &&
-    !event.repeat
-  ) {
-    const input = inputElement(session)
-    clearTimeout(session.shiftPaste)
-    const request = (session.shiftPaste = setTimeout(() => {
-      if (!input || input.ownerDocument.activeElement !== input) return
-      void input.ownerDocument.defaultView?.navigator.clipboard?.readText?.().then(
-        (text) => {
-          if (text && session.shiftPaste === request && input.ownerDocument.activeElement === input)
-            pasteText(session, text)
-        },
-        () => {},
-      )
-    }, 150))
-  }
-  if (!(shiftPaste && session.settings.shiftPaste === 'terminal')) {
-    const clipboard = session.clipboard.key(event)
-    if (clipboard) {
-      session.nativeKey = undefined
-      return clipboard
-    }
-  }
+  const clipboard = clipboardKey(session, event)
+  if (clipboard) return clipboard
   const id = event.code || event.key
   if (event.type === 'keyup' && session.nativeKey?.id === id) {
     session.nativeKey = undefined
     return 'sent'
   }
   if (event.type === 'keypress' && session.nativeKey) return 'sent'
-  if (event.type === 'keydown') {
-    // A virtual latch is consumed once, but remains held for auto-repeat.
-    // Physical modifiers are read afresh on every repeated keydown.
-    const virtual =
-      session.mobile && event.repeat && session.nativeKey?.id === id
-        ? session.nativeKey.virtual
-        : session.state.modifiers
-    session.nativeKey = undefined
-    const data = terminalShortcut(event, virtual, navigator.platform)
-    if (data && sendTerminalData(session, data)) {
-      session.nativeKey = { id, virtual }
-      return 'sent'
-    }
-  }
-  const mobileInput = session.mobileInput?.element
-  if (
-    mobileInput &&
-    inputActive(session) &&
-    event.type === 'keydown' &&
-    (event.key.length !== 1 ||
-      (!mobileInput.isContentEditable && !event.ctrlKey && !event.altKey && !event.metaKey)) &&
-    sendTerminalKey(session, event.key, {
-      shift: event.key.length !== 1 && event.shiftKey,
-      ctrl: event.ctrlKey,
-      alt: event.altKey,
-      meta: event.metaKey,
-    })
-  )
-    return 'sent'
+  if (event.type === 'keydown' && sendShortcut(session, event, id)) return 'sent'
+  if (mobileKey(session, event)) return 'sent'
   if (event.type === 'keydown' && session.state.readOnly) claimFocus(session)
 }
