@@ -181,24 +181,27 @@ export class CellTables {
   private readonly linkIds = new Map<string, number>()
   private readonly styleIds = new Map<string, number>()
 
-  /** The index of a style, added on first use. `link` is a URI, or empty for none. */
+  /**
+   * The index of a style, added on first use; `link` is a URI, or empty for none. Once a table is
+   * full, a new entry is dropped and the style falls back to 0, which the encoder makes default.
+   */
   style(attrs: number, fg: number, bg: number, underline: number, link: string): number {
     let linkId = 0
     if (link) {
       linkId = this.linkIds.get(link) ?? 0
-      if (!linkId) {
+      if (!linkId && this.links.length < MAX_TABLE) {
         this.links.push(link)
         this.linkIds.set(link, (linkId = this.links.length))
       }
     }
     const key = `${attrs},${fg},${bg},${underline},${linkId}`
     let id = this.styleIds.get(key)
-    if (id === undefined) {
+    if (id === undefined && this.styles.length < MAX_TABLE) {
       id = this.styles.length
       this.styles.push({ attrs, fg, bg, underline, link: linkId })
       this.styleIds.set(key, id)
     }
-    return id
+    return id ?? 0
   }
   clear() {
     this.links.length = 0

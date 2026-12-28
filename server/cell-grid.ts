@@ -121,9 +121,13 @@ export class GridEncoder {
       this.tables.styles.length > TABLE_LIMIT ||
       this.tables.links.length > TABLE_LIMIT
     if (frame) this.tables.clear()
+    // A FRAME carries every table entry; a PATCH only the ones added since the last message.
     const links = this.tables.links.length,
       styles = this.tables.styles.length,
       lines = []
+    if (frame)
+      // Style 0 is the plain default, which a cell whose style does not fit the table falls back to.
+      this.tables.style(0, DEFAULT_COLOUR, DEFAULT_COLOUR, DEFAULT_COLOUR, '')
     for (let y = 0; y < grid.height; y++)
       if (frame || !sameRow(sent.grid, grid, y)) lines.push({ y, runs: this.runs(grid, y) })
     if (!frame && !lines.length && sameCursor(sent.cursor, next)) {

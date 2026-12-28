@@ -4,6 +4,7 @@ import {
   ATTR,
   CellMirror,
   DEFAULT_COLOUR,
+  MAX_TABLE,
   PALETTE_COLOUR,
   UNDERLINE_SHIFT,
 } from '../shared/cell-wire.ts'
@@ -51,7 +52,7 @@ test('the first message is a frame carrying every herdr cell attribute', () => {
   assert.deepEqual(mirror.lines[0]![0], {
     column: 0,
     columns: 2,
-    style: 0,
+    style: 1,
     wide: true,
     text: ['中'],
   })
@@ -231,7 +232,26 @@ test('a new size, a reset and outgrown tables each start over with a frame', () 
     assert.equal(styleAt(browser, 0, 99).fg, step * 100 + 99)
   }
   assert.deepEqual(frames, [0, Math.floor(TABLE_LIMIT / 100) + 1])
-  assert.equal(browser.styles.length, 300)
+  assert.equal(browser.styles.length, 301, 'each frame begins with the default style')
+})
+
+test('a screen with more styles than the table holds falls back to the default style', () => {
+  const encoder = new GridEncoder(),
+    mirror = new CellMirror()
+  const value = grid(300, 220)
+  value.cells.forEach((cell, index) => (cell.fg = 0x02000000 | index))
+  assert.equal(mirror.apply(encoder.encode(value, 1)!).frame, true)
+  assert.equal(mirror.styles.length, MAX_TABLE)
+  assert.deepEqual(styleAt(mirror, 219, 299), {
+    attrs: 0,
+    fg: DEFAULT_COLOUR,
+    bg: DEFAULT_COLOUR,
+    underline: DEFAULT_COLOUR,
+    link: 0,
+  })
+  const changed = edit(value, { 0: { ...value.cells[0]!, fg: 0x0200ffff } })
+  assert.equal(mirror.apply(encoder.encode(changed, 2)!).frame, true)
+  assert.equal(mirror.cols, 300)
 })
 
 test('a composed selection and popup reach the browser as attributes and cells', () => {
