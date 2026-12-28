@@ -43,22 +43,15 @@ function forget(entry: string) {
   captures.delete(entry)
   discardFrames(`capture:${capture.id}`)
 }
-export function receiveCapture(terminalId: string, message: Record<string, unknown>): boolean {
-  if (message.type !== 'capture') return false
-  if (message.capture === null) {
-    const entry = terminalId
-    forgetCaptureTrust(terminalId)
-    if (captures.has(entry)) forget(entry)
-    else
-      try {
-        localStorage.removeItem(viewPrefix(apiContext().id) + entry)
-      } catch {
-        /* Optional cleanup. */
-      }
-    return true
-  }
-  if (!message.capture || typeof message.capture !== 'object') return true
-  const current = message.capture as Record<string, unknown>
+interface CaptureMessage {
+  id: string
+  path: string
+  title: string
+  preview: unknown
+}
+function captureMessage(value: unknown, terminalId: string): CaptureMessage | undefined {
+  if (!value || typeof value !== 'object') return
+  const current = value as Record<string, unknown>
   if (
     typeof current.id !== 'string' ||
     !/^[A-Za-z0-9_-]{43}$/u.test(current.id) ||
@@ -66,47 +59,69 @@ export function receiveCapture(terminalId: string, message: Record<string, unkno
     typeof current.title !== 'string' ||
     current.terminalId !== terminalId
   )
-    return true
+    return
+  return { id: current.id, path: current.path, title: current.title, preview: current.preview }
+}
+function forgetView(entry: string) {
+  forgetCaptureTrust(entry)
+  if (captures.has(entry)) return forget(entry)
   try {
-    const url = captureUrl(apiUrl(`/api/capture/${current.id}/`), current.path)
-    if (!url) return true
-    const entry = terminalId,
-      previous = captures.get(entry)
-    if (
-      previous?.id === current.id &&
-      previous.url === url.href &&
-      previous.title === current.title &&
-      previous.preview === current.preview
-    )
-      return true
-    if (previous && previous.id !== current.id) {
-      forgetCaptureTrust(terminalId)
-      forget(entry)
-    }
-    // At most one saved value per native window, not one key per random lease.
-    // The scope belongs to the live capture and ends with it, not a card mount.
-    const scope = previous?.id === current.id ? undefined : effectScope(true)
-    const viewKey =
-      previous?.id === current.id ? previous.viewKey : viewPrefix(apiContext().id) + entry
-    const hidden = scope
-      ? scope.run(() =>
-          useLocalStorage<string | null>(viewKey, null, {
-            writeDefaults: false,
-            listenToStorageChanges: false,
-            flush: 'sync',
-            onError() {},
-          }),
-        )!
-      : previous!.hidden
-    captures.set(entry, {
-      id: current.id,
-      url: url.href,
-      title: current.title.slice(0, 120),
-      viewKey,
-      hidden,
-      dispose: scope ? () => scope.stop() : previous!.dispose,
-      ...(current.preview === 'static' ? { preview: 'static' } : {}),
-    })
+    localStorage.removeItem(viewPrefix(apiContext().id) + entry)
+  } catch {
+    /* Optional cleanup. */
+  }
+}
+function captureView(previous: Capture | undefined, id: string, entry: string) {
+  if (previous?.id === id)
+    return { viewKey: previous.viewKey, hidden: previous.hidden, dispose: previous.dispose }
+  // At most one saved value per native window, not one key per random lease.
+  // The scope belongs to the live capture and ends with it, not a card mount.
+  const scope = effectScope(true),
+    viewKey = viewPrefix(apiContext().id) + entry,
+    hidden = scope.run(() =>
+      useLocalStorage<string | null>(viewKey, null, {
+        writeDefaults: false,
+        listenToStorageChanges: false,
+        flush: 'sync',
+        onError() {},
+      }),
+    )!
+  return { viewKey, hidden, dispose: () => scope.stop() }
+}
+function storeCapture(terminalId: string, current: CaptureMessage) {
+  const url = captureUrl(apiUrl(`/api/capture/${current.id}/`), current.path)
+  if (!url) return
+  const entry = terminalId,
+    previous = captures.get(entry)
+  if (
+    previous?.id === current.id &&
+    previous.url === url.href &&
+    previous.title === current.title &&
+    previous.preview === current.preview
+  )
+    return
+  if (previous && previous.id !== current.id) {
+    forgetCaptureTrust(terminalId)
+    forget(entry)
+  }
+  captures.set(entry, {
+    id: current.id,
+    url: url.href,
+    title: current.title.slice(0, 120),
+    ...captureView(previous, current.id, entry),
+    ...(current.preview === 'static' ? { preview: 'static' } : {}),
+  })
+}
+export function receiveCapture(terminalId: string, message: Record<string, unknown>): boolean {
+  if (message.type !== 'capture') return false
+  if (message.capture === null) {
+    forgetView(terminalId)
+    return true
+  }
+  const current = captureMessage(message.capture, terminalId)
+  if (!current) return true
+  try {
+    storeCapture(terminalId, current)
   } catch {
     /* Invalid capture messages never become iframe addresses. */
   }
