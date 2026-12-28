@@ -236,6 +236,108 @@ export function coreWindowMetadata(
   }
 }
 
+function unsupportedReason(node: CoreNode): string {
+  if (typeof node.content?.terminal === 'string')
+    return 'Connect this machine as a separate Canvas SSH connection'
+  if (typeof node.content?.mod === 'string') return `Herdr mod: ${node.content.mod}`
+  return `Unsupported Herdr block: ${node.type}`
+}
+
+function projectPane(node: CoreNode, rect: SurfaceRect): ProjectedCorePane {
+  const terminal = localTerminal(node.content?.terminal)
+  return {
+    id: node.id,
+    ...(terminal ? { terminal } : {}),
+    title: node.title,
+    ...(!terminal ? { unsupported: unsupportedReason(node) } : {}),
+    rect,
+  }
+}
+
+function floatingRect(rect: SurfaceRect, item: NonNullable<CoreNode['floating']>[number]) {
+  const side = item.edge === 'left' || item.edge === 'right' || !item.edge
+  const width = side ? Math.max(1, Math.floor(rect.width / 2)) : rect.width
+  const height = side ? rect.height : Math.max(1, Math.floor(rect.height / 2))
+  return {
+    x: rect.x + (item.edge === 'right' || !item.edge ? rect.width - width : 0),
+    y: rect.y + (item.edge === 'bottom' ? rect.height - height : 0),
+    width,
+    height,
+  }
+}
+
+function projectSplit(
+  rect: SurfaceRect,
+  horizontal: boolean,
+  entries: { child: CoreNode; index: number }[],
+  path: boolean[],
+  result: CoreProjection,
+) {
+  const children = entries.map((item) => item.child)
+  const total = horizontal ? rect.width : rect.height
+  const count = Math.min(children.length, Math.floor((total + 1) / 2))
+  const shown = children.slice(0, count)
+  const available = Math.max(count, total - Math.max(0, count - 1))
+  const weights = shown.map((child) => Math.max(0.01, Number(child.size?.weight) || 1))
+  const sum = weights.reduce((a, b) => a + b, 0)
+  let offset = 0,
+    used = 0
+  for (const [index, child] of shown.entries()) {
+    const next =
+      index === count - 1
+        ? available
+        : Math.max(
+            used + 1,
+            Math.min(
+              available - (count - index - 1),
+              Math.round(
+                (available * weights.slice(0, index + 1).reduce((a, b) => a + b, 0)) / sum,
+              ),
+            ),
+          )
+    const extent = next - used
+    const childRect = horizontal
+      ? { ...rect, x: rect.x + offset, width: extent }
+      : { ...rect, y: rect.y + offset, height: extent }
+    const childPath = [...path, ...pathIndex(entries[index]!.index)]
+    walkNode(result, child, childRect, childPath)
+    offset += extent
+    used = next
+    if (index < count - 1) {
+      const hit = horizontal
+        ? { x: rect.x + offset, y: rect.y, width: 1, height: rect.height }
+        : { x: rect.x, y: rect.y + offset, width: rect.width, height: 1 }
+      result.splits.push({
+        direction: horizontal ? 'Horizontal' : 'Vertical',
+        pos: horizontal ? hit.x : hit.y,
+        area: rect,
+        hit_rect: hit,
+        path: childPath,
+      })
+      offset++
+    }
+  }
+}
+
+function walkNode(result: CoreProjection, node: CoreNode, rect: SurfaceRect, path: boolean[] = []) {
+  if (node.hidden || rect.width < 1 || rect.height < 1) return
+  const entries = (node.children || []).flatMap((child, index) =>
+    child.hidden ? [] : [{ child, index }],
+  )
+  if (node.type === 'row' || node.type === 'column')
+    projectSplit(rect, node.type === 'row', entries, path, result)
+  else if (node.type === 'stack') {
+    const children = entries.map((item) => item.child)
+    const active = children.find((child) => child.id === node.active) || children[0]
+    if (active)
+      walkNode(result, active, rect, [...path, ...pathIndex((node.children || []).indexOf(active))])
+  } else result.panes.push(projectPane(node, rect))
+  for (const item of node.floating || []) {
+    if (item.hidden) continue
+    walkNode(result, { ...item, type: 'block' }, floatingRect(rect, item), path)
+  }
+}
+
 /** Project shared structure into cells; app pixel decoration stays presentation-local. */
 export function projectTab(
   tab: CoreTab,
@@ -246,95 +348,8 @@ export function projectTab(
   const result: CoreProjection = { panes: [], splits: [] }
   const bounds = { x: 0, y: 0, width: cols, height: rows }
   const found = zoomedPane && panes(tab).find((pane) => pane.id === zoomedPane)
-  const walk = (node: CoreNode, rect: SurfaceRect, path: boolean[] = []) => {
-    if (node.hidden || rect.width < 1 || rect.height < 1) return
-    const entries = (node.children || []).flatMap((child, index) =>
-      child.hidden ? [] : [{ child, index }],
-    )
-    const children = entries.map((item) => item.child)
-    if (node.type === 'row' || node.type === 'column') {
-      const horizontal = node.type === 'row',
-        total = horizontal ? rect.width : rect.height
-      const count = Math.min(children.length, Math.floor((total + 1) / 2))
-      const shown = children.slice(0, count)
-      const available = Math.max(count, total - Math.max(0, count - 1))
-      const weights = shown.map((child) => Math.max(0.01, Number(child.size?.weight) || 1))
-      const sum = weights.reduce((a, b) => a + b, 0)
-      let offset = 0,
-        used = 0
-      for (const [index, child] of shown.entries()) {
-        const next =
-          index === count - 1
-            ? available
-            : Math.max(
-                used + 1,
-                Math.min(
-                  available - (count - index - 1),
-                  Math.round(
-                    (available * weights.slice(0, index + 1).reduce((a, b) => a + b, 0)) / sum,
-                  ),
-                ),
-              )
-        const extent = next - used
-        const childRect = horizontal
-          ? { ...rect, x: rect.x + offset, width: extent }
-          : { ...rect, y: rect.y + offset, height: extent }
-        const childPath = [...path, ...pathIndex(entries[index]!.index)]
-        walk(child, childRect, childPath)
-        offset += extent
-        used = next
-        if (index < count - 1) {
-          const hit = horizontal
-            ? { x: rect.x + offset, y: rect.y, width: 1, height: rect.height }
-            : { x: rect.x, y: rect.y + offset, width: rect.width, height: 1 }
-          result.splits.push({
-            direction: horizontal ? 'Horizontal' : 'Vertical',
-            pos: horizontal ? hit.x : hit.y,
-            area: rect,
-            hit_rect: hit,
-            path: childPath,
-          })
-          offset++
-        }
-      }
-    } else if (node.type === 'stack') {
-      const active = children.find((child) => child.id === node.active) || children[0]
-      if (active) walk(active, rect, [...path, ...pathIndex((node.children || []).indexOf(active))])
-    } else {
-      const terminal = localTerminal(node.content?.terminal)
-      result.panes.push({
-        id: node.id,
-        ...(terminal ? { terminal } : {}),
-        title: node.title,
-        ...(!terminal
-          ? {
-              unsupported:
-                typeof node.content?.terminal === 'string'
-                  ? 'Connect this machine as a separate Canvas SSH connection'
-                  : typeof node.content?.mod === 'string'
-                    ? `Herdr mod: ${node.content.mod}`
-                    : `Unsupported Herdr block: ${node.type}`,
-            }
-          : {}),
-        rect,
-      })
-    }
-    for (const item of node.floating || []) {
-      if (item.hidden) continue
-      const side = item.edge === 'left' || item.edge === 'right' || !item.edge
-      const width = side ? Math.max(1, Math.floor(rect.width / 2)) : rect.width
-      const height = side ? rect.height : Math.max(1, Math.floor(rect.height / 2))
-      const floating = {
-        x: rect.x + (item.edge === 'right' || !item.edge ? rect.width - width : 0),
-        y: rect.y + (item.edge === 'bottom' ? rect.height - height : 0),
-        width,
-        height,
-      }
-      walk({ ...item, type: 'block' }, floating, path)
-    }
-  }
-  if (found) walk({ ...found.node, hidden: false, floating: [] }, bounds)
-  else walk(tab.root, bounds)
+  if (found) walkNode(result, { ...found.node, hidden: false, floating: [] }, bounds)
+  else walkNode(result, tab.root, bounds)
   return result
 }
 
