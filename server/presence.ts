@@ -87,30 +87,31 @@ export class Presence {
     if (sequence) stream.sequence = sequence
     if (profile) {
       stream.deviceId = id
-      const result = this.db
-        .prepare(
-          'INSERT INTO devices VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile WHERE devices.profile<>excluded.profile',
-        )
-        .run(id, JSON.stringify(profile))
-      if (result.changes) this.saved = undefined
+      this.saveProfile(id, profile)
     }
     if (view && !this.store.canvases.get(view.canvas.id)) return true
-    const activeAt = interaction
-      ? Date.now()
-      : stream.view?.canvas.id === view?.canvas.id
-        ? (stream.view?.activeAt ?? 0)
-        : 0
-    stream.view = view ? { ...view, activeAt } : undefined
-    if (stream.view && interaction) {
-      // Break ties when two streams are active in the same millisecond.
-      this.streams.delete(pageKey)
-      this.streams.set(pageKey, stream)
-      const settings = this.store.settings().devices
-      if (settings.historyHours) this.record(id, stream.view, settings)
-    }
+    stream.view = nextView(stream.view, view, interaction)
+    if (stream.view && interaction) this.interact(pageKey, stream, id)
     if (report.hidden) stream.view = undefined
     this.changed()
     return true
+  }
+
+  private saveProfile(id: string, profile: DeviceProfile) {
+    const result = this.db
+      .prepare(
+        'INSERT INTO devices VALUES(?,?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile WHERE devices.profile<>excluded.profile',
+      )
+      .run(id, JSON.stringify(profile))
+    if (result.changes) this.saved = undefined
+  }
+
+  private interact(pageKey: string, stream: Stream, id: string) {
+    // Break ties when two streams are active in the same millisecond.
+    this.streams.delete(pageKey)
+    this.streams.set(pageKey, stream)
+    const settings = this.store.settings().devices
+    if (settings.historyHours) this.record(id, stream.view!, settings)
   }
 
   private record(id: string, view: DeviceView, settings: DeviceSettings) {
@@ -259,15 +260,33 @@ export class Presence {
     const devices = new Map<string, DeviceSummary>()
     this.saved ??= this.retained()
     for (const device of this.saved) devices.set(device.id, { ...device, views: [] })
-    for (const { deviceId, view } of this.streams.values()) {
-      if (!deviceId || !view) continue
-      const device = devices.get(deviceId)
-      if (!device?.signedIn) continue
-      const index = device.views.findIndex((other) => other.canvas.id === view.canvas.id)
-      if (index < 0) device.views.push(view)
-      else if (view.activeAt >= device.views[index]!.activeAt) device.views[index] = view
-    }
+    mergeViews(devices, this.streams.values())
     for (const device of devices.values()) device.views.sort((a, b) => b.activeAt - a.activeAt)
     return [...devices.values()]
+  }
+}
+
+function nextView(
+  previous: DeviceView | undefined,
+  view: DeviceView | undefined,
+  interaction: DeviceReport['interaction'],
+) {
+  if (!view) return undefined
+  const activeAt = interaction
+    ? Date.now()
+    : previous?.canvas.id === view.canvas.id
+      ? (previous?.activeAt ?? 0)
+      : 0
+  return { ...view, activeAt }
+}
+
+function mergeViews(devices: Map<string, DeviceSummary>, streams: Iterable<Stream>) {
+  for (const { deviceId, view } of streams) {
+    if (!deviceId || !view) continue
+    const device = devices.get(deviceId)
+    if (!device?.signedIn) continue
+    const index = device.views.findIndex((other) => other.canvas.id === view.canvas.id)
+    if (index < 0) device.views.push(view)
+    else if (view.activeAt >= device.views[index]!.activeAt) device.views[index] = view
   }
 }
