@@ -4,6 +4,7 @@ import { GhosttyTerminal } from './ghostty/terminal.ts'
 import type { CellData, FrameData } from './herdr/wire.ts'
 import {
   CastClock,
+  CastFrames,
   capState,
   castHeader,
   castLine,
@@ -155,4 +156,30 @@ test('a recording is near its cap within a tenth or a minute, and stops at it un
     capState({ ms: 241_000, bytes: 0 }, { maxSeconds: 300, maxBytes: 1000 }, false),
     'near',
   )
+})
+
+test('a grid the stream cannot take waits for it, and the newest wins', async () => {
+  const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  let accepts = false
+  const sent: string[] = []
+  const frames = new CastFrames(
+    { cols: 12, rows: 3 },
+    (_code, data) => sent.push(data),
+    () => accepts,
+  )
+  frames.show(screen(12, 3, 'first'))
+  frames.show(screen(12, 3, 'final'))
+  await delay(80)
+  assert.deepEqual(sent, [], 'nothing goes out while the stream cannot take it')
+  accepts = true
+  await delay(80)
+  assert.equal(sent.length, 1)
+  assert.match(sent[0]!, /final/u)
+  assert.doesNotMatch(sent[0]!, /first/u)
+  accepts = false
+  frames.show(screen(12, 3, 'dropped'))
+  frames.close()
+  accepts = true
+  await delay(80)
+  assert.equal(sent.length, 1, 'a closed stream shows nothing more')
 })

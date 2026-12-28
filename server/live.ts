@@ -133,6 +133,7 @@ class ProducerSocket {
     })
     socket.on('error', (reason) => this.opening.reject(reason))
     socket.on('close', () => {
+      this.frames.close()
       if (this.connected) onLost()
       else this.opening.reject(new Error('The socket closed before it opened'))
     })

@@ -219,7 +219,7 @@ export class CastFrames {
   constructor(
     size: { cols: number; rows: number },
     emit: (code: 'o' | 'r', data: string) => void,
-    /** Whether a frame may be sent now; one that may not is dropped. */
+    /** Whether a frame may be sent now; one that may not waits for the stream to take it. */
     accepts: () => boolean = () => true,
   ) {
     this.size = size
@@ -234,13 +234,17 @@ export class CastFrames {
     const wait = Math.max(0, FRAME_MS - (performance.now() - this.shownAt))
     this.timer = setTimeout(() => this.flush(), wait)
   }
-  /** Shows the newest grid now rather than when its frame is due. */
+  /** Shows the newest grid now rather than when its frame is due; one not taken now waits for the next try. */
   flush() {
     clearTimeout(this.timer)
     this.timer = undefined
+    if (!this.latest) return
+    if (!this.accepts()) {
+      this.timer = setTimeout(() => this.flush(), FRAME_MS)
+      return
+    }
     const grid = this.latest
     this.latest = undefined
-    if (!grid || !this.accepts()) return
     this.shownAt = performance.now()
     if (grid.width !== this.size.cols || grid.height !== this.size.rows) {
       this.size = { cols: grid.width, rows: grid.height }
@@ -253,6 +257,12 @@ export class CastFrames {
   /** Shows the whole screen again, for a segment that starts from nothing. */
   restart() {
     if (this.scene) this.emit('o', frameOutput(this.scene))
+  }
+  /** Nothing more will be shown on this stream. */
+  close() {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    this.latest = undefined
   }
 }
 
