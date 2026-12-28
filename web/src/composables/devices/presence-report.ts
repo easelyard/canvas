@@ -18,32 +18,41 @@ export function usePresenceReport(scene: CanvasScene) {
       (!!pipNode.value || (workspace.pageVisible && !shell.featurePage)) &&
       scene.session.authenticated,
   )
+  function pipName(pip: NonNullable<typeof pipNode.value>) {
+    if (pip.type === 'note') return pip.title
+    if (pip.type === 'asset') return pip.asset.name
+    return workspace.terminalFor(pip.id)?.window.name
+  }
+  function shownCard(id: string, kind: string | undefined, name: string | undefined) {
+    if (!id || !kind || !['terminal', 'note', 'asset'].includes(kind)) return undefined
+    return { id, kind: kind as 'terminal' | 'note' | 'asset', name: name?.slice(0, 500) }
+  }
+  function shownCanvas(source: string | undefined, canvas: string) {
+    return source
+      ? { id: source, name: workspace.canvasName(source) }
+      : { id: canvas, name: scene.name.value }
+  }
+  const shownId = (pip: { id: string } | undefined, page: string | undefined) =>
+    pip?.id || focus.node.value?.id || (paging.active.value ? page : selected.value)
+  const shownCamera = (
+    camera: ReturnType<CanvasScene['camera']['location']>['camera'],
+    pip: unknown,
+  ) => (scene.custom.value && !focus.maximized.value && !pip ? camera : undefined)
   function current(): DeviceReport['view'] {
     const area = paging.frame()
     if (!area || !route.current()) return null
     const { canvas, camera, page } = scene.camera.location()
     const pip = pipNode.value
-    const id = pip?.id || focus.node.value?.id || (paging.active.value ? page : selected.value)
+    const id = shownId(pip, page)
     const node = pip ? undefined : scene.nodes.find(id)
     const kind = pip?.type ?? node?.type ?? focus.node.value?.type
     const source = pip && scene.pip.current.value?.source
-    const name = pip
-      ? pip.type === 'note'
-        ? pip.title
-        : pip.type === 'asset'
-          ? pip.asset.name
-          : workspace.terminalFor(pip.id)?.window.name
-      : node && cardName(node)
+    const name = pip ? pipName(pip) : node && cardName(node)
     return {
-      canvas: source
-        ? { id: source, name: workspace.canvasName(source) }
-        : { id: canvas, name: scene.name.value },
-      camera: scene.custom.value && !focus.maximized.value && !pip ? camera : undefined,
+      canvas: shownCanvas(source, canvas),
+      camera: shownCamera(camera, pip),
       ...area,
-      card:
-        id && (kind === 'terminal' || kind === 'note' || kind === 'asset')
-          ? { id, kind, name: name?.slice(0, 500) }
-          : undefined,
+      card: shownCard(id, kind, name),
     }
   }
 
