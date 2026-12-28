@@ -7,7 +7,10 @@ import { notificationTarget } from '../../../utils/notifications/notification-mo
 import { windowAutomation } from '../../terminal/window-automation.ts'
 import { capturedApp } from '../../terminal/capture.ts'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
-import { resolveAssetPushAction } from '../../../utils/files/asset-push-target.ts'
+import {
+  resolveAssetPushAction,
+  type AssetPushAction,
+} from '../../../utils/files/asset-push-target.ts'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas.ts'
 import type { WindowTarget } from '../../../utils/workspace/completion-focus.ts'
 import type { CanvasNotification } from '../../../../../shared/notification.ts'
@@ -202,10 +205,8 @@ export function useWindowReveal(scene: CanvasScene) {
   async function openAssetPage(assetId: string) {
     await openFeaturePage('assets', assetId)
   }
-  /** Opens an Asset push notice in its focused/maximized terminal, or in the global Assets page. */
-  async function openAssetNotice(notice: CanvasNotification) {
-    if (!available.value) return
-    const context = apiContext()
+  /** The terminal an Asset push notice belongs to, maximized or on a canvas card. */
+  function assetTarget(notice: CanvasNotification) {
     const target = notice.terminalId ? { terminalId: notice.terminalId } : undefined
     const maximizedTerminal = scene.focus.terminal.value
     const canvasCard =
@@ -217,6 +218,33 @@ export function useWindowReveal(scene: CanvasScene) {
       : canvasCard?.type === 'terminal' && canvasCard.data.closed
     const terminalCanShowAssets =
       !!target && !terminalClosed && !capturedApp(target.terminalId)?.visible
+    return { target, maximizedTerminal, canvasCard, terminalCanShowAssets }
+  }
+  async function showTerminalAssets(
+    action: Extract<AssetPushAction, { kind: 'terminal-dropdown' }>,
+    canvasCard: GraphNode | undefined,
+    context: ReturnType<typeof apiContext>,
+  ) {
+    shell.settingsOpen = false
+    shell.closePanels()
+    if (action.mode === 'canvas' && canvasCard) {
+      const started = ++intent
+      if (!cardInView(canvasCard.id) && !(await scene.camera.show(canvasCard))) return
+      if (
+        !isCurrentApi(context) ||
+        started !== intent ||
+        scene.focus.maximized.value ||
+        shell.featurePage
+      )
+        return
+    }
+    terminalAssets.value = action
+  }
+  /** Opens an Asset push notice in its focused/maximized terminal, or in the global Assets page. */
+  async function openAssetNotice(notice: CanvasNotification) {
+    if (!available.value) return
+    const context = apiContext()
+    const { maximizedTerminal, canvasCard, terminalCanShowAssets } = assetTarget(notice)
     const action = resolveAssetPushAction({
       assetsEnabled: scene.view.features.includes('assets'),
       notice,
@@ -231,23 +259,7 @@ export function useWindowReveal(scene: CanvasScene) {
       terminalCanShowAssets,
     })
     if (action.kind === 'ignore') return
-    if (action.kind === 'terminal-dropdown') {
-      shell.settingsOpen = false
-      shell.closePanels()
-      if (action.mode === 'canvas' && canvasCard) {
-        const started = ++intent
-        if (!cardInView(canvasCard.id) && !(await scene.camera.show(canvasCard))) return
-        if (
-          !isCurrentApi(context) ||
-          started !== intent ||
-          scene.focus.maximized.value ||
-          shell.featurePage
-        )
-          return
-      }
-      terminalAssets.value = action
-      return
-    }
+    if (action.kind === 'terminal-dropdown') return showTerminalAssets(action, canvasCard, context)
     await openFeaturePage('assets', action.assetId, { fromNotice: true })
   }
   /** Opens any notification: an Asset push, an Automation session, or a terminal window. */

@@ -16,7 +16,7 @@ export interface AssetPushContext {
   terminalCanShowAssets: boolean
 }
 
-type AssetPushAction =
+export type AssetPushAction =
   | { kind: 'ignore' }
   | {
       kind: 'terminal-dropdown'
