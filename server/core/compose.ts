@@ -13,6 +13,7 @@ import type {
   PaneSurfaceFrame,
   PaneSurfacePane,
   PaneSurfaceSplit,
+  SurfaceRect,
 } from '../herdr/wire.ts'
 import { CORE_CELL } from './input.ts'
 import type { CoreTerminal, projectTab } from './document.ts'
@@ -91,121 +92,165 @@ interface ComposedPane {
   revision: number
 }
 
-/** Paints a projected tab: each pane at its place, later ones over earlier ones. */
-export function composeWindow(
-  projection: ReturnType<typeof projectTab>,
-  attached: ReadonlyMap<string, ComposedPane>,
-  terminals: readonly CoreTerminal[],
-  focusedId: string | undefined,
+type Projection = ReturnType<typeof projectTab>
+type ProjectedPane = Projection['panes'][number]
+
+function forEachCell(rect: SurfaceRect, cols: number, visit: (index: number) => void) {
+  for (let y = rect.y; y < rect.y + rect.height; y++)
+    for (let x = rect.x; x < rect.x + rect.width; x++) visit(y * cols + x)
+}
+
+function fillRect(frame: FrameData, cols: number, rect: SurfaceRect, value: CellData) {
+  forEachCell(rect, cols, (index) => (frame.cells[index] = value))
+}
+
+/** What a pane whose terminal is not attached shows instead of a screen. */
+function unavailablePane(
+  frame: FrameData,
   cols: number,
-  rows: number,
-): Composition {
-  const frame: FrameData = {
-    cells: new Array<CellData>(cols * rows).fill(BLANK),
-    width: cols,
-    height: rows,
-    cursor: null,
-    hyperlinks: [],
-    graphics: Buffer.alloc(0),
+  projected: ProjectedPane,
+): PaneSurfacePane {
+  const rect = projected.rect
+  const message = projected.unsupported ? `[${projected.unsupported}]` : '[Terminal unavailable]'
+  fillRect(frame, cols, rect, BLANK)
+  for (let x = 0; x < Math.min(rect.width, message.length); x++)
+    frame.cells[rect.y * cols + rect.x + x] = cell(message[x]!)
+  return {
+    pane_id: projected.id,
+    content_revision: 0,
+    rect,
+    inner_rect: rect,
+    scrollbar_rect: null,
+    scroll: null,
+    focused: false,
+    mouse_reporting: false,
+    sgr_pixel_mouse: false,
+    alternate_screen_active: false,
+    pixel_width: 0,
+    pixel_height: 0,
   }
-  const panes: PaneSurfacePane[] = [],
-    owners = new Int32Array(frame.cells.length),
-    layers = projection.panes.map((pane) => pane.id)
-  const backgrounds = new Set<number | undefined>()
-  for (const split of projection.splits) {
-    const area = split.hit_rect
-    for (let y = area.y; y < area.y + area.height; y++)
-      for (let x = area.x; x < area.x + area.width; x++)
-        frame.cells[y * cols + x] = cell(split.direction === 'Horizontal' ? '│' : '─')
+}
+
+interface PaintedPane {
+  pane: PaneSurfacePane
+  cursor: FrameData['cursor']
+}
+
+type PaneScroll = PaneSurfacePane['scroll']
+
+/** The text area, scrollbar track and scroll metrics of a pane in its rectangle. */
+function paneGeometry(engine: GhosttyTerminal, rect: SurfaceRect, alternate: boolean) {
+  // A terminal that kept a wider grid than it was asked for shows it whole, without the bar.
+  const inner = {
+    ...rect,
+    width: Math.min(rect.width, Math.max(paneColumns(rect.width, alternate), engine.cols)),
   }
-  for (const [index, projected] of projection.panes.entries()) {
-    const rect = projected.rect,
-      pane = attached.get(projected.id),
-      terminal = terminals.find((terminal) => terminal.address === projected.terminal)
-    for (let y = rect.y; y < rect.y + rect.height; y++)
-      for (let x = rect.x; x < rect.x + rect.width; x++) owners[y * cols + x] = index + 1
-    if (!pane) {
-      const message = projected.unsupported
-        ? `[${projected.unsupported}]`
-        : '[Terminal unavailable]'
-      for (let y = rect.y; y < rect.y + rect.height; y++)
-        for (let x = rect.x; x < rect.x + rect.width; x++) frame.cells[y * cols + x] = BLANK
-      for (let x = 0; x < Math.min(rect.width, message.length); x++)
-        frame.cells[rect.y * cols + rect.x + x] = cell(message[x]!)
-      panes.push({
-        pane_id: projected.id,
-        content_revision: 0,
-        rect,
-        inner_rect: rect,
-        scrollbar_rect: null,
-        scroll: null,
-        focused: false,
-        mouse_reporting: false,
-        sgr_pixel_mouse: false,
-        alternate_screen_active: false,
-        pixel_width: 0,
-        pixel_height: 0,
-      })
-      continue
-    }
-    const engine = pane.engine,
-      lines = engine.read(),
-      cursor = engine.cursor(),
-      alternate = engine.alternateScreen,
-      focused = projected.id === focusedId
-    // Where the program wrote nothing, the pane shows the background it set.
-    const background = engine.background,
-      empty =
-        background === undefined
-          ? BLANK
-          : { ...BLANK, bg: 0x2000000 | background, paneBackground: true as const }
-    backgrounds.add(background)
-    for (let y = rect.y; y < rect.y + rect.height; y++)
-      for (let x = rect.x; x < rect.x + rect.width; x++) frame.cells[y * cols + x] = empty
-    // A terminal that kept a wider grid than it was asked for shows it whole, without the bar.
-    const inner = {
-      ...rect,
-      width: Math.min(rect.width, Math.max(paneColumns(rect.width, alternate), engine.cols)),
-    }
-    const scroll = alternate
-      ? null
-      : {
-          offset_from_bottom: engine.scroll.max - engine.scroll.top,
-          max_offset_from_bottom: engine.scroll.max,
-          viewport_rows: engine.rows,
-        }
-    const track =
-      scroll?.max_offset_from_bottom && inner.width < rect.width
-        ? { ...rect, x: rect.x + inner.width, width: 1 }
-        : null
-    const linkIndexes = new Map<string, number>()
-    for (let y = 0; y < inner.height; y++) {
-      const line = lines[y]
-      for (let x = 0; x < inner.width; x++) {
-        let rendered = line?.cells[x] ?? empty
-        const uri = coreHyperlink(line?.links?.get(x))
-        if (uri) {
-          const link = linkIndexes.getOrInsertComputed(uri, () => frame.hyperlinks.push(uri) - 1)
-          rendered = { ...rendered, hyperlink: link }
-        }
-        frame.cells[(rect.y + y) * cols + rect.x + x] = rendered
+  const scroll: PaneScroll = alternate
+    ? null
+    : {
+        offset_from_bottom: engine.scroll.max - engine.scroll.top,
+        max_offset_from_bottom: engine.scroll.max,
+        viewport_rows: engine.rows,
       }
-    }
-    const bar = thumb({ scrollbar_rect: track, scroll })
-    if (track && bar) {
-      const look = focused ? SCROLLBAR.focused : SCROLLBAR.unfocused
-      for (let y = track.y; y < track.y + track.height; y++) {
-        const held = y >= bar.top && y < bar.top + bar.length
-        frame.cells[y * cols + track.x] = {
-          ...cell(held ? look.symbol : '▕'),
-          fg: held ? look.thumb : look.track,
-          bg: empty.bg,
-        }
+  const track =
+    scroll?.max_offset_from_bottom && inner.width < rect.width
+      ? { ...rect, x: rect.x + inner.width, width: 1 }
+      : null
+  return { inner, scroll, track }
+}
+
+function paintLines(
+  frame: FrameData,
+  cols: number,
+  rect: SurfaceRect,
+  inner: SurfaceRect,
+  lines: ReturnType<GhosttyTerminal['read']>,
+  empty: CellData,
+) {
+  const linkIndexes = new Map<string, number>()
+  for (let y = 0; y < inner.height; y++) {
+    const line = lines[y]
+    for (let x = 0; x < inner.width; x++) {
+      let rendered = line?.cells[x] ?? empty
+      const uri = coreHyperlink(line?.links?.get(x))
+      if (uri) {
+        const link = linkIndexes.getOrInsertComputed(uri, () => frame.hyperlinks.push(uri) - 1)
+        rendered = { ...rendered, hyperlink: link }
       }
+      frame.cells[(rect.y + y) * cols + rect.x + x] = rendered
     }
-    panes.push({
+  }
+}
+
+function paintScrollbar(
+  frame: FrameData,
+  cols: number,
+  track: SurfaceRect | null,
+  scroll: PaneScroll,
+  empty: CellData,
+  focused: boolean,
+) {
+  if (!track) return
+  const bar = thumb({ scrollbar_rect: track, scroll })
+  if (!bar) return
+  const look = focused ? SCROLLBAR.focused : SCROLLBAR.unfocused
+  for (let y = track.y; y < track.y + track.height; y++) {
+    const held = y >= bar.top && y < bar.top + bar.length
+    frame.cells[y * cols + track.x] = {
+      ...cell(held ? look.symbol : '▕'),
+      fg: held ? look.thumb : look.track,
+      bg: empty.bg,
+    }
+  }
+}
+
+/** The engine has no cursor to show while its viewport is scrolled away from it. */
+function paneCursor(
+  focused: boolean,
+  cursor: ReturnType<GhosttyTerminal['cursor']>,
+  rect: SurfaceRect,
+  inner: SurfaceRect,
+  terminal: CoreTerminal | undefined,
+): FrameData['cursor'] {
+  if (!focused || !cursor || cursor.x >= inner.width || cursor.y >= inner.height) return null
+  return {
+    x: rect.x + cursor.x,
+    y: rect.y + cursor.y,
+    visible: cursor.visible && terminal?.state === 'live',
+    shape: cursor.shape,
+  }
+}
+
+/** Paints one attached pane's screen, scrollbar and cursor into the grid. */
+function paintPane(
+  frame: FrameData,
+  cols: number,
+  projected: ProjectedPane,
+  composed: ComposedPane,
+  terminal: CoreTerminal | undefined,
+  focused: boolean,
+  backgrounds: Set<number | undefined>,
+): PaintedPane {
+  const rect = projected.rect,
+    engine = composed.engine,
+    lines = engine.read(),
+    cursor = engine.cursor(),
+    alternate = engine.alternateScreen
+  // Where the program wrote nothing, the pane shows the background it set.
+  const background = engine.background,
+    empty =
+      background === undefined
+        ? BLANK
+        : { ...BLANK, bg: 0x2000000 | background, paneBackground: true as const }
+  backgrounds.add(background)
+  fillRect(frame, cols, rect, empty)
+  const { inner, scroll, track } = paneGeometry(engine, rect, alternate)
+  paintLines(frame, cols, rect, inner, lines, empty)
+  paintScrollbar(frame, cols, track, scroll, empty, focused)
+  return {
+    pane: {
       pane_id: projected.id,
-      content_revision: pane.revision,
+      content_revision: composed.revision,
       rect,
       inner_rect: inner,
       scrollbar_rect: track,
@@ -216,18 +261,13 @@ export function composeWindow(
       alternate_screen_active: alternate,
       pixel_width: inner.width * CORE_CELL.width,
       pixel_height: inner.height * CORE_CELL.height,
-    })
-    // The engine has no cursor to show while its viewport is scrolled away from it.
-    if (focused && cursor && cursor.x < inner.width && cursor.y < inner.height)
-      frame.cursor = {
-        x: rect.x + cursor.x,
-        y: rect.y + cursor.y,
-        visible: cursor.visible && terminal?.state === 'live',
-        shape: cursor.shape,
-      }
+    },
+    cursor: paneCursor(focused, cursor, rect, inner, terminal),
   }
-  // A wide glyph is indivisible. Do not let a covered lead/continuation
-  // make the renderer skip a different pane's first visible cell.
+}
+
+/** A wide glyph is indivisible: a covered half must not make the renderer skip another pane's cell. */
+function repairContinuations(frame: FrameData, owners: Int32Array, cols: number, rows: number) {
   for (let y = 0; y < rows; y++) {
     let continuation = 0,
       owner = 0
@@ -251,6 +291,53 @@ export function composeWindow(
       }
     }
   }
+}
+
+/** Paints a projected tab: each pane at its place, later ones over earlier ones. */
+export function composeWindow(
+  projection: Projection,
+  attached: ReadonlyMap<string, ComposedPane>,
+  terminals: readonly CoreTerminal[],
+  focusedId: string | undefined,
+  cols: number,
+  rows: number,
+): Composition {
+  const frame: FrameData = {
+    cells: new Array<CellData>(cols * rows).fill(BLANK),
+    width: cols,
+    height: rows,
+    cursor: null,
+    hyperlinks: [],
+    graphics: Buffer.alloc(0),
+  }
+  const panes: PaneSurfacePane[] = [],
+    owners = new Int32Array(frame.cells.length),
+    layers = projection.panes.map((pane) => pane.id)
+  const backgrounds = new Set<number | undefined>()
+  for (const split of projection.splits)
+    fillRect(frame, cols, split.hit_rect, cell(split.direction === 'Horizontal' ? '│' : '─'))
+  for (const [index, projected] of projection.panes.entries()) {
+    const rect = projected.rect,
+      pane = attached.get(projected.id),
+      terminal = terminals.find((terminal) => terminal.address === projected.terminal)
+    forEachCell(rect, cols, (cellIndex) => (owners[cellIndex] = index + 1))
+    if (!pane) {
+      panes.push(unavailablePane(frame, cols, projected))
+      continue
+    }
+    const painted = paintPane(
+      frame,
+      cols,
+      projected,
+      pane,
+      terminal,
+      projected.id === focusedId,
+      backgrounds,
+    )
+    panes.push(painted.pane)
+    if (painted.cursor) frame.cursor = painted.cursor
+  }
+  repairContinuations(frame, owners, cols, rows)
   if (
     frame.cursor &&
     owners[frame.cursor.y * cols + frame.cursor.x] !== layers.indexOf(focusedId || '') + 1
@@ -286,6 +373,65 @@ export function markSelection(composition: Composition, selection: ScreenSelecti
   return { ...frame, cells }
 }
 
+function selectionPoint(value: unknown, cols: number, maxRow: number) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('row' in value) ||
+    !('col' in value) ||
+    !Number.isSafeInteger(value.row) ||
+    !Number.isSafeInteger(value.col)
+  )
+    throw new Error('Invalid selection coordinates')
+  return {
+    row: Math.max(0, Math.min(maxRow, Number(value.row))),
+    col: Math.max(0, Math.min(cols - 1, Number(value.col))),
+  }
+}
+
+/** Whether any cell of a wide glyph is covered by another pane in the composition. */
+function coveredBy(
+  composition: Composition,
+  rect: SurfaceRect,
+  row: number,
+  col: number,
+  width: number,
+  owner: number,
+) {
+  for (let offset = 0; offset < width; offset++) {
+    if (
+      col + offset >= rect.width ||
+      composition.owners[(rect.y + row) * composition.frame.width + rect.x + col + offset] !== owner
+    )
+      return true
+  }
+  return false
+}
+
+function selectionRow(
+  engine: GhosttyTerminal,
+  row: number,
+  range: { from: number; to: number },
+  composition: Composition | undefined,
+  rect: SurfaceRect | undefined,
+  top: number,
+  owner: number,
+) {
+  const line = engine.line(row)
+  let part = ''
+  for (let col = range.from; col <= range.to; col++) {
+    const cell = line?.cells[col],
+      width = cell?.width ?? 1
+    if (width === 0) continue
+    const covered =
+      composition && rect && row >= top && row < top + rect.height
+        ? coveredBy(composition, rect, row - top, col, width, owner)
+        : false
+    part += covered || cell?.invisible ? ' '.repeat(width) : (cell?.text ?? ' ')
+  }
+  return { part, wrapped: line?.wrapped === true }
+}
+
 /**
  * The text between two points of a pane's history, with soft wraps joined. Cells another pane
  * covers in the composition read as spaces, so nothing is copied through an overlay.
@@ -298,24 +444,10 @@ export function selectionText(
   composition: Composition | undefined,
 ): string {
   const cols = engine.cols,
-    scroll = engine.scroll
-  const point = (value: unknown) => {
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      !('row' in value) ||
-      !('col' in value) ||
-      !Number.isSafeInteger(value.row) ||
-      !Number.isSafeInteger(value.col)
-    )
-      throw new Error('Invalid selection coordinates')
-    return {
-      row: Math.max(0, Math.min(scroll.max + engine.rows - 1, Number(value.row))),
-      col: Math.max(0, Math.min(cols - 1, Number(value.col))),
-    }
-  }
-  let start = point(anchor),
-    end = point(cursor)
+    scroll = engine.scroll,
+    maxRow = scroll.max + engine.rows - 1
+  let start = selectionPoint(anchor, cols, maxRow),
+    end = selectionPoint(cursor, cols, maxRow)
   if (start.row > end.row || (start.row === end.row && start.col > end.col))
     [start, end] = [end, start]
   if ((end.row - start.row + 1) * cols > 1_000_000) throw new Error('Selection is too large')
@@ -324,32 +456,16 @@ export function selectionText(
     owner = (composition?.layers.indexOf(paneId) ?? -1) + 1
   const lines: string[] = []
   for (let row = start.row; row <= end.row; row++) {
-    const line = engine.line(row)
-    let part = ''
-    for (
-      let col = row === start.row ? start.col : 0;
-      col <= (row === end.row ? end.col : cols - 1);
-      col++
-    ) {
-      const cell = line?.cells[col],
-        width = cell?.width ?? 1
-      if (width === 0) continue
-      let covered = false
-      if (composition && rect && row >= top && row < top + rect.height)
-        for (let offset = 0; offset < width; offset++) {
-          if (
-            col + offset >= rect.width ||
-            composition.owners[
-              (rect.y + row - top) * composition.frame.width + rect.x + col + offset
-            ] !== owner
-          ) {
-            covered = true
-            break
-          }
-        }
-      part += covered || cell?.invisible ? ' '.repeat(width) : (cell?.text ?? ' ')
-    }
-    if (row === start.row || !line?.wrapped) lines.push(part)
+    const { part, wrapped } = selectionRow(
+      engine,
+      row,
+      { from: row === start.row ? start.col : 0, to: row === end.row ? end.col : cols - 1 },
+      composition,
+      rect,
+      top,
+      owner,
+    )
+    if (row === start.row || !wrapped) lines.push(part)
     else lines[lines.length - 1] += part
   }
   return lines.map((line) => line.replace(/ +$/u, '')).join('\n')
