@@ -62,6 +62,12 @@ test('script, credentialed and file-relative URLs cannot become active preview l
   assert.match(html, /relative/u)
 })
 
+test('a rejected image is replaced by its alt text', async () => {
+  const { html } = await render('![figure](./picture.png)')
+  assert.doesNotMatch(html, /<img\b/u)
+  assert.match(html, /figure/u)
+})
+
 test('source documents resolve adjacent resources within their root and preserve exact encoded names', async () => {
   const root = `https://canvas.test/prefix/api/capture/${'x'.repeat(43)}/`
   const tree = await parseFileMarkdown(

@@ -293,35 +293,7 @@ export class TerminalChannels {
   }
   private receive(data: unknown) {
     if (data instanceof ArrayBuffer) {
-      // Unsigned LEB128 integers precede the cell message: the channel, the view's ack, the
-      // stamp, and the server's clock when the channel is timed.
-      const message = new Uint8Array(data)
-      let at = 0
-      const integer = () => {
-        let value = 0
-        for (let shift = 0; shift < 8 && at < message.length; shift++) {
-          const byte = message[at++]!
-          value += (byte & 0x7f) * 2 ** (7 * shift)
-          if (byte < 0x80) return value
-        }
-        return undefined
-      }
-      const [channel, ack, got, bytes, since] = [
-        integer(),
-        integer(),
-        integer(),
-        integer(),
-        integer(),
-      ]
-      if (since === undefined) return
-      const target = this.channels.get(channel!)
-      const sentAt = target?.timed ? integer() : undefined
-      this.stamped({ got: got!, bytes: bytes!, since }, sentAt)
-      if (!target || (target.timed && sentAt === undefined)) return
-      if (logging())
-        log('receive', { socket: this.name, w: target.w, bytes: message.length, sentAt })
-      target.view.acknowledged(ack)
-      target.events.cells(message.subarray(at))
+      this.receiveCells(new Uint8Array(data))
       return
     }
     let message: Record<string, unknown>
@@ -333,18 +305,54 @@ export class TerminalChannels {
     if (!message || typeof message !== 'object') return
     const sentAt = typeof message.sentAt === 'number' ? message.sentAt : undefined
     this.stamped(stampOf(message), sentAt)
-    if (message.type === 'hello') {
-      if (typeof message.socket === 'string') this.name = logIdentifier(message.socket)
-      const version = typeof message.version === 'string' ? message.version : undefined,
-        revision = typeof message.revision === 'string' ? message.revision : undefined
-      sawServer({ version, revision })
-      log('socket', {
-        socket: this.name,
-        version: version === undefined ? undefined : logIdentifier(version),
-        revision: revision === undefined ? undefined : logIdentifier(revision),
-      })
-      return
+    if (message.type === 'hello') return this.receiveHello(message)
+    this.receiveMessage(message, sentAt, String(data).length)
+  }
+  private receiveCells(message: Uint8Array) {
+    // Unsigned LEB128 integers precede the cell message: the channel, the view's ack, the
+    // stamp, and the server's clock when the channel is timed.
+    let at = 0
+    const integer = () => {
+      let value = 0
+      for (let shift = 0; shift < 8 && at < message.length; shift++) {
+        const byte = message[at++]!
+        value += (byte & 0x7f) * 2 ** (7 * shift)
+        if (byte < 0x80) return value
+      }
+      return undefined
     }
+    const [channel, ack, got, bytes, since] = [
+      integer(),
+      integer(),
+      integer(),
+      integer(),
+      integer(),
+    ]
+    if (since === undefined) return
+    const target = this.channels.get(channel!)
+    const sentAt = target?.timed ? integer() : undefined
+    this.stamped({ got: got!, bytes: bytes!, since }, sentAt)
+    if (!target || (target.timed && sentAt === undefined)) return
+    if (logging()) log('receive', { socket: this.name, w: target.w, bytes: message.length, sentAt })
+    target.view.acknowledged(ack)
+    target.events.cells(message.subarray(at))
+  }
+  private receiveHello(message: Record<string, unknown>) {
+    if (typeof message.socket === 'string') this.name = logIdentifier(message.socket)
+    const version = typeof message.version === 'string' ? message.version : undefined,
+      revision = typeof message.revision === 'string' ? message.revision : undefined
+    sawServer({ version, revision })
+    log('socket', {
+      socket: this.name,
+      version: version === undefined ? undefined : logIdentifier(version),
+      revision: revision === undefined ? undefined : logIdentifier(revision),
+    })
+  }
+  private receiveMessage(
+    message: Record<string, unknown>,
+    sentAt: number | undefined,
+    size: number,
+  ) {
     const channel = message.channel
     if (typeof channel !== 'number') return
     const target = this.channels.get(channel)
@@ -354,7 +362,7 @@ export class TerminalChannels {
         socket: this.name,
         w: target.w,
         type: logType(message.type),
-        bytes: String(data).length,
+        bytes: size,
         sentAt,
       })
     if (message.type === 'resume') {

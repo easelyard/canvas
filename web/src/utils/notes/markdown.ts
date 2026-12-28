@@ -1,4 +1,10 @@
-import { createMarkdownParser, type ComarkPlugin, type MarkdownExitPlugin } from 'comark'
+import {
+  createMarkdownParser,
+  type ComarkPlugin,
+  type ElementNode,
+  type CommentNode,
+  type MarkdownExitPlugin,
+} from 'comark'
 import { highlightMarkdown } from '../../../../shared/highlight/markdown.ts'
 import math from '@comark/plugin-katex'
 import security from 'comark/plugins/security'
@@ -20,6 +26,51 @@ const pandocInlineMath: MarkdownExitPlugin = (md) =>
     return true
   })
 
+type LinkElement = ElementNode | CommentNode
+
+function linkUrl(
+  resources: MarkdownResources | undefined,
+  node: LinkElement,
+  value: string,
+): URL | undefined {
+  try {
+    if (!resources) return new URL(value)
+    const root = new URL(resources.root),
+      base = new URL(resources.document)
+    const url =
+      value.startsWith('/') && !value.startsWith('//')
+        ? new URL(value.slice(1), root)
+        : new URL(value, base)
+    const local = url.origin === root.origin && url.pathname.startsWith(root.pathname)
+    if ((url.origin === root.origin && !local) || (node[0] === 'img' && !local)) return undefined
+    return url
+  } catch {
+    /* Uploaded files have no source directory. */
+    return undefined
+  }
+}
+
+function rewriteLink(resources: MarkdownResources | undefined, node: LinkElement) {
+  const key = node[0] === 'a' ? 'href' : 'src'
+  const value = String(node[1][key] || '')
+  if (resources && node[0] === 'a' && value.startsWith('#')) {
+    node[1].target = '_self'
+    return
+  }
+  const url = linkUrl(resources, node, value)
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    if (node[0] === 'img') return String(node[1].alt || '')
+    delete node[1].href
+    return
+  }
+  node[1][key] = url.href
+  node[1].referrerpolicy = 'no-referrer'
+  if (node[0] === 'a') {
+    node[1].target = resources && url.origin === new URL(resources.root).origin ? '_self' : '_blank'
+    node[1].rel = 'noopener noreferrer'
+  } else node[1].zoom = false
+}
+
 function links(resources?: MarkdownResources): ComarkPlugin {
   return {
     name: 'canvas-file-links',
@@ -29,40 +80,7 @@ function links(resources?: MarkdownResources): ComarkPlugin {
         (node) => Array.isArray(node) && (node[0] === 'a' || node[0] === 'img'),
         (node) => {
           if (!Array.isArray(node)) return
-          const key = node[0] === 'a' ? 'href' : 'src'
-          let url: URL | undefined
-          const value = String(node[1][key] || '')
-          if (resources && node[0] === 'a' && value.startsWith('#')) {
-            node[1].target = '_self'
-            return
-          }
-          try {
-            if (resources) {
-              const root = new URL(resources.root),
-                base = new URL(resources.document)
-              url =
-                value.startsWith('/') && !value.startsWith('//')
-                  ? new URL(value.slice(1), root)
-                  : new URL(value, base)
-              const local = url.origin === root.origin && url.pathname.startsWith(root.pathname)
-              if ((url.origin === root.origin && !local) || (node[0] === 'img' && !local))
-                url = undefined
-            } else url = new URL(value)
-          } catch {
-            /* Uploaded files have no source directory. */
-          }
-          if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-            if (node[0] === 'img') return String(node[1].alt || '')
-            delete node[1].href
-            return
-          }
-          node[1][key] = url.href
-          node[1].referrerpolicy = 'no-referrer'
-          if (node[0] === 'a') {
-            node[1].target =
-              resources && url.origin === new URL(resources.root).origin ? '_self' : '_blank'
-            node[1].rel = 'noopener noreferrer'
-          } else node[1].zoom = false
+          return rewriteLink(resources, node)
         },
       )
     },
