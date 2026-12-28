@@ -34,6 +34,47 @@ export type ReadMedia = (
 // so the URL itself is the grant. Every open sweeps the expired ones, which is the whole bound.
 const lifetime = 10 * 60_000
 
+function mediaHeaders(media: DownloadResponse, origins: ReadonlySet<string>) {
+  const headers = new Headers(media.headers)
+  headers.set('Cache-Control', 'private, no-store')
+  headers.set('Referrer-Policy', 'no-referrer')
+  headers.set('X-Content-Type-Options', 'nosniff')
+  headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
+  const pdf = headers.get('Content-Type')?.split(';')[0] === 'application/pdf'
+  headers.set(
+    'Content-Security-Policy',
+    `default-src 'none'; ${pdf ? '' : 'sandbox; '}frame-ancestors 'self' ${[...origins].join(' ')}`.trim(),
+  )
+  headers.delete('X-Frame-Options')
+  return headers
+}
+
+function parseByteRange(range: string, size: number) {
+  const match = /^bytes=(\d*)-(\d*)$/u.exec(range)
+  let start = 0,
+    end = size - 1
+  if (match && (match[1] || match[2])) {
+    start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
+    end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
+  } else start = size
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size)
+    return undefined
+  return { start, end }
+}
+
+function applyRange(headers: Headers, range: string | undefined, size: number) {
+  if (!range) return { status: 200, start: 0, end: size - 1 }
+  const parsed = parseByteRange(range, size)
+  if (!parsed) {
+    headers.set('Content-Range', `bytes */${size}`)
+    headers.delete('Content-Length')
+    return undefined
+  }
+  headers.set('Content-Range', `bytes ${parsed.start}-${parsed.end}/${size}`)
+  headers.set('Content-Length', String(parsed.end - parsed.start + 1))
+  return { status: 206, ...parsed }
+}
+
 export class MediaTickets {
   private tickets = new Map<string, MediaTicket>()
   private readonly validSession
@@ -68,30 +109,24 @@ export class MediaTickets {
     return { url: `/api/media/${id}`, expiresAt }
   }
 
+  private live(ticket: MediaTicket) {
+    return ticket.expiresAt > this.now() && this.validSession(ticket.session)
+  }
+
   async open(id: string, method: string, range?: string): Promise<Response | undefined> {
     const ticket = this.tickets.get(id)
     if (!ticket) return
-    if (ticket.expiresAt <= this.now() || !this.validSession(ticket.session)) {
+    if (!this.live(ticket)) {
       this.tickets.delete(id)
       return
     }
     const media = await this.read(ticket.path, ticket.session, ticket.download)
     if (!media) return
-    if (ticket.expiresAt <= this.now() || !this.validSession(ticket.session)) {
+    if (!this.live(ticket)) {
       media.body.destroy()
       return
     }
-    const headers = new Headers(media.headers)
-    headers.set('Cache-Control', 'private, no-store')
-    headers.set('Referrer-Policy', 'no-referrer')
-    headers.set('X-Content-Type-Options', 'nosniff')
-    headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
-    const pdf = headers.get('Content-Type')?.split(';')[0] === 'application/pdf'
-    headers.set(
-      'Content-Security-Policy',
-      `default-src 'none'; ${pdf ? '' : 'sandbox; '}frame-ancestors 'self' ${[...this.origins].join(' ')}`.trim(),
-    )
-    headers.delete('X-Frame-Options')
+    const headers = mediaHeaders(media, this.origins)
     const length = headers.get('Content-Length')
     const size = length === null ? NaN : Number(length)
     if (!Number.isSafeInteger(size) || size < 0) {
@@ -99,30 +134,12 @@ export class MediaTickets {
       throw new Error('Invalid media length')
     }
     headers.set('Accept-Ranges', 'bytes')
-    let start = 0,
-      end = size - 1,
-      status = 200
-    if (range) {
-      const match = /^bytes=(\d*)-(\d*)$/u.exec(range)
-      if (match && (match[1] || match[2])) {
-        start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
-        end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
-      } else start = size
-      if (
-        !Number.isSafeInteger(start) ||
-        !Number.isSafeInteger(end) ||
-        start > end ||
-        start >= size
-      ) {
-        media.body.destroy()
-        headers.set('Content-Range', `bytes */${size}`)
-        headers.delete('Content-Length')
-        return new Response(null, { status: 416, headers })
-      }
-      status = 206
-      headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
-      headers.set('Content-Length', String(end - start + 1))
+    const applied = applyRange(headers, range, size)
+    if (!applied) {
+      media.body.destroy()
+      return new Response(null, { status: 416, headers })
     }
+    const { status, start, end } = applied
     if (method === 'HEAD') {
       media.body.destroy()
       return new Response(null, { status, headers })
@@ -131,7 +148,7 @@ export class MediaTickets {
       media.body.destroy()
       const body = await media.readRange(start, end)
       if (!body) return
-      if (ticket.expiresAt <= this.now() || !this.validSession(ticket.session)) {
+      if (!this.live(ticket)) {
         body.destroy()
         return
       }
