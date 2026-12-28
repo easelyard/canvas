@@ -53,9 +53,20 @@ export function forwardedHeaders(headers: IncomingHttpHeaders): OutgoingHttpHead
   )
 }
 
+/** Response headers that would change how the browser treats Canvas itself. */
+const ORIGIN = [
+  'set-cookie',
+  'clear-site-data',
+  'service-worker-allowed',
+  'strict-transport-security',
+  'nel',
+  'report-to',
+  'reporting-endpoints',
+]
+
 /** A service's headers as a browser may see them, less those the caller blocks. */
 export const returnedHeaders = (headers: IncomingHttpHeaders, blocked: readonly string[] = []) =>
-  without(headers, ['set-cookie', 'clear-site-data', 'service-worker-allowed', ...blocked])
+  without(headers, [...ORIGIN, ...blocked])
 
 /**
  * One HTTP request over one machine stream. The stream is a WebSocket duplex, not a net.Socket:
@@ -97,7 +108,13 @@ export async function proxyRequest(
       30_000,
     )
     upstream.once('response', (incoming) => {
-      response.writeHead(incoming.statusCode || 502, target.responseHeaders(incoming.headers))
+      const status = incoming.statusCode
+      if (!status || status < 100 || status > 999) {
+        incoming.destroy()
+        fail()
+        return
+      }
+      response.writeHead(status, target.responseHeaders(incoming.headers))
       incoming.once('error', () => response.destroy())
       incoming.pipe(response)
     })
