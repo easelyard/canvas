@@ -5,6 +5,7 @@ import { Events } from './channels.ts'
 import type { CompletionReads } from './completion-reads.ts'
 import type { RuntimeConnection } from './model.ts'
 import type { WindowTransport } from './transport.ts'
+import type { WindowMetadata } from '../shared/window-metadata.ts'
 
 /** A completion is one runtime's pane, the same pair every reader here names it by. */
 const completionKey = (runtimeId: string, paneId: string) => `${runtimeId}/${paneId}`
@@ -64,20 +65,26 @@ export class NotificationIntake implements Disposable {
     const snapshot = owner?.proc.completionSnapshot()
     if (owner && snapshot) {
       this.reads.observeSnapshot(connection, snapshot.windows, snapshot.state, owner)
-      if (this.boots.get(connection.id) !== snapshot.state.bootId) {
-        this.boots.set(connection.id, snapshot.state.bootId)
-        this.owners.set(connection.id, connection.connectionId)
-        for (const window of snapshot.windows)
-          for (const pane of window.panes) {
-            const token = this.reads.completion(connection, pane.id)?.completion || pane.completion
-            if (token) this.delivered.set(completionKey(connection.id, pane.id), token)
-          }
-      }
+      this.rememberBoot(connection, snapshot)
       this.flush(connection)
     } else if (!owner) {
       this.reads.disconnected(connection.id)
       this.boots.delete(connection.id)
     }
+  }
+  /** After a boot, everything already reported in its windows counts as delivered. */
+  private rememberBoot(
+    connection: RuntimeConnection,
+    snapshot: { windows: WindowMetadata[]; state: { bootId: string } },
+  ) {
+    if (this.boots.get(connection.id) === snapshot.state.bootId) return
+    this.boots.set(connection.id, snapshot.state.bootId)
+    this.owners.set(connection.id, connection.connectionId)
+    for (const window of snapshot.windows)
+      for (const pane of window.panes) {
+        const token = this.reads.completion(connection, pane.id)?.completion || pane.completion
+        if (token) this.delivered.set(completionKey(connection.id, pane.id), token)
+      }
   }
 
   /** A notice Canvas itself raises: an Asset arrived, a session began, a recording failed. */

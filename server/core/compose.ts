@@ -225,12 +225,15 @@ function paneCursor(
 function paintPane(
   frame: FrameData,
   cols: number,
-  projected: ProjectedPane,
-  composed: ComposedPane,
-  terminal: CoreTerminal | undefined,
-  focused: boolean,
-  backgrounds: Set<number | undefined>,
+  input: {
+    projected: ProjectedPane
+    composed: ComposedPane
+    terminal: CoreTerminal | undefined
+    focused: boolean
+    backgrounds: Set<number | undefined>
+  },
 ): PaintedPane {
+  const { projected, composed, terminal, focused, backgrounds } = input
   const rect = projected.rect,
     engine = composed.engine,
     lines = engine.read(),
@@ -325,15 +328,13 @@ export function composeWindow(
       panes.push(unavailablePane(frame, cols, projected))
       continue
     }
-    const painted = paintPane(
-      frame,
-      cols,
+    const painted = paintPane(frame, cols, {
       projected,
-      pane,
+      composed: pane,
       terminal,
-      projected.id === focusedId,
+      focused: projected.id === focusedId,
       backgrounds,
-    )
+    })
     panes.push(painted.pane)
     if (painted.cursor) frame.cursor = painted.cursor
   }
@@ -408,15 +409,20 @@ function coveredBy(
   return false
 }
 
+interface SelectionOverlay {
+  composition: Composition | undefined
+  rect: SurfaceRect | undefined
+  top: number
+  owner: number
+}
+
 function selectionRow(
   engine: GhosttyTerminal,
   row: number,
   range: { from: number; to: number },
-  composition: Composition | undefined,
-  rect: SurfaceRect | undefined,
-  top: number,
-  owner: number,
+  overlay: SelectionOverlay,
 ) {
+  const { composition, rect, top, owner } = overlay
   const line = engine.line(row)
   let part = ''
   for (let col = range.from; col <= range.to; col++) {
@@ -454,16 +460,14 @@ export function selectionText(
   const rect = composition?.panes.find((item) => item.pane_id === paneId)?.inner_rect
   const top = scroll.top,
     owner = (composition?.layers.indexOf(paneId) ?? -1) + 1
+  const overlay = { composition, rect, top, owner }
   const lines: string[] = []
   for (let row = start.row; row <= end.row; row++) {
     const { part, wrapped } = selectionRow(
       engine,
       row,
       { from: row === start.row ? start.col : 0, to: row === end.row ? end.col : cols - 1 },
-      composition,
-      rect,
-      top,
-      owner,
+      overlay,
     )
     if (row === start.row || !wrapped) lines.push(part)
     else lines[lines.length - 1] += part

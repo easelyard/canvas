@@ -35,13 +35,11 @@ test('a late maximize request cannot resize a held terminal but can after releas
       },
     ],
   })
-  const channel = new TerminalChannel(
-    { send() {} } as unknown as TerminalSocket,
-    1,
-    'view-one',
-    1,
-    false,
-  )
+  const channel = new TerminalChannel({ send() {} } as unknown as TerminalSocket, 1, {
+    view: 'view-one',
+    attempt: 1,
+    maximized: false,
+  })
   terminal.join(channel)
   const maximize = () =>
     channel.emit('message', { type: 'focus-resize-begin', token: 'resize', cols: 100, rows: 32 })

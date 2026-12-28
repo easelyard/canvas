@@ -138,6 +138,15 @@ export class TerminalSocket {
   }
 }
 
+export interface ChannelOptions {
+  view: string
+  attempt: number
+  maximized: boolean
+  timed?: boolean
+  names?: Record<string, ReturnType<typeof logIdentifier>>
+  paneBackground?: boolean
+}
+
 /** `readyState` is 1 while open and 3 after, as a socket's; `message` and `close` are emitted. */
 export class TerminalChannel extends EventEmitter<{
   message: [message: Record<string, unknown>]
@@ -164,17 +173,9 @@ export class TerminalChannel extends EventEmitter<{
   readonly names
   readonly paneBackground
 
-  constructor(
-    socket: TerminalSocket,
-    id: number,
-    view: string,
-    attempt: number,
-    maximized: boolean,
-    timed = false,
-    names: Record<string, ReturnType<typeof logIdentifier>> = {},
-    paneBackground = false,
-  ) {
+  constructor(socket: TerminalSocket, id: number, options: ChannelOptions) {
     super()
+    const { view, attempt, maximized, timed = false, names = {}, paneBackground = false } = options
     this.socket = socket
     this.id = id
     this.view = view
@@ -314,18 +315,14 @@ function openChannel(
     return
   }
   const names = { socket: socketName, w: logIdentifier(request.terminalId) },
-    maximized = message.maximized === true,
-    timed = message.timed === true,
-    opened = new TerminalChannel(
-      socket,
-      id,
-      request.view,
-      request.attempt,
-      maximized,
-      timed,
+    opened = new TerminalChannel(socket, id, {
+      view: request.view,
+      attempt: request.attempt,
+      maximized: message.maximized === true,
+      timed: message.timed === true,
       names,
-      message.paneBackground === true,
-    )
+      paneBackground: message.paneBackground === true,
+    })
   channels.set(id, opened)
   const line = {
     ...names,

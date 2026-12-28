@@ -186,18 +186,34 @@ export class CommandSockets {
         return endWithRefusal(socket, unavailable)
       return automation.serve(runtime, window, header, socket)
     }
-    await this.windowCommand(connection, socket, header, request, runtime, window, unavailable)
+    await this.windowCommand({
+      connection,
+      socket,
+      header,
+      request,
+      runtime,
+      window,
+      unavailable,
+    })
   }
 
-  private async windowCommand(
-    connection: Connection,
-    socket: Duplex,
-    header: Record<string, unknown>,
-    request: CommandRequest,
-    runtime: RuntimeConnection,
-    window: Origin['window'],
-    unavailable: Refusal | undefined,
-  ): Promise<void> {
+  private async windowCommand({
+    connection,
+    socket,
+    header,
+    request,
+    runtime,
+    window,
+    unavailable,
+  }: {
+    connection: Connection
+    socket: Duplex
+    header: Record<string, unknown>
+    request: CommandRequest
+    runtime: RuntimeConnection
+    window: Origin['window']
+    unavailable: Refusal | undefined
+  }): Promise<void> {
     const { browsers, captures, downloads, references } = this.services
     if (!window) return endWithRefusal(socket, unavailable ?? { reason: 'pane-not-found' })
     const recipient = await browsers.recipient(window.id)

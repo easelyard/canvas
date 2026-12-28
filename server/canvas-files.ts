@@ -6,12 +6,15 @@ import type { Store } from './state.ts'
 export async function receiveFile(
   store: Store,
   assets: AssetStore,
-  input: { filename: string; size: number },
-  context: AttachmentContext,
-  valid: () => boolean,
   request: Request,
-  session: string,
+  upload: {
+    input: { filename: string; size: number }
+    context: AttachmentContext
+    valid: () => boolean
+    session: string
+  },
 ) {
+  const { input, context, valid, session } = upload
   const controller = new AbortController(),
     reader = request.body?.getReader()
   const abort = () => {
@@ -25,25 +28,25 @@ export async function receiveFile(
   store.on('sessions', check)
   store.on('change', check)
   store.once('close', abort)
-  let upload: AttachmentUpload | undefined
+  let begun: AttachmentUpload | undefined
   try {
     if (request.signal.aborted) abort()
     check()
     controller.signal.throwIfAborted()
-    upload = await assets.begin(input)
+    begun = await assets.begin(input)
     while (reader) {
       controller.signal.throwIfAborted()
       const chunk = await reader.read()
       if (chunk.done) break
       check()
       controller.signal.throwIfAborted()
-      await upload.write(chunk.value)
+      await begun.write(chunk.value)
     }
     check()
     controller.signal.throwIfAborted()
-    return await upload.complete(context, controller.signal)
+    return await begun.complete(context, controller.signal)
   } catch (error) {
-    await upload?.abort()
+    await begun?.abort()
     throw error
   } finally {
     request.signal.removeEventListener('abort', abort)

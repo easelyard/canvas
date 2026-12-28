@@ -294,30 +294,33 @@ class CoreWindowClient implements WindowTransport {
   /** The panes of a new snapshot whose program has exited, asking the core where in doubt. */
   private async endedPanes(state: CoreSnapshot) {
     const ended: Array<{ id: string; terminal: string }> = []
-    for (const tab of state.document.spaces.flatMap((space) => space.tabs)) {
+    for (const tab of state.document.spaces.flatMap((space) => space.tabs))
       for (const pane of panes(tab)) {
-        if (!pane.terminal) continue
-        const terminal = state.terminals.find((item) => item.address === pane.terminal)
-        if (
-          terminal?.state === 'finished' &&
-          ['exited', 'killed'].includes(String(terminal.reason))
-        )
-          ended.push({ id: pane.id, terminal: pane.terminal })
-        else if (!terminal) {
-          // Missing from a snapshot is not an exit: layout and native facts
-          // have separate waterlines. Ask only whether the record is closed.
-          try {
-            const record = await this.options.rpc.call('terminal.get', { terminal: pane.terminal })
-            if (['exited', 'killed'].includes(String(record.reason)))
-              ended.push({ id: pane.id, terminal: pane.terminal })
-          } catch (error) {
-            if (error instanceof CoreRpcError && error.kind === 'not_found')
-              ended.push({ id: pane.id, terminal: pane.terminal })
-          }
-        }
+        const entry = await this.endedPane(pane, state)
+        if (entry) ended.push(entry)
       }
-    }
     return ended
+  }
+  /** One pane's ended terminal, or undefined while its program may still run. */
+  private async endedPane(
+    pane: ReturnType<typeof panes>[number],
+    state: CoreSnapshot,
+  ): Promise<{ id: string; terminal: string } | undefined> {
+    if (!pane.terminal) return
+    const terminal = pane.terminal
+    const entry = { id: pane.id, terminal }
+    const known = state.terminals.find((item) => item.address === terminal)
+    if (known?.state === 'finished' && ['exited', 'killed'].includes(String(known.reason)))
+      return entry
+    if (known) return
+    // Missing from a snapshot is not an exit: layout and native facts
+    // have separate waterlines. Ask only whether the record is closed.
+    try {
+      const record = await this.options.rpc.call('terminal.get', { terminal })
+      if (['exited', 'killed'].includes(String(record.reason))) return entry
+    } catch (error) {
+      if (error instanceof CoreRpcError && error.kind === 'not_found') return entry
+    }
   }
   /** Attaches a projected pane's terminal, unless the pane already shows it. */
   private async attachPane(

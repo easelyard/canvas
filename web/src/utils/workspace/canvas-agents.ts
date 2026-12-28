@@ -27,6 +27,27 @@ export function preferredPane(panes: readonly PaneSnapshot[]) {
   return best
 }
 
+function agentEntry(
+  listing: RuntimeSnapshot,
+  space: { name?: string },
+  window: TerminalSnapshot,
+  pane: PaneSnapshot,
+  masked?: (terminalId: string) => boolean,
+): CanvasAgent | undefined {
+  if (!pane.agent?.trim() && pane.status === 'unknown') return
+  const available = isReachable(listing)
+  return {
+    key: `${window.id}/${pane.id}`,
+    runtimeId: listing.id,
+    terminalId: window.id,
+    pane,
+    window,
+    context: [listing.name, space.name].filter(Boolean).join(' / '),
+    status: available && !masked?.(window.id) ? pane.status : 'unknown',
+    available,
+  }
+}
+
 /** Use the same displayed topology as the canvas dot; filtering never hides agents here. */
 export function canvasAgents(
   canvas: Canvas | undefined,
@@ -37,27 +58,18 @@ export function canvasAgents(
   const terminals =
     canvas && new Set(canvas.nodes.flatMap((node) => (node.type === 'terminal' ? [node.id] : [])))
   const agents = new Map<string, CanvasAgent>()
-  for (const listing of topology)
-    for (const space of listing.spaces)
-      for (const window of space.terminals) {
-        if (terminals && !terminals.has(window.id)) continue
-        for (const pane of window.panes) {
-          if (!pane.agent?.trim() && pane.status === 'unknown') continue
-          const key = `${window.id}/${pane.id}`
-          const available = isReachable(listing)
-          if (!agents.has(key))
-            agents.set(key, {
-              key,
-              runtimeId: listing.id,
-              terminalId: window.id,
-              pane,
-              window,
-              context: [listing.name, space.name].filter(Boolean).join(' / '),
-              status: available && !masked?.(window.id) ? pane.status : 'unknown',
-              available,
-            })
-        }
-      }
+  const windows = topology.flatMap((listing) =>
+    listing.spaces.flatMap((space) =>
+      space.terminals.map((window) => ({ listing, space, window })),
+    ),
+  )
+  for (const { listing, space, window } of windows) {
+    if (terminals && !terminals.has(window.id)) continue
+    for (const pane of window.panes) {
+      const entry = agentEntry(listing, space, window, pane, masked)
+      if (entry && !agents.has(entry.key)) agents.set(entry.key, entry)
+    }
+  }
   const result = [...agents.values()]
   return order === 'status'
     ? result.sort((a, b) => statusPriority[b.status] - statusPriority[a.status])

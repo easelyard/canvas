@@ -110,12 +110,18 @@ async function fixture(t: TestContext) {
   const send = async (id = 'send', offset = 0) => {
     const socket = new FakeSocket(),
       composer = store.contents.composer(target)!
-    await sendComposer(store, assets, uploads, target.terminalId, socket as never, 'fixture', {
-      id,
-      offset,
-      composer: composer.id,
-      version: composer.version,
-    })
+    await sendComposer(
+      store,
+      assets,
+      uploads,
+      { terminalId: target.terminalId, socket: socket as never, session: 'fixture' },
+      {
+        id,
+        offset,
+        composer: composer.id,
+        version: composer.version,
+      },
+    )
     return socket.messages
   }
   return {
@@ -237,9 +243,7 @@ test('a draft changed on another device or emptied is never sent', async (t) => 
     f.store,
     f.assets,
     new UploadService({} as TerminalManager, f.store),
-    f.target.terminalId,
-    socket as never,
-    'fixture',
+    { terminalId: f.target.terminalId, socket: socket as never, session: 'fixture' },
     { id: 'stale', composer: composer.id, version: composer.version, offset: 0 },
   )
   assert.equal(socket.messages.at(-1)?.state, 'failed')
@@ -311,12 +315,18 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
     },
   )
   t.after(() => uploads.closeAll())
-  await sendComposer(f.store, f.assets, uploads, f.target.terminalId, socket as never, 'fixture', {
-    id: 'race',
-    offset: 0,
-    composer: composer.id,
-    version: composer.version,
-  })
+  await sendComposer(
+    f.store,
+    f.assets,
+    uploads,
+    { terminalId: f.target.terminalId, socket: socket as never, session: 'fixture' },
+    {
+      id: 'race',
+      offset: 0,
+      composer: composer.id,
+      version: composer.version,
+    },
+  )
   assert.equal(socket.messages.at(-1)?.state, 'completed')
   assert.equal(f.pasted.length, 1)
   assert.equal(f.store.contents.composer(f.target)?.content, 'typed during delivery')

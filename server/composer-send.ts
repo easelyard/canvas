@@ -20,11 +20,10 @@ export async function sendComposer(
   store: Store,
   assets: AssetStore,
   uploads: UploadService,
-  terminalId: string,
-  socket: TerminalChannel,
-  session: string,
+  channel: { terminalId: string; socket: TerminalChannel; session: string },
   input: unknown,
 ) {
+  const { terminalId, socket, session } = channel
   const parsed = sendSchema.safeParse(input)
   const raw =
     input && typeof input === 'object' && 'id' in input && typeof input.id === 'string'

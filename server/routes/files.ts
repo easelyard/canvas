@@ -80,15 +80,12 @@ export const filesUploadApi = new Hono<AppEnv>()
     if (!store.canvases.hasNote(noteId)) return c.json({ error: 'Note not found' }, 404)
     const input = fileQuerySchema.parse(c.req.query())
     return c.json(
-      await receiveFile(
-        store,
-        assets,
+      await receiveFile(store, assets, c.req.raw, {
         input,
-        { noteId },
-        () => store.canvases.hasNote(noteId) && !store.automation.noteHeld(noteId),
-        c.req.raw,
-        c.var.session,
-      ),
+        context: { noteId },
+        valid: () => store.canvases.hasNote(noteId) && !store.automation.noteHeld(noteId),
+        session: c.var.session,
+      }),
       201,
     )
   })

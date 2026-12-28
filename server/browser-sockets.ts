@@ -128,12 +128,18 @@ export class BrowserSockets {
       } else if (type === 'composer-send') {
         const { composer, version, offset } = message
         if (current())
-          void sendComposer(store, assets, uploads, terminalId, channel, session, {
-            id,
-            composer,
-            version,
-            offset,
-          })
+          void sendComposer(
+            store,
+            assets,
+            uploads,
+            { terminalId, socket: channel, session },
+            {
+              id,
+              composer,
+              version,
+              offset,
+            },
+          )
       } else if (typeof id !== 'string') return
       else if (type === 'upload-cancel') uploads.cancel(channel, id)
       else if (type === 'upload-failed') uploads.failed(channel, id)

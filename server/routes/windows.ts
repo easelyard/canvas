@@ -279,15 +279,13 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
     if (!store.directory.find(target.terminalId)) return c.json({ error: 'Window not found' }, 404)
     const input = fileQuerySchema.parse(c.req.query())
     return c.json(
-      await receiveFile(
-        store,
-        assets,
+      await receiveFile(store, assets, c.req.raw, {
         input,
-        { composer: target },
-        () => !!store.directory.find(target.terminalId) && !store.automation.takeover(target),
-        c.req.raw,
-        c.var.session,
-      ),
+        context: { composer: target },
+        valid: () =>
+          !!store.directory.find(target.terminalId) && !store.automation.takeover(target),
+        session: c.var.session,
+      }),
       201,
     )
   },

@@ -91,36 +91,38 @@ function appendRow(lines: string[], wrapped: Set<number>, row: number, line: str
   else lines.push(text)
 }
 
-function readRow(
-  mirror: CellMirror,
-  pane: PaneMapPane,
-  row: number,
-  wrapped: Set<number>,
-  lines: string[],
-  links: ContentPane['links'],
-  coloured: string[],
-) {
+interface RowOutput {
+  wrapped: Set<number>
+  lines: string[]
+  links: ContentPane['links']
+  coloured: string[]
+}
+
+function readRow(mirror: CellMirror, pane: PaneMapPane, row: number, out: RowOutput) {
   const { rect } = pane
   const cells = rowCells(mirror, rect.y + row)
-  const state: RowBuilder = { line: '', runs: [{ colour: 0, text: '' }], links }
+  const state: RowBuilder = { line: '', runs: [{ colour: 0, text: '' }], links: out.links }
   for (let x = rect.x; x < Math.min(mirror.cols, rect.x + rect.width); x++) {
     const cell = visibleCell(cells, x, pane, row)
     if (cell) addCell(state, cell)
   }
-  if (state.link) links.push(state.link)
+  if (state.link) out.links.push(state.link)
   for (const { colour, text } of state.runs)
-    if (colour && /\S\s+\S/u.test(text)) coloured.push(text.trim())
-  appendRow(lines, wrapped, row, state.line)
+    if (colour && /\S\s+\S/u.test(text)) out.coloured.push(text.trim())
+  appendRow(out.lines, out.wrapped, row, state.line)
 }
 
 function readPane(mirror: CellMirror, pane: PaneMapPane): ContentPane {
   const { rect } = pane
-  const wrapped = new Set(pane.wrapped)
-  const lines: string[] = [],
-    links: ContentPane['links'] = [],
-    coloured: string[] = []
+  const out: RowOutput = {
+    wrapped: new Set(pane.wrapped),
+    lines: [],
+    links: [],
+    coloured: [],
+  }
   for (let row = 0; row < rect.height && rect.y + row < mirror.rows; row++)
-    readRow(mirror, pane, row, wrapped, lines, links, coloured)
+    readRow(mirror, pane, row, out)
+  const { lines, links, coloured } = out
   return {
     id: pane.id,
     name: pane.name,
