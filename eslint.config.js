@@ -23,6 +23,9 @@ export default defineConfigWithVueTs(
       'vue/require-default-prop': 'off',
       // Keep every function small enough to review at a glance.
       complexity: ['error', 20],
+      'max-depth': ['error', 4],
+      'max-lines-per-function': ['error', { max: 150, skipBlankLines: true, skipComments: true }],
+      'max-params': ['error', 6],
       // Use the current Vue shorthands: template refs, boolean props and v-model.
       'vue/prefer-use-template-ref': 'error',
       'vue/prefer-true-attribute-shorthand': 'error',
@@ -30,6 +33,12 @@ export default defineConfigWithVueTs(
       'vue/prefer-define-options': 'error',
       'vue/require-typed-ref': 'error',
     },
+  },
+  {
+    // Test bodies describe one long scenario.
+    name: 'canvas/tests',
+    files: ['**/*.test.ts', 'server/test-*.ts', 'server/test-*/**'],
+    rules: { 'max-lines-per-function': 'off' },
   },
   {
     name: 'canvas/browser',
