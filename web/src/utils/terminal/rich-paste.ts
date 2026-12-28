@@ -23,6 +23,17 @@ export interface RichPasteOptions {
   attachments: 'markdown' | 'path' | 'skip'
 }
 
+const isImage = (file: File) => file.type.startsWith('image/')
+
+function collector() {
+  const attachments: Attachment[] = []
+  const add = (attachment: Attachment, prefix?: string): ContentPart => ({
+    attachment: attachments.push(attachment) - 1,
+    prefix,
+  })
+  return { attachments, add }
+}
+
 /** Snapshot the original event synchronously; later clipboard reads may belong to another paste. */
 export function captureRichPaste(data: DataTransfer, editor = false): RichPaste | undefined {
   const html = cleanText(data.getData('text/html'))
@@ -31,51 +42,44 @@ export function captureRichPaste(data: DataTransfer, editor = false): RichPaste 
   if (selection.error === 'folders') return // The existing file handler rejects folders.
   const unreadable = selection.error === 'unreadable'
   const files = selection.files
-  const attachments: Attachment[] = []
-  const add = (attachment: Attachment, prefix?: string): ContentPart => ({
-    attachment: attachments.push(attachment) - 1,
-    prefix,
-  })
+  return html
+    ? htmlPaste(html, plain, files, unreadable, editor)
+    : plainPaste(plain, files, unreadable)
+}
 
-  if (!html) {
-    if (
-      (!files.length && !unreadable) ||
-      !substantiveText(
-        plain,
-        files.map((file) => file.name),
-      )
+function plainPaste(plain: string, files: File[], unreadable: boolean): RichPaste | undefined {
+  if (
+    (!files.length && !unreadable) ||
+    !substantiveText(
+      plain,
+      files.map((file) => file.name),
     )
-      return
-    const content: ContentPart[] = [plain]
-    for (const file of files) {
-      content.push(
-        add(
-          { name: file.name, file, image: file.type.startsWith('image/'), label: file.name },
-          content.length === 1 ? '\n\n' : '\n',
-        ),
-      )
-    }
-    if (unreadable) content.push(add({ name: 'file', image: false, label: 'file' }, '\n\n'))
-    return { markdown: content, plain: content, attachments, unresolved: unreadable }
+  )
+    return
+  const { attachments, add } = collector()
+  const content: ContentPart[] = [plain]
+  for (const file of files) {
+    content.push(
+      add(
+        { name: file.name, file, image: isImage(file), label: file.name },
+        content.length === 1 ? '\n\n' : '\n',
+      ),
+    )
   }
+  if (unreadable) content.push(add({ name: 'file', image: false, label: 'file' }, '\n\n'))
+  return { markdown: content, plain: content, attachments, unresolved: unreadable }
+}
 
-  // Template contents are inert. Never mount clipboard HTML or fetch its resource URLs.
-  const template = document.createElement('template')
-  template.innerHTML = html
-  const fragment = template.content
+function cleanTemplate(fragment: DocumentFragment) {
   fragment
     .querySelectorAll('script, style, meta, link, iframe, object, embed, title')
     .forEach((node) => node.remove())
   fragment.querySelectorAll('table').forEach((table) => {
     if (!table.rows.length) table.remove()
   })
-  const marker = `CANVASPASTE${Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16)).join('')}X`
-  const used = new Set<File>()
-  const embedded = new Map<string, File | undefined>()
-  const token = (attachment: Attachment) => {
-    const part = add(attachment) as { attachment: number }
-    return `${marker}${part.attachment}END`
-  }
+}
+
+function collectReferences(fragment: DocumentFragment) {
   const references = new Map<string, Set<string>>()
   for (const node of fragment.querySelectorAll('*')) {
     const source =
@@ -86,7 +90,15 @@ export function captureRichPaste(data: DataTransfer, editor = false): RichPaste 
     targets.add(source)
     references.set(name, targets)
   }
-  const resolve = (source: string, fallback: string) => {
+  return references
+}
+
+function resolver(
+  files: File[],
+  references: Map<string, Set<string>>,
+  embedded: Map<string, File | undefined>,
+) {
+  return (source: string, fallback: string) => {
     const name = fallback || sourceName(source)
     const matches = files.filter((file) => file.name === name)
     if (matches.length === 1 && (references.get(name)?.size || 0) <= 1) return matches[0]
@@ -95,24 +107,54 @@ export function captureRichPaste(data: DataTransfer, editor = false): RichPaste 
       return embedded.get(source)
     }
   }
+}
+
+function isImageTag(node: Element) {
+  const tag = node.localName.toLowerCase()
+  return (
+    tag === 'img' ||
+    tag === 'image' ||
+    tag === 'v:imagedata' ||
+    tag === 'imagedata' ||
+    (tag === 'input' && node.getAttribute('type')?.toLowerCase() === 'image')
+  )
+}
+
+function isFileLink(node: Element) {
+  const href = node.getAttribute('href') || ''
+  return (
+    node.localName.toLowerCase() === 'a' &&
+    (node.hasAttribute('download') || /^(?:file|cid|blob):/iu.test(href))
+  )
+}
+
+/** Turns HTML images and file links into tokens for the files they name. */
+function replaceEmbeddedFiles(
+  fragment: DocumentFragment,
+  files: File[],
+  html: string,
+  marker: string,
+  add: (attachment: Attachment, prefix?: string) => ContentPart,
+  used: Set<File>,
+): number {
+  const token = (attachment: Attachment) => {
+    const part = add(attachment) as { attachment: number }
+    return `${marker}${part.attachment}END`
+  }
+  const embedded = new Map<string, File | undefined>()
+  const resolve = resolver(files, collectReferences(fragment), embedded)
   let imageReferences = 0
   for (const node of fragment.querySelectorAll('*')) {
     if (!fragment.contains(node)) continue
-    const tag = node.localName.toLowerCase()
-    const image =
-      tag === 'img' ||
-      tag === 'image' ||
-      tag === 'v:imagedata' ||
-      tag === 'imagedata' ||
-      (tag === 'input' && node.getAttribute('type')?.toLowerCase() === 'image')
-    const href = node.getAttribute('href') || ''
-    const fileLink =
-      tag === 'a' && (node.hasAttribute('download') || /^(?:file|cid|blob):/iu.test(href))
-    if (!image && !fileLink) continue
+    const image = isImageTag(node)
+    if (!image && !isFileLink(node)) continue
     if (image) imageReferences++
     const source = image
-      ? node.getAttribute('src') || href || node.getAttribute('xlink:href') || ''
-      : href
+      ? node.getAttribute('src') ||
+        node.getAttribute('href') ||
+        node.getAttribute('xlink:href') ||
+        ''
+      : node.getAttribute('href') || ''
     const filename = node.getAttribute('download') || sourceName(source)
     const file = resolve(source, filename)
     if (file) used.add(file)
@@ -129,22 +171,42 @@ export function captureRichPaste(data: DataTransfer, editor = false): RichPaste 
     )
     imageReferences++
   }
-  const withoutTokens = (value: string) =>
-    value.replaceAll(new RegExp(`${marker}\\d+END`, 'gu'), '')
-  if (
-    !substantiveText(
-      withoutTokens(fragment.textContent || ''),
-      files.map((file) => file.name),
+  return imageReferences
+}
+
+function withoutTokens(value: string, marker: string) {
+  return value.replaceAll(new RegExp(`${marker}\\d+END`, 'gu'), '')
+}
+
+function splitParts(text: string, marker: string): ContentPart[] {
+  return text
+    .split(new RegExp(`(${marker}\\d+END)`, 'u'))
+    .filter(Boolean)
+    .map((value) =>
+      value.startsWith(marker) ? { attachment: Number(value.slice(marker.length, -3)) } : value,
     )
-  ) {
+}
+
+function htmlPaste(
+  html: string,
+  plain: string,
+  files: File[],
+  unreadable: boolean,
+  editor: boolean,
+): RichPaste | undefined {
+  // Template contents are inert. Never mount clipboard HTML or fetch its resource URLs.
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const fragment = template.content
+  cleanTemplate(fragment)
+  const { attachments, add } = collector()
+  const marker = `CANVASPASTE${Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16)).join('')}X`
+  const used = new Set<File>()
+  const imageReferences = replaceEmbeddedFiles(fragment, files, html, marker, add, used)
+  const names = files.map((file) => file.name)
+  if (!substantiveText(withoutTokens(fragment.textContent || '', marker), names)) {
     // Some applications supply text/plain alongside image-only HTML.
-    if (
-      !substantiveText(
-        plain,
-        files.map((file) => file.name),
-      )
-    )
-      return
+    if (!substantiveText(plain, names)) return
     fragment.prepend(fragment.ownerDocument.createTextNode(`${plain}\n\n`))
   }
   let unresolved = unreadable
@@ -153,32 +215,19 @@ export function captureRichPaste(data: DataTransfer, editor = false): RichPaste 
     if (used.has(file)) continue
     // An unassociated image may be another representation of an HTML image.
     // Without byte identity, neither duplicate it nor silently discard it.
-    if (imageReferences && file.type.startsWith('image/')) {
+    if (imageReferences && isImage(file)) {
       unresolved = true
       continue
     }
-    appended.push(
-      add(
-        { name: file.name, file, image: file.type.startsWith('image/'), label: file.name },
-        '\n\n',
-      ),
-    )
+    appended.push(add({ name: file.name, file, image: isImage(file), label: file.name }, '\n\n'))
   }
   if (unreadable && !attachments.length) {
     appended.push(add({ name: 'file', image: false, label: 'file' }, '\n\n'))
   }
   if (!attachments.length && !(editor && fragment.querySelector('hr'))) return
-
-  const split = (text: string): ContentPart[] =>
-    text
-      .split(new RegExp(`(${marker}\\d+END)`, 'u'))
-      .filter(Boolean)
-      .map((value) =>
-        value.startsWith(marker) ? { attachment: Number(value.slice(marker.length, -3)) } : value,
-      )
   return {
-    markdown: [...split(converter(false, editor).turndown(fragment)), ...appended],
-    plain: [...split(converter(true, editor).turndown(fragment)), ...appended],
+    markdown: [...splitParts(converter(false, editor).turndown(fragment), marker), ...appended],
+    plain: [...splitParts(converter(true, editor).turndown(fragment), marker), ...appended],
     attachments,
     unresolved,
   }
