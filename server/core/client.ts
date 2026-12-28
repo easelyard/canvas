@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { CompletionToken } from '../../shared/completion.ts'
 import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../../shared/pane-context.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
+import type { ProgramStatus } from '../../shared/status.ts'
 import type { WindowProgress } from '../../shared/window-metadata.ts'
 import type {
   TerminalGraphicImage,
@@ -43,6 +44,7 @@ import {
   type CoreSnapshot,
   type CoreTab,
   type CoreTerminal,
+  type ProjectedCorePane,
 } from './document.ts'
 import type { CoreLayout } from './layout.ts'
 import { CoreRpc, CoreRpcError, type CoreNotification, type CoreStream } from './rpc.ts'
@@ -50,6 +52,20 @@ import { coreDisplay } from './display.ts'
 
 /** Lines of history a pane keeps, and asks the core for when it attaches. */
 const HISTORY = 2000
+function applyField(
+  terminal: CoreTerminal,
+  type: string,
+  update: Record<string, unknown>,
+  data: unknown,
+) {
+  if (type === 'turn' && Number.isSafeInteger(update.turn)) terminal.turn = Number(update.turn)
+  else if (type === 'labels' && update.labels && typeof update.labels === 'object')
+    terminal.labels = update.labels as Record<string, string>
+  else if (type === 'title' && typeof update.title === 'string') terminal.title = update.title
+  else if (type === 'keep' && typeof update.keep === 'boolean') terminal.keep = update.keep
+  else if (type === 'foreground') terminal.foreground = data as CoreTerminal['foreground']
+}
+
 interface CorePane {
   id: string
   address: string
@@ -218,8 +234,11 @@ class CoreWindowClient implements WindowTransport {
     return next
   }
 
-  private async replace(state: CoreSnapshot, nativeSnapshot = false): Promise<void> {
-    if (this.closed) return
+  /** Ends closed panes and merges state at commit; undefined once the window closed meanwhile. */
+  private async settleState(
+    state: CoreSnapshot,
+    nativeSnapshot: boolean,
+  ): Promise<CoreSnapshot | undefined> {
     if (!nativeSnapshot && this.state?.coreId === state.coreId && state !== this.state)
       state = { ...state, terminals: this.state.terminals }
     const ended = state === this.state ? [] : await this.endedPanes(state)
@@ -227,7 +246,7 @@ class CoreWindowClient implements WindowTransport {
       await this.options.layout.reconcileClosedPanes(ended, () => !this.closed)
       state = await this.options.layout.snapshot(state.terminals)
     }
-    if (this.closed) return
+    if (this.closed) return undefined
     // Queries above may finish after a newer document action. Merge at commit,
     // not before awaiting them; only sequenced snapshots replace native facts.
     if (this.state?.coreId === state.coreId && state !== this.state) {
@@ -235,6 +254,21 @@ class CoreWindowClient implements WindowTransport {
       const latest = state.documentVersion < this.state.documentVersion ? this.state : state
       state = { ...latest, terminals }
     }
+    return state
+  }
+  private pruneAttached(projected: ProjectedCorePane[]) {
+    const ids = new Set(projected.filter((pane) => pane.terminal).map((pane) => pane.id))
+    for (const [id, pane] of this.attached)
+      if (!ids.has(id) || projected.find((item) => item.id === id)?.terminal !== pane.address) {
+        this.disposePane(pane)
+        this.attached.delete(id)
+      }
+  }
+  private async replace(state: CoreSnapshot, nativeSnapshot = false): Promise<void> {
+    if (this.closed) return
+    const settled = await this.settleState(state, nativeSnapshot)
+    if (!settled) return
+    state = settled
     // A tab can move between spaces without changing its identity or streams.
     const { tabId } = this.options
     const space = state.document.spaces.find((space) => space.tabs.some((tab) => tab.id === tabId))
@@ -247,15 +281,7 @@ class CoreWindowClient implements WindowTransport {
     this.state = state
     this.tab = tab
     const projected = projectTab(tab, this.cols, this.rows, this.zoomed)
-    const ids = new Set(projected.panes.filter((pane) => pane.terminal).map((pane) => pane.id))
-    for (const [id, pane] of this.attached)
-      if (
-        !ids.has(id) ||
-        projected.panes.find((item) => item.id === id)?.terminal !== pane.address
-      ) {
-        this.disposePane(pane)
-        this.attached.delete(id)
-      }
+    this.pruneAttached(projected.panes)
     if (!projected.panes.some((pane) => pane.id === this.focused))
       this.focused = projected.panes.find((pane) => pane.terminal)?.id || projected.panes[0]?.id
     await Promise.all(projected.panes.map((pane) => this.attachPane(pane, state, nativeSnapshot)))
@@ -265,7 +291,6 @@ class CoreWindowClient implements WindowTransport {
     this.snapshots.set()
     this.render()
   }
-
   /** The panes of a new snapshot whose program has exited, asking the core where in doubt. */
   private async endedPanes(state: CoreSnapshot) {
     const ended: Array<{ id: string; terminal: string }> = []
@@ -526,6 +551,25 @@ class CoreWindowClient implements WindowTransport {
     }
     await this.refresh(() => this.options.layout.snapshot(terminals), true)
   }
+  private resizePanes(address: string, cols: number, rows: number) {
+    for (const pane of this.attached.values())
+      if (pane.address === address && (pane.engine.cols !== cols || pane.engine.rows !== rows)) {
+        pane.engine.resize(cols, rows)
+        pane.revision++
+      }
+  }
+  private notifyChange(
+    type: string,
+    terminal: CoreTerminal,
+    before: ProgramStatus,
+    priorTurn: number,
+  ) {
+    if (!this.initialized) return
+    if (type === 'status' && before !== 'attention' && coreStatus(terminal) === 'attention')
+      this.notify(terminal, 'attention')
+    if (type === 'turn' && terminal.turn > priorTurn && coreStatus(terminal) === 'done')
+      this.notify(terminal, 'done')
+  }
   /** A field of a terminal's record changed. */
   private recordChange(type: string, address: string, data: unknown) {
     const terminal = this.state?.terminals.find((terminal) => terminal.address === address)
@@ -539,34 +583,16 @@ class CoreWindowClient implements WindowTransport {
       terminal.reported = update.reported
       // Core sends the final status just before its turn. Publish them together.
       if (before === 'working' && ['idle', 'done'].includes(terminal.status?.state || '')) return
-    } else if (type === 'turn' && Number.isSafeInteger(update.turn))
-      terminal.turn = Number(update.turn)
-    else if (type === 'labels' && update.labels && typeof update.labels === 'object')
-      terminal.labels = update.labels as Record<string, string>
-    else if (type === 'title' && typeof update.title === 'string') terminal.title = update.title
-    else if (type === 'keep' && typeof update.keep === 'boolean') terminal.keep = update.keep
-    else if (type === 'foreground') terminal.foreground = data as CoreTerminal['foreground']
-    else if (type === 'size' && Number.isInteger(update.cols) && Number.isInteger(update.rows)) {
+    } else if (type === 'size' && Number.isInteger(update.cols) && Number.isInteger(update.rows)) {
       terminal.cols = Number(update.cols)
       terminal.rows = Number(update.rows)
-      for (const pane of this.attached.values())
-        if (
-          pane.address === address &&
-          (pane.engine.cols !== terminal.cols || pane.engine.rows !== terminal.rows)
-        ) {
-          pane.engine.resize(terminal.cols, terminal.rows)
-          pane.revision++
-        }
-    }
+      this.resizePanes(address, terminal.cols, terminal.rows)
+    } else applyField(terminal, type, update, data)
     this.revision++
     this.updateMetadata()
     this.render()
     this.snapshots.set()
-    if (!this.initialized) return
-    if (type === 'status' && before !== 'attention' && coreStatus(terminal) === 'attention')
-      this.notify(terminal, 'attention')
-    if (type === 'turn' && terminal.turn > priorTurn && coreStatus(terminal) === 'done')
-      this.notify(terminal, 'done')
+    this.notifyChange(type, terminal, before, priorTurn)
   }
 
   private notify(terminal: CoreTerminal, kind: 'attention' | 'done') {
