@@ -19,6 +19,18 @@ export interface WindowDestination {
   created?: TerminalCanvasNode
 }
 const runtimePath = (runtimeId: string) => `/api/runtimes/${segment(runtimeId)}`
+function requestTerminal(
+  runtimeId: string,
+  nativeSpaceId: string | undefined,
+  name: string | undefined,
+  referenceTerminalId: string | undefined,
+) {
+  return write<{ terminalId: string }>(
+    `${runtimePath(runtimeId)}/spaces${nativeSpaceId ? `/${segment(nativeSpaceId)}/terminals` : ''}`,
+    'POST',
+    { ...(name?.trim() ? { name: name.trim() } : {}), referenceTerminalId },
+  )
+}
 
 /** Native spaces and windows: creating them, and bringing a new one into view. */
 export function useCanvasWindows(scene: CanvasScene) {
@@ -42,6 +54,48 @@ export function useCanvasWindows(scene: CanvasScene) {
     if (interaction) lastInteraction = interaction
   }
 
+  async function placeCreated(origin: string, destination: WindowDestination, terminalId: string) {
+    destination.created ||= {
+      type: 'terminal',
+      id: terminalId,
+      ...freeSlot(origin, destination.anchor),
+    }
+    await write(`/api/canvases/${segment(origin)}/nodes`, 'POST', {
+      nodes: [destination.created],
+    })
+    await workspace.sync()
+  }
+  const stillWanted = (
+    started: number,
+    origin: string,
+    destination: WindowDestination | undefined,
+    pageBefore: string | undefined,
+  ) => {
+    if (started !== intent || origin !== scene.route.canvasId.value) return false
+    if (destination) return scene.focus.terminal.value?.id === destination.focusedId
+    return (
+      origin === 'overview' &&
+      scene.paging.current.value?.id === pageBefore &&
+      !scene.focus.terminal.value
+    )
+  }
+  async function showCreated(
+    destination: WindowDestination | undefined,
+    target: TerminalRef,
+    terminalId: string,
+  ) {
+    if (destination?.focusedId && destination.created) {
+      scene.focus.maximize(destination.created)
+      pendingCreated.value = undefined
+      return
+    }
+    await nextTick()
+    if (scene.focus.terminal.value) return
+    const point = scene.paging.active.value ? { page: terminalId } : { fitNodeId: terminalId }
+    if (!(await scene.camera.locate(point)) || pendingCreated.value !== target) return
+    scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas')
+    pendingCreated.value = undefined
+  }
   /** Create a space (no `nativeSpaceId`) or a window, then show and focus it if the user is still here. */
   async function create(
     runtimeId: string,
@@ -63,49 +117,15 @@ export function useCanvasWindows(scene: CanvasScene) {
     try {
       const terminalId =
         destination?.created?.id ??
-        (
-          await write<{ terminalId: string }>(
-            `${runtimePath(runtimeId)}/spaces${nativeSpaceId ? `/${segment(nativeSpaceId)}/terminals` : ''}`,
-            'POST',
-            { ...(name?.trim() ? { name: name.trim() } : {}), referenceTerminalId },
-          )
-        ).terminalId
-      if (destination) {
-        destination.created ||= {
-          type: 'terminal',
-          id: terminalId,
-          ...freeSlot(origin, destination.anchor),
-        }
-        await write(`/api/canvases/${segment(origin)}/nodes`, 'POST', {
-          nodes: [destination.created],
-        })
-        await workspace.sync()
-      }
+        (await requestTerminal(runtimeId, nativeSpaceId, name, referenceTerminalId)).terminalId
+      if (destination) await placeCreated(origin, destination, terminalId)
       const target = { terminalId }
-      const wanted = () =>
-        started === intent &&
-        origin === scene.route.canvasId.value &&
-        (destination
-          ? scene.focus.terminal.value?.id === destination.focusedId
-          : origin === 'overview' &&
-            scene.paging.current.value?.id === pageBefore &&
-            !scene.focus.terminal.value)
+      const wanted = () => stillWanted(started, origin, destination, pageBefore)
       if (wanted()) pendingCreated.value = target
       await workspace.refresh()
       if (!wanted() || pendingCreated.value !== target) return
       scene.graph.rebuild()
-      if (destination?.focusedId && destination.created) {
-        scene.focus.maximize(destination.created)
-        pendingCreated.value = undefined
-      } else {
-        await nextTick()
-        if (!scene.focus.terminal.value) {
-          const point = scene.paging.active.value ? { page: terminalId } : { fitNodeId: terminalId }
-          if (!(await scene.camera.locate(point)) || pendingCreated.value !== target) return
-          scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas')
-          pendingCreated.value = undefined
-        }
-      }
+      await showCreated(destination, target, terminalId)
     } finally {
       creating.delete(id)
     }
