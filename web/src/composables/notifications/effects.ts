@@ -98,6 +98,96 @@ export function isBadgeOwnerChange(event: StorageEvent) {
   return event.key === badgeKey && event.newValue === null
 }
 
+type EffectsRecord = { events?: Delivery[]; sounds?: Record<string, number> }
+
+function recentDeliveries(value: EffectsRecord | null, now: number): Delivery[] {
+  return Array.isArray(value?.events)
+    ? value.events.filter(
+        (item: Delivery) =>
+          item &&
+          typeof item.backend === 'string' &&
+          typeof item.id === 'string' &&
+          Number.isFinite(item.at) &&
+          now - item.at < EFFECT_WINDOW_MS,
+      )
+    : []
+}
+function recentSounds(value: EffectsRecord | null, backends: Set<string>, now: number) {
+  return new Map(
+    Object.entries(value?.sounds || {}).filter(
+      (entry): entry is [string, number] =>
+        backends.has(entry[0]) &&
+        typeof entry[1] === 'number' &&
+        Number.isFinite(entry[1]) &&
+        now >= entry[1] &&
+        now - entry[1] < 750,
+    ),
+  )
+}
+async function currentFocus(serverInstanceId: string) {
+  const stored = read(focusKey)
+  return stored?.backend === serverInstanceId && (await ownerAlive(stored.owner))
+    ? (stored as Focus)
+    : undefined
+}
+function attended(focus: Focus | undefined, event: CanvasNotification) {
+  return (
+    !!focus &&
+    !!event.runtimeId &&
+    focus.terminalId === event.terminalId &&
+    (!event.paneId || event.paneId === focus.paneId)
+  )
+}
+function deliverSound(
+  record: Delivery,
+  event: CanvasNotification,
+  sounds: Map<string, number>,
+  backend: string,
+  now: number,
+) {
+  if (record.quiet || record.sound || !canPlayNotificationSound()) return
+  if (event.kind !== 'attention' && event.kind !== 'done') return
+  if (!sounds.has(backend)) {
+    playNotificationSound(event.kind)
+    sounds.set(backend, now)
+  }
+  record.sound = true
+}
+async function deliverSystem(
+  record: Delivery,
+  event: CanvasNotification,
+  options: { title: string; body: string; url: string; suppressSystem?: boolean; valid(): boolean },
+  registration: ServiceWorkerRegistration | undefined,
+  focused: boolean,
+  backend: string,
+) {
+  if (record.quiet || record.system || options.suppressSystem || focused || !options.valid()) return
+  if (
+    !notificationSystemEnabled.value ||
+    typeof Notification === 'undefined' ||
+    Notification.permission !== 'granted' ||
+    !registration?.active
+  )
+    return
+  try {
+    await showSystemNotification(registration, options.title, {
+      body: options.body,
+      tag: `canvas:${backend}:${event.runtimeId || event.connectionId}:${event.paneId || event.terminalId || event.id}`,
+      data: {
+        type: 'canvas-notification',
+        url: options.url,
+        serverInstanceId: backend,
+        ...(event.runtimeId ? { runtimeId: event.runtimeId } : {}),
+        connectionId: event.connectionId,
+        terminalId: event.terminalId,
+      },
+    })
+    record.system = true
+  } catch {
+    /* A different live tab may still deliver this channel. */
+  }
+}
+
 /** Serialize each channel separately, so a muted tab cannot consume another's sound. */
 export async function deliverNotificationEffects(
   serverInstanceId: string,
@@ -124,24 +214,11 @@ export async function deliverNotificationEffects(
   await locked(effectsKey, async () => {
     if (!options.valid()) return
     const value = read(effectsKey)
-    const storedFocus = read(focusKey)
-    const focus: Focus | undefined =
-      storedFocus?.backend === serverInstanceId && (await ownerAlive(storedFocus.owner))
-        ? storedFocus
-        : undefined
+    const focus = await currentFocus(serverInstanceId)
     if (!options.valid()) return
     // The clock is read once the lookups are done, so a cooldown begins when its effect runs.
     const now = Date.now()
-    const recent: Delivery[] = Array.isArray(value?.events)
-      ? value.events.filter(
-          (item: Delivery) =>
-            item &&
-            typeof item.backend === 'string' &&
-            typeof item.id === 'string' &&
-            Number.isFinite(item.at) &&
-            now - item.at < EFFECT_WINDOW_MS,
-        )
-      : []
+    const recent = recentDeliveries(value, now)
     const record = recent.find(
       (item) => item.backend === serverInstanceId && item.id === event.id,
     ) || {
@@ -150,64 +227,11 @@ export async function deliverNotificationEffects(
       at: now,
     }
     if (!recent.includes(record)) recent.push(record)
-    const backends = new Set(recent.map((item) => item.backend))
-    const sounds = new Map(
-      Object.entries(value?.sounds || {}).filter(
-        (entry): entry is [string, number] =>
-          backends.has(entry[0]) &&
-          typeof entry[1] === 'number' &&
-          Number.isFinite(entry[1]) &&
-          now >= entry[1] &&
-          now - entry[1] < 750,
-      ),
-    )
-    const attended =
-      !!focus &&
-      !!event.runtimeId &&
-      focus.terminalId === event.terminalId &&
-      (!event.paneId || event.paneId === focus.paneId)
-    if (options.quiet || (attended && event.kind !== 'done')) record.quiet = true
-    if (
-      !record.quiet &&
-      !record.sound &&
-      canPlayNotificationSound() &&
-      (event.kind === 'attention' || event.kind === 'done')
-    ) {
-      if (!sounds.has(serverInstanceId)) {
-        playNotificationSound(event.kind)
-        sounds.set(serverInstanceId, now)
-      }
-      record.sound = true
-    }
-    if (
-      !record.quiet &&
-      !record.system &&
-      !options.suppressSystem &&
-      !attended &&
-      options.valid() &&
-      notificationSystemEnabled.value &&
-      typeof Notification !== 'undefined' &&
-      Notification.permission === 'granted' &&
-      registration?.active
-    ) {
-      try {
-        await showSystemNotification(registration, options.title, {
-          body: options.body,
-          tag: `canvas:${serverInstanceId}:${event.runtimeId || event.connectionId}:${event.paneId || event.terminalId || event.id}`,
-          data: {
-            type: 'canvas-notification',
-            url: options.url,
-            serverInstanceId,
-            ...(event.runtimeId ? { runtimeId: event.runtimeId } : {}),
-            connectionId: event.connectionId,
-            terminalId: event.terminalId,
-          },
-        })
-        record.system = true
-      } catch {
-        /* A different live tab may still deliver this channel. */
-      }
-    }
+    const sounds = recentSounds(value, new Set(recent.map((item) => item.backend)), now)
+    const focused = attended(focus, event)
+    if (options.quiet || (focused && event.kind !== 'done')) record.quiet = true
+    deliverSound(record, event, sounds, serverInstanceId, now)
+    await deliverSystem(record, event, options, registration, focused, serverInstanceId)
     localStorage.setItem(
       effectsKey,
       JSON.stringify({ events: recent, sounds: Object.fromEntries(sounds) }),
