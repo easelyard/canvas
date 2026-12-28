@@ -48,6 +48,8 @@ export class ConnectService {
   private readonly foregrounds = new Map<string, Foreground>()
   private readonly streams = new Map<string, Pending<Duplex>>()
   private readonly runs = new Map<string, Pending<unknown>>()
+  /** Streams a machine dialled back, by the socket whose request opened them. */
+  private readonly opened = new Map<WebSocket, Set<WebSocket>>()
   private readonly heartbeat: ReturnType<typeof setInterval>
 
   constructor() {
@@ -135,6 +137,20 @@ export class ConnectService {
     stream.on('error', () => {})
     const close = () => socket.close(1001, 'Stream closed')
     stream.once('close', close)
+    const owner = pending.socket
+    let owned = this.opened.get(owner)
+    if (!owned) {
+      owned = new Set<WebSocket>()
+      this.opened.set(owner, owned)
+      owner.once('close', () => this.endStreams(owner))
+    }
+    owned.add(socket)
+    const forget = () => {
+      owned.delete(socket)
+      if (!owned.size) this.opened.delete(owner)
+    }
+    socket.once('close', forget)
+    stream.once('close', forget)
     pending.resolve(stream)
     return true
   }
@@ -171,10 +187,19 @@ export class ConnectService {
     this.fail(foreground.socket)
   }
 
-  /** The socket is gone or given up: nothing asked on it will be answered. */
+  /** The socket is gone or given up: nothing asked on it will be answered, and its streams end. */
   private fail(socket: WebSocket) {
     for (const pending of [...this.streams.values(), ...this.runs.values()])
       if (pending.socket === socket) pending.reject(new ConnectionOffline())
+    this.endStreams(socket)
+  }
+
+  /** A socket's streams belong to it: when it goes, they go. */
+  private endStreams(socket: WebSocket) {
+    const owned = this.opened.get(socket)
+    if (!owned) return
+    this.opened.delete(socket)
+    for (const stream of owned) stream.close(1001, 'Connection offline')
   }
 
   /** Sends a frame and waits for its answer in `waiting`, leaving nothing behind however it ends. */

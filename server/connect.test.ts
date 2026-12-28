@@ -7,12 +7,18 @@ import { ConnectService } from './connect.ts'
 
 class FakeSocket extends EventEmitter {
   sent: string[] = []
+  closed: string[] = []
   send(data: string, callback?: (error?: Error) => void) {
     this.sent.push(data)
     callback?.()
   }
-  close() {}
-  terminate() {}
+  close(code?: number, reason?: string) {
+    this.closed.push(`${String(code ?? '')} ${reason ?? ''}`.trim())
+    this.emit('close')
+  }
+  terminate() {
+    this.close()
+  }
 }
 
 const socket = () => new FakeSocket() as unknown as WebSocket & FakeSocket
@@ -80,5 +86,27 @@ test('an answered request and an opened stream leave nothing on their signal', a
   await opened
 
   assert.equal(getEventListeners(signal, 'abort').length, 0)
+  service.close()
+})
+
+test('a stream a foreground opened ends with it, while an offered stream is its own', async () => {
+  const service = new ConnectService()
+  const foreground = socket(),
+    upgrading = socket(),
+    dialled = socket(),
+    dialledOffer = socket()
+  service.register('cvr_1', foreground)
+  const sentId = (owner: FakeSocket) => JSON.parse(owner.sent.at(-1)!).id as string
+  const opened = service.openStream('cvr_1', { kind: 'socket', path: '/tmp/socket' })
+  assert.equal(service.acceptStream('cvr_1', sentId(foreground), dialled), true)
+  await opened
+  const offered = service.offer(upgrading, 'cvr_1', { kind: 'socket', path: '/tmp/socket' })
+  assert.equal(service.acceptStream('cvr_1', sentId(upgrading), dialledOffer), true)
+  await offered
+  service.disconnect('cvr_1')
+  assert.deepEqual(dialled.closed, ['1001 Connection offline'])
+  assert.deepEqual(dialledOffer.closed, [], 'an offer belongs to the socket that made it')
+  upgrading.close()
+  assert.deepEqual(dialledOffer.closed, ['1001 Connection offline'])
   service.close()
 })
