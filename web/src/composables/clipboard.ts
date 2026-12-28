@@ -11,30 +11,11 @@ let borrowingFocus = false
 /** A copy is passing focus through its own field and back: nothing lost or gained it. */
 export const clipboardBorrowingFocus = () => borrowingFocus
 
-/**
- * A user copy works on HTTP as well as secure origins. Never read the clipboard. With `quiet`, a
- * refused copy is left to the caller to report.
- */
-export async function copyText(
-  text: string,
-  formats: Record<string, string> = {},
-  { quiet = false, document = globalThis.document }: { quiet?: boolean; document?: Document } = {},
-): Promise<boolean> {
-  const report = beginCopyFeedback()
-  const feedback = (kind: 'copied' | 'failed') => {
-    if (kind === 'copied' || !quiet) report(kind)
-  }
-  if (!text || new TextEncoder().encode(text).length > MAX_COPY_BYTES) {
-    feedback('failed')
-    return false
-  }
-  // Canvas's own formats ride in the copied HTML, which every system clipboard keeps.
-  const html = Object.keys(formats).length ? clipboardHtml(text, formats) : ''
-  const navigator = document.defaultView?.navigator ?? globalThis.navigator
-  const documentSelection = document.getSelection()
-  const ranges = documentSelection
-    ? Array.from({ length: documentSelection.rangeCount }, (_, index) =>
-        documentSelection.getRangeAt(index).cloneRange(),
+function captureSelection(document: Document) {
+  const selection = document.getSelection()
+  const ranges = selection
+    ? Array.from({ length: selection.rangeCount }, (_, index) =>
+        selection.getRangeAt(index).cloneRange(),
       )
     : []
   // An editor inside a detached window is of that window's realm, not this one's.
@@ -47,6 +28,41 @@ export async function copyText(
   const inputSelection = input
     ? { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection }
     : undefined
+  return { selection, ranges, previous, input, inputSelection }
+}
+
+type CapturedSelection = ReturnType<typeof captureSelection>
+
+function restoreSelection({
+  selection,
+  ranges,
+  previous,
+  input,
+  inputSelection,
+}: CapturedSelection) {
+  try {
+    if (previous?.isConnected) previous.focus({ preventScroll: true })
+    if (
+      input?.isConnected &&
+      inputSelection &&
+      inputSelection.start !== null &&
+      inputSelection.end !== null
+    ) {
+      input.setSelectionRange(
+        inputSelection.start,
+        inputSelection.end,
+        inputSelection.direction || undefined,
+      )
+    } else if (selection) {
+      selection.removeAllRanges()
+      for (const range of ranges) selection.addRange(range)
+    }
+  } catch {
+    /* Selection may have been removed while the copy event ran. */
+  }
+}
+
+function legacyCopy(document: Document, text: string, html: string): boolean {
   const area = document.createElement('textarea')
   area.value = text
   area.readOnly = true
@@ -73,7 +89,6 @@ export async function copyText(
     const root = document.fullscreenElement || document.body
     root.append(area)
     document.addEventListener('copy', onCopy, true)
-    borrowingFocus = true
     area.focus({ preventScroll: true })
     area.select()
     copied = document.execCommand('copy')
@@ -82,46 +97,67 @@ export async function copyText(
   } finally {
     document.removeEventListener('copy', onCopy, true)
     area.remove()
-    try {
-      if (previous?.isConnected) previous.focus({ preventScroll: true })
-      if (
-        input?.isConnected &&
-        inputSelection &&
-        inputSelection.start !== null &&
-        inputSelection.end !== null
-      ) {
-        input.setSelectionRange(
-          inputSelection.start,
-          inputSelection.end,
-          inputSelection.direction || undefined,
-        )
-      } else if (documentSelection) {
-        documentSelection.removeAllRanges()
-        for (const range of ranges) documentSelection.addRange(range)
-      }
-    } catch {
-      /* Selection may have been removed while the copy event ran. */
-    } finally {
-      borrowingFocus = false
-    }
   }
-  if (!copied && navigator.clipboard) {
-    try {
-      if (html)
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'text/plain': new Blob([text], { type: 'text/plain' }),
-            'text/html': new Blob([html], { type: 'text/html' }),
-          }),
-        ])
-      else await navigator.clipboard.writeText(text)
-      copied = true
-    } catch {
-      copied = false
-    }
+  return copied
+}
+
+async function writeClipboard(navigator: Navigator, text: string, html: string) {
+  if (!navigator.clipboard) return false
+  try {
+    if (html)
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' }),
+        }),
+      ])
+    else await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
   }
+}
+
+/**
+ * A user copy works on HTTP as well as secure origins. Never read the clipboard. With `quiet`, a
+ * refused copy is left to the caller to report.
+ */
+export async function copyText(
+  text: string,
+  formats: Record<string, string> = {},
+  { quiet = false, document = globalThis.document }: { quiet?: boolean; document?: Document } = {},
+): Promise<boolean> {
+  const report = beginCopyFeedback()
+  const feedback = (kind: 'copied' | 'failed') => {
+    if (kind === 'copied' || !quiet) report(kind)
+  }
+  if (!text || new TextEncoder().encode(text).length > MAX_COPY_BYTES) {
+    feedback('failed')
+    return false
+  }
+  // Canvas's own formats ride in the copied HTML, which every system clipboard keeps.
+  const html = Object.keys(formats).length ? clipboardHtml(text, formats) : ''
+  const navigator = document.defaultView?.navigator ?? globalThis.navigator
+  const saved = captureSelection(document)
+  let copied = false
+  borrowingFocus = true
+  try {
+    copied = legacyCopy(document, text, html)
+  } finally {
+    restoreSelection(saved)
+    borrowingFocus = false
+  }
+  if (!copied) copied = await writeClipboard(navigator, text, html)
   feedback(copied ? 'copied' : 'failed')
   return copied
+}
+
+function isCopyChord(event: KeyboardEvent) {
+  return (
+    !event.altKey &&
+    ((event.code === 'KeyC' && (event.metaKey || (event.ctrlKey && event.shiftKey))) ||
+      (event.key === 'Insert' && event.ctrlKey && !event.shiftKey && !event.metaKey))
+  )
 }
 
 export type ClipboardNotice = 'macPaste'
@@ -218,27 +254,27 @@ export class TerminalClipboard {
     }, 5000)
   }
 
+  private noteMacPaste(event: KeyboardEvent) {
+    if (
+      event.type === 'keydown' &&
+      event.isTrusted &&
+      !event.repeat &&
+      /Mac/.test(navigator.platform) &&
+      event.ctrlKey &&
+      !event.metaKey
+    )
+      this.notice('macPaste')
+  }
+
   /** A clipboard chord: `native` leaves a paste to the browser, `sent` means a copy was made. */
   key(event: KeyboardEvent): 'sent' | 'native' | undefined {
     // The key is not sent, so that the browser's own paste event follows. Windows clipboard
     // history can supply the logical key without a physical code; images still arrive via paste.
     if (isPasteShortcut(event)) {
-      if (
-        event.type === 'keydown' &&
-        event.isTrusted &&
-        !event.repeat &&
-        /Mac/.test(navigator.platform) &&
-        event.ctrlKey &&
-        !event.metaKey
-      )
-        this.notice('macPaste')
+      this.noteMacPaste(event)
       return 'native'
     }
-    const copy =
-      !event.altKey &&
-      ((event.code === 'KeyC' && (event.metaKey || (event.ctrlKey && event.shiftKey))) ||
-        (event.key === 'Insert' && event.ctrlKey && !event.shiftKey && !event.metaKey))
-    if (copy && event.type === 'keydown' && event.isTrusted) {
+    if (isCopyChord(event) && event.type === 'keydown' && event.isTrusted) {
       this.allowProgramCopy()
       if (this.copySelection()) return 'sent'
     }
