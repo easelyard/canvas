@@ -145,22 +145,7 @@ function replaceEmbeddedFiles(
   const resolve = resolver(files, collectReferences(fragment), embedded)
   let imageReferences = 0
   for (const node of fragment.querySelectorAll('*')) {
-    if (!fragment.contains(node)) continue
-    const image = isImageTag(node)
-    if (!image && !isFileLink(node)) continue
-    if (image) imageReferences++
-    const source = image
-      ? node.getAttribute('src') ||
-        node.getAttribute('href') ||
-        node.getAttribute('xlink:href') ||
-        ''
-      : node.getAttribute('href') || ''
-    const filename = node.getAttribute('download') || sourceName(source)
-    const file = resolve(source, filename)
-    if (file) used.add(file)
-    const name = file?.name || filename || (image ? 'image' : 'file')
-    const label = image ? node.getAttribute('alt') || name : node.textContent?.trim() || name
-    node.replaceWith(fragment.ownerDocument.createTextNode(token({ name, file, image, label })))
+    if (replaceNode(fragment, node, resolve, token, used)) imageReferences++
   }
   // Word can expose only VML in conditional comments. Do not silently discard that image.
   if (!imageReferences && /<(?:v:)?imagedata\b/iu.test(html)) {
@@ -173,6 +158,30 @@ function replaceEmbeddedFiles(
   }
   return imageReferences
 }
+
+/** Replaces one element that names a file with its token; true when it was an image. */
+function replaceNode(
+  fragment: DocumentFragment,
+  node: Element,
+  resolve: (source: string, fallback: string) => File | undefined,
+  token: (attachment: Attachment) => string,
+  used: Set<File>,
+): boolean | undefined {
+  if (!fragment.contains(node)) return
+  const image = isImageTag(node)
+  if (!image && !isFileLink(node)) return
+  const source = image ? imageSource(node) : node.getAttribute('href') || ''
+  const filename = node.getAttribute('download') || sourceName(source)
+  const file = resolve(source, filename)
+  if (file) used.add(file)
+  const name = file?.name || filename || (image ? 'image' : 'file')
+  const label = image ? node.getAttribute('alt') || name : node.textContent?.trim() || name
+  node.replaceWith(fragment.ownerDocument.createTextNode(token({ name, file, image, label })))
+  return image
+}
+
+const imageSource = (node: Element) =>
+  node.getAttribute('src') || node.getAttribute('href') || node.getAttribute('xlink:href') || ''
 
 function withoutTokens(value: string, marker: string) {
   return value.replaceAll(new RegExp(`${marker}\\d+END`, 'gu'), '')
