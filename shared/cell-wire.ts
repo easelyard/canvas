@@ -414,6 +414,86 @@ function readRuns(r: Reader, cols: number, styles: number): CellRun[] {
   return runs
 }
 
+function readGrid(r: Reader) {
+  const cols = r.v('cols'),
+    rows = r.v('rows')
+  if (!cols || !rows || cols > MAX_SIDE || rows > MAX_SIDE || cols * rows > MAX_CELLS)
+    throw new CellWireError(`grid size ${cols}x${rows}`)
+  const defaults = r.u8('defaults')
+  if (defaults > 3) throw new CellWireError('unknown defaults')
+  const foreground = defaults & 1 ? r.rgb('foreground') : undefined
+  const background = defaults & 2 ? r.rgb('background') : undefined
+  return { cols, rows, foreground, background }
+}
+
+function readCursor(r: Reader, cols: number, rows: number): CellCursor {
+  const flags = r.u8('cursor'),
+    shape = CURSOR_SHAPES[flags >>> 2]
+  const cursor = {
+    x: r.v('cursor'),
+    y: r.v('cursor'),
+    visible: (flags & 1) !== 0,
+    blink: (flags & 2) !== 0,
+    shape: shape!,
+  }
+  if (!shape || cursor.x >= cols || cursor.y >= rows)
+    throw new CellWireError('cursor outside the grid')
+  return cursor
+}
+
+interface WireTables {
+  links: string[]
+  styles: CellStyle[]
+  knownLinks: number
+  knownStyles: number
+}
+
+function readTables(
+  r: Reader,
+  frame: boolean,
+  mirror: { links: string[]; styles: CellStyle[] },
+): WireTables {
+  const links: string[] = [],
+    styles: CellStyle[] = [],
+    knownLinks = frame ? 0 : mirror.links.length,
+    knownStyles = frame ? 0 : mirror.styles.length
+  for (let count = r.count('links', 1); count; count--) links.push(r.text('link'))
+  for (let count = r.count('styles', 6); count; count--) {
+    const attrs = r.u8('style') | (r.u8('style') << 8)
+    const style = {
+      attrs,
+      fg: r.colour('colour'),
+      bg: r.colour('colour'),
+      underline: r.colour('colour'),
+      link: r.v('style link'),
+    }
+    if (attrs & ~ATTR_MASK || (attrs & UNDERLINE_MASK) >> UNDERLINE_SHIFT > 5)
+      throw new CellWireError('unknown style attributes')
+    if (style.link > knownLinks + links.length)
+      throw new CellWireError(`unknown link ${style.link - 1}`)
+    styles.push(style)
+  }
+  if (knownLinks + links.length > MAX_TABLE || knownStyles + styles.length > MAX_TABLE)
+    throw new CellWireError('table too large')
+  return { links, styles, knownLinks, knownStyles }
+}
+
+function readRows(r: Reader, cols: number, rows: number, frame: boolean, styleCount: number) {
+  const count = r.count('rows', 2)
+  if (frame ? count !== rows : count > rows) throw new CellWireError('wrong number of rows')
+  const changed: number[] = [],
+    lines: CellRun[][] = []
+  for (let index = 0; index < count; index++) {
+    const y = r.v('row')
+    if (y >= rows || (frame ? y !== index : index > 0 && y <= changed[index - 1]!))
+      throw new CellWireError('rows out of order')
+    const runs = new Reader(r.take(r.v('row length'), 'row'))
+    changed.push(y)
+    lines.push(readRuns(runs, cols, styleCount))
+  }
+  return { changed, lines }
+}
+
 /** A browser's copy of one window's screen. */
 export class CellMirror {
   /** -1 until the first FRAME. */
@@ -444,81 +524,37 @@ export class CellMirror {
     if (kind !== FRAME && kind !== PATCH) throw new CellWireError(`unknown kind ${kind}`)
     const frame = kind === FRAME,
       revision = r.v('revision')
-    let cols = this.cols,
-      rows = this.rows,
-      foreground = this.foreground,
-      background = this.background
-    if (frame) {
-      cols = r.v('cols')
-      rows = r.v('rows')
-      if (!cols || !rows || cols > MAX_SIDE || rows > MAX_SIDE || cols * rows > MAX_CELLS)
-        throw new CellWireError(`grid size ${cols}x${rows}`)
-      const defaults = r.u8('defaults')
-      if (defaults > 3) throw new CellWireError('unknown defaults')
-      foreground = defaults & 1 ? r.rgb('foreground') : undefined
-      background = defaults & 2 ? r.rgb('background') : undefined
-    } else {
+    const grid = frame
+      ? readGrid(r)
+      : {
+          cols: this.cols,
+          rows: this.rows,
+          foreground: this.foreground,
+          background: this.background,
+        }
+    if (!frame) {
       const base = r.v('base')
       if (base !== this.revision || revision <= base)
         throw new CellWireError(`patch ${base}→${revision} does not follow ${this.revision}`)
     }
-
-    const flags = r.u8('cursor'),
-      shape = CURSOR_SHAPES[flags >>> 2]
-    const cursor = {
-      x: r.v('cursor'),
-      y: r.v('cursor'),
-      visible: (flags & 1) !== 0,
-      blink: (flags & 2) !== 0,
-      shape: shape!,
-    }
-    if (!shape || cursor.x >= cols || cursor.y >= rows)
-      throw new CellWireError('cursor outside the grid')
-
-    const links: string[] = [],
-      styles: CellStyle[] = [],
-      knownLinks = frame ? 0 : this.links.length,
-      knownStyles = frame ? 0 : this.styles.length
-    for (let count = r.count('links', 1); count; count--) links.push(r.text('link'))
-    for (let count = r.count('styles', 6); count; count--) {
-      const attrs = r.u8('style') | (r.u8('style') << 8)
-      const style = {
-        attrs,
-        fg: r.colour('colour'),
-        bg: r.colour('colour'),
-        underline: r.colour('colour'),
-        link: r.v('style link'),
-      }
-      if (attrs & ~ATTR_MASK || (attrs & UNDERLINE_MASK) >> UNDERLINE_SHIFT > 5)
-        throw new CellWireError('unknown style attributes')
-      if (style.link > knownLinks + links.length)
-        throw new CellWireError(`unknown link ${style.link - 1}`)
-      styles.push(style)
-    }
-
-    if (knownLinks + links.length > MAX_TABLE || knownStyles + styles.length > MAX_TABLE)
-      throw new CellWireError('table too large')
-    const count = r.count('rows', 2)
-    if (frame ? count !== rows : count > rows) throw new CellWireError('wrong number of rows')
-    const changed: number[] = [],
-      lines: CellRun[][] = []
-    for (let index = 0; index < count; index++) {
-      const y = r.v('row')
-      if (y >= rows || (frame ? y !== index : index > 0 && y <= changed[index - 1]!))
-        throw new CellWireError('rows out of order')
-      const runs = new Reader(r.take(r.v('row length'), 'row'))
-      changed.push(y)
-      lines.push(readRuns(runs, cols, knownStyles + styles.length))
-    }
+    const { cols, rows, foreground, background } = grid
+    const cursor = readCursor(r, cols, rows)
+    const table = readTables(r, frame, this)
+    const { changed, lines } = readRows(
+      r,
+      cols,
+      rows,
+      frame,
+      table.knownStyles + table.styles.length,
+    )
     if (r.left) throw new CellWireError('trailing bytes')
-
     if (frame) {
-      this.links = links
-      this.styles = styles
+      this.links = table.links
+      this.styles = table.styles
       this.lines = lines
     } else {
-      for (const link of links) this.links.push(link)
-      for (const style of styles) this.styles.push(style)
+      for (const link of table.links) this.links.push(link)
+      for (const style of table.styles) this.styles.push(style)
       changed.forEach((y, index) => (this.lines[y] = lines[index]!))
     }
     Object.assign(this, { revision, cols, rows, foreground, background, cursor })
