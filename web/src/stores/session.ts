@@ -72,10 +72,10 @@ type SessionCheck = 'ok' | 'stale' | 'signout' | 'reset'
 function acceptServerBuild(
   context: ApiContext,
   build: Parameters<typeof observeInstanceBuild>[1],
-  compatibility: string,
   warned: Set<string>,
 ) {
   observeInstanceBuild(context, build)
+  const compatibility = serverCompatibilityOf(build.version)
   if (compatibility === 'incompatible') return false
   const key = context.base + '/' + build.version
   if (!warned.has(key) && compatibility === 'warning') {
@@ -215,7 +215,7 @@ export const useSessionStore = defineStore('session', () => {
     staleInstanceBuild(context)
     try {
       const session = await activeSession(context)
-      if (!acceptServerBuild(context, session.server, serverCompatibility.value, warned)) return
+      if (!acceptServerBuild(context, session.server, warned)) return
       rememberInstance()
       if (!session.authenticated && context.token) setSessionToken('')
       applySession(session, { authenticated, deviceId, username })
@@ -242,8 +242,7 @@ export const useSessionStore = defineStore('session', () => {
     failure.value = undefined
     try {
       const session = await loginSession(context, username.value, password)
-      if (!acceptServerBuild(context, session.server, serverCompatibility.value, warned))
-        return false
+      if (!acceptServerBuild(context, session.server, warned)) return false
       setSessionToken(session.token)
       deviceId.value = session.deviceId
       username.value = session.username
@@ -280,7 +279,7 @@ export const useSessionStore = defineStore('session', () => {
     if (!context.token || sessionCheck) return sessionCheck
     sessionCheck = (async () => {
       const result = await requestSessionCheck(context, (build) =>
-        acceptServerBuild(context, build, serverCompatibility.value, warned),
+        acceptServerBuild(context, build, warned),
       )
       if (result === 'signout') signOut()
       else if (result === 'reset') reset()
