@@ -129,38 +129,46 @@ export const canvases = {
       const change = edits.held(session, 'canvas', target)
       const before = nodeMap(canvasOf(store, target).nodes)
       const { nodes: patches } = layoutSchema.parse({ nodes: args.cards })
-      const resizing = new Map<string, boolean>()
-      for (const { id, width, height } of patches) {
-        const { type } = own(change, before.get(id))
-        if (type !== 'terminal' || (width === undefined && height === undefined)) continue
-        const window = targets.names(id)
-        if (!window) throw missing()
-        if (records.takeover({ terminalId: id })) throw conflict('held')
-        resizing.set(id, await allow('terminals.resize', id, windowLabel(window), window))
+      const approve = async () => {
+        const resizing = new Map<string, boolean>()
+        for (const { id, width, height } of patches) {
+          const { type } = own(change, before.get(id))
+          if (type !== 'terminal' || (width === undefined && height === undefined)) continue
+          const window = targets.names(id)
+          if (!window) throw missing()
+          if (records.takeover({ terminalId: id })) throw conflict('held')
+          resizing.set(id, await allow('terminals.resize', id, windowLabel(window), window))
+        }
+        return resizing
       }
+      const verify = (now: number, resizing: Map<string, boolean>) => {
+        for (const [id, once] of resizing) {
+          const policy = records.decision(now, 'terminals.resize', id)
+          if (!store.directory.find(id) || policy === 'deny' || (policy === 'ask' && !once))
+            throw new Refused('automation-forbidden')
+        }
+      }
+      const record = (previous: Map<string, CanvasNode>, updated: Map<string, CanvasNode>) => {
+        for (const { id } of patches) {
+          const from = previous.get(id),
+            to = updated.get(id)!
+          change.after.set(id, to)
+          if (
+            to.type === 'terminal' &&
+            from?.type === 'terminal' &&
+            (to.width !== from.width || to.height !== from.height)
+          )
+            change.resized.set(id, { before: change.resized.get(id)?.before ?? from, after: to })
+        }
+      }
+      const resizing = await approve()
       if (!change.edit.active) throw new Refused('automation-not-taken')
       // An earlier window's grant can change while a later one waits for approval.
-      const now = current()
-      for (const [id, once] of resizing) {
-        const policy = records.decision(now, 'terminals.resize', id)
-        if (!store.directory.find(id) || policy === 'deny' || (policy === 'ask' && !once))
-          throw new Refused('automation-forbidden')
-      }
+      verify(current(), resizing)
       const previous = nodeMap(canvasOf(store, target).nodes)
       for (const { id } of patches) own(change, previous.get(id))
       store.canvases.applyLayout(target, patches)
-      const updated = nodeMap(canvasOf(store, target).nodes)
-      for (const { id } of patches) {
-        const from = previous.get(id),
-          to = updated.get(id)!
-        change.after.set(id, to)
-        if (
-          to.type === 'terminal' &&
-          from?.type === 'terminal' &&
-          (to.width !== from.width || to.height !== from.height)
-        )
-          change.resized.set(id, { before: change.resized.get(id)?.before ?? from, after: to })
-      }
+      record(previous, nodeMap(canvasOf(store, target).nodes))
       edited(change)
       return { id: target, affected: patches.map(({ id }) => id) }
     },

@@ -50,25 +50,18 @@ export function setTerminalReadFocus(focus?: WindowTarget) {
   logicalFocus = focus
   refreshReadFocus()
 }
-export function refreshReadFocus() {
-  const session = logicalFocus && sessions.get(logicalFocus.terminalId)
-  const paneId = session?.state.focusedPaneId
-  if (
-    !session ||
-    !paneId ||
-    (logicalFocus?.paneId && logicalFocus.paneId !== paneId) ||
-    !session.onScreen ||
-    session.surface.ownerDocument.hidden ||
-    !session.surface.ownerDocument.hasFocus() ||
-    !interactive(session) ||
-    !online(session) ||
-    paused(session)
-  ) {
-    terminalReadFocus.value = undefined
-    return
-  }
-  const next = { terminalId: session.target.terminalId, paneId }
-  if (!samePane(terminalReadFocus.value, next)) terminalReadFocus.value = next
+function canRead(session: Session, paneId: string) {
+  return (
+    !(logicalFocus?.paneId && logicalFocus.paneId !== paneId) &&
+    session.onScreen &&
+    !session.surface.ownerDocument.hidden &&
+    session.surface.ownerDocument.hasFocus() &&
+    interactive(session) &&
+    online(session) &&
+    !paused(session)
+  )
+}
+function reportCompletion(session: Session, paneId: string) {
   const frame = session.completion
   if (
     session.state.transitioning ||
@@ -86,6 +79,17 @@ export function refreshReadFocus() {
     })
   )
     reported = frame.completion
+}
+export function refreshReadFocus() {
+  const session = logicalFocus && sessions.get(logicalFocus.terminalId)
+  const paneId = session?.state.focusedPaneId
+  if (!session || !paneId || !canRead(session, paneId)) {
+    terminalReadFocus.value = undefined
+    return
+  }
+  const next = { terminalId: session.target.terminalId, paneId }
+  if (!samePane(terminalReadFocus.value, next)) terminalReadFocus.value = next
+  reportCompletion(session, paneId)
 }
 export function clearReadFocus() {
   logicalFocus = undefined

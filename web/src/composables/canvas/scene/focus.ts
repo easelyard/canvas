@@ -59,25 +59,26 @@ export function useCardFocus(scene: CanvasScene) {
     if (!value) void dismiss()
   })
 
+  function readingWindow() {
+    return (
+      session.authenticated &&
+      workspace.pageVisible &&
+      windowFocused.value &&
+      !shell.modalOpen &&
+      !scene.minimapOpen.value &&
+      !cardMenuOpen.value &&
+      !activeElement.value?.closest('[role="menu"]') &&
+      !shell.sidebarOpen &&
+      !shell.connectionsOpen &&
+      !shell.featurePage &&
+      !card.value
+    )
+  }
   /** Reading follows the terminal the user is actually looking at and able to type into. */
   const logical = computed<WindowTarget | undefined>(() => {
     const pip = scene.pip.current.value
     if (scene.pip.focused.value && pip?.node.type === 'terminal') return { terminalId: pip.node.id }
-    if (
-      !session.authenticated ||
-      !workspace.pageVisible ||
-      !windowFocused.value ||
-      shell.modalOpen ||
-      scene.minimapOpen.value ||
-      cardMenuOpen.value ||
-      activeElement.value?.closest('[role="menu"]') ||
-      shell.sidebarOpen ||
-      shell.connectionsOpen ||
-      shell.featurePage ||
-      card.value
-    )
-      return
-    if (!selected.value) return
+    if (!readingWindow() || !selected.value) return
     const terminalId = terminal.value?.id ?? selected.value.terminalId
     // While a pane is on its way to being the focused one, the one it replaces is not being read.
     const { card: waiting, paneId } = views.request.value ?? {}
