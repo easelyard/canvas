@@ -32,6 +32,149 @@ function requestTerminal(
   )
 }
 
+type MenuT = ReturnType<typeof useI18n>['t']
+
+/** The first gap to the right of the anchor card, on its row. */
+function freeSlot(canvasId: string, anchor: TerminalCanvasNode, canvases: Canvas[]) {
+  let x = anchor.x + anchor.width + 24
+  const occupied = canvases.find((canvas) => canvas.id === canvasId)?.nodes || []
+  for (const node of [...occupied].sort((a, b) => a.x - b.x))
+    if (
+      node.y < anchor.y + anchor.height &&
+      node.y + node.height > anchor.y &&
+      node.x < x + anchor.width + 24 &&
+      node.x + node.width + 24 > x
+    )
+      x = node.x + node.width + 24
+  return { x, y: anchor.y, width: anchor.width, height: anchor.height }
+}
+
+function editSpaceDialog(
+  workspace: CanvasScene['workspace'],
+  t: MenuT,
+  runtimeId: string,
+  nativeSpaceId: string,
+  operation: 'rename' | 'close',
+) {
+  const listing = workspace.topology.find((item) => item.id === runtimeId)
+  if (!listing) return
+  const space = listing.spaces.find((item) => item.id === nativeSpaceId)
+  const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
+  const machine = workspace.connections.find((item) => item.id === runtime?.connectionId)
+  const rename = operation === 'rename'
+  void confirmAction({
+    title: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
+    description: rename
+      ? [machine?.name, runtime?.name ?? listing.name].filter(Boolean).join(' / ')
+      : t('app.closeSpaceDescription', { name: space?.name || '' }),
+    label: rename ? t('app.name') : undefined,
+    value: rename ? space?.name : undefined,
+    danger: !rename,
+    button: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
+    submit: async (name) => {
+      await write(
+        `${runtimePath(runtimeId)}/spaces/${segment(nativeSpaceId)}`,
+        rename ? 'PATCH' : 'DELETE',
+        { ...(rename ? { name } : {}) },
+      )
+      await workspace.refresh()
+    },
+  })
+}
+
+function editWindowDialog(
+  workspace: CanvasScene['workspace'],
+  t: MenuT,
+  terminalId: string,
+  operation: 'rename' | 'close',
+) {
+  const found = workspace.terminalFor(terminalId)
+  if (!found) return
+  const { runtime, space, window } = found
+  const rename = operation === 'rename'
+  void confirmAction({
+    title: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
+    description: rename
+      ? `${runtime?.name || ''} / ${space?.name || ''}`
+      : t('app.closeWindowDescription', { name: window?.name || '' }),
+    label: rename ? t('app.windowName') : undefined,
+    value: rename ? window?.name : undefined,
+    danger: !rename,
+    button: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
+    submit: async (name) => {
+      await write(`/api/terminals/${segment(terminalId)}`, rename ? 'PATCH' : 'DELETE', {
+        ...(rename ? { name } : {}),
+      })
+      await workspace.refresh()
+    },
+  })
+}
+
+/** Add a note at the centre of the view and start typing in it. */
+async function addNoteOnCanvas(scene: CanvasScene, creating: Set<string>, t: MenuT) {
+  if (!(await scene.layout.leave())) return
+  const canvas = scene.canvas.value
+  if (!canvas || creating.has('note')) return
+  creating.add('note')
+  const viewport = scene.camera.view(),
+    frame = scene.paging.frame() || { width: 800, height: 600 }
+  try {
+    const previous = new Set(canvas.nodes.map((node) => node.id))
+    const result = await write<Canvas>(`/api/canvases/${segment(canvas.id)}/notes`, 'POST', {
+      x: Math.round((frame.width / 2 - viewport.x) / viewport.zoom - 160),
+      y: Math.round((frame.height / 2 - viewport.y) / viewport.zoom - 120),
+      title: t('panels.note.name'),
+    })
+    await scene.workspace.sync()
+    const added = result.nodes.find((node) => !previous.has(node.id))
+    if (!added || scene.route.canvasId.value !== canvas.id) return
+    if (scene.shell.mobile) {
+      scene.focus.maximize(added)
+      return
+    }
+    await nextTick()
+    scene.graph.select(added.id)
+    scene.focus.requestFocus({ kind: 'note', id: added.id }, 'canvas')
+  } catch (reason) {
+    notify.error(reason)
+  } finally {
+    creating.delete('note')
+  }
+}
+
+/** Ask for an optional name for a new window, then create it. */
+function nameWindowDialog(
+  workspace: CanvasScene['workspace'],
+  t: MenuT,
+  runtimeId: string,
+  nativeSpaceId: string,
+  destination: WindowDestination | undefined,
+  create: (
+    runtimeId: string,
+    nativeSpaceId?: string,
+    name?: string,
+    destination?: WindowDestination,
+  ) => Promise<void>,
+) {
+  const listing = workspace.topology.find((item) => item.id === runtimeId)
+  const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
+  const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
+  return confirmAction({
+    title: t('app.newWindow'),
+    description: [
+      connection?.name,
+      runtime?.name,
+      listing?.spaces.find((space) => space.id === nativeSpaceId)?.name,
+    ]
+      .filter(Boolean)
+      .join(' / '),
+    label: t('app.name'),
+    optional: true,
+    button: t('app.newWindow'),
+    submit: (name) => create(runtimeId, nativeSpaceId, name, destination),
+  })
+}
+
 /** Native spaces and windows: creating them, and bringing a new one into view. */
 export function useCanvasWindows(scene: CanvasScene) {
   const { workspace, shell } = scene
@@ -58,13 +201,18 @@ export function useCanvasWindows(scene: CanvasScene) {
     destination.created ||= {
       type: 'terminal',
       id: terminalId,
-      ...freeSlot(origin, destination.anchor),
+      ...freeSlot(origin, destination.anchor, workspace.canvases),
     }
     await write(`/api/canvases/${segment(origin)}/nodes`, 'POST', {
       nodes: [destination.created],
     })
     await workspace.sync()
   }
+  const editSpace = (runtimeId: string, nativeSpaceId: string, operation: 'rename' | 'close') =>
+    editSpaceDialog(workspace, t, runtimeId, nativeSpaceId, operation)
+  const editWindow = (node: { terminalId: string }, operation: 'rename' | 'close') =>
+    editWindowDialog(workspace, t, node.terminalId, operation)
+  const addNote = () => addNoteOnCanvas(scene, creating, t)
   const stillWanted = (
     started: number,
     origin: string,
@@ -130,129 +278,18 @@ export function useCanvasWindows(scene: CanvasScene) {
       creating.delete(id)
     }
   }
-  /** The first gap to the right of the anchor card, on its row. */
-  function freeSlot(canvasId: string, anchor: TerminalCanvasNode) {
-    let x = anchor.x + anchor.width + 24
-    const occupied = workspace.canvases.find((canvas) => canvas.id === canvasId)?.nodes || []
-    for (const node of [...occupied].sort((a, b) => a.x - b.x))
-      if (
-        node.y < anchor.y + anchor.height &&
-        node.y + node.height > anchor.y &&
-        node.x < x + anchor.width + 24 &&
-        node.x + node.width + 24 > x
-      )
-        x = node.x + node.width + 24
-    return { x, y: anchor.y, width: anchor.width, height: anchor.height }
-  }
   function createSpace(runtimeId: string) {
     void create(runtimeId).catch(notify.error)
   }
   /** Ask for an optional name, then create a window in the space. */
   function createWindow(runtimeId: string, nativeSpaceId: string, destination?: WindowDestination) {
     if (creating.has(creationId(runtimeId, nativeSpaceId))) return
-    const listing = workspace.topology.find((item) => item.id === runtimeId)
-    const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
-    const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
-    void confirmAction({
-      title: t('app.newWindow'),
-      description: [
-        connection?.name,
-        runtime?.name,
-        listing?.spaces.find((space) => space.id === nativeSpaceId)?.name,
-      ]
-        .filter(Boolean)
-        .join(' / '),
-      label: t('app.name'),
-      optional: true,
-      button: t('app.newWindow'),
-      submit: (name) => create(runtimeId, nativeSpaceId, name, destination),
-    })
+    void nameWindowDialog(workspace, t, runtimeId, nativeSpaceId, destination, create)
   }
-  function editSpace(runtimeId: string, nativeSpaceId: string, operation: 'rename' | 'close') {
-    const listing = workspace.topology.find((item) => item.id === runtimeId)
-    if (!listing) return
-    const space = listing.spaces.find((item) => item.id === nativeSpaceId)
-    const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
-    const machine = workspace.connections.find((item) => item.id === runtime?.connectionId)
-    const rename = operation === 'rename'
-    void confirmAction({
-      title: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
-      description: rename
-        ? [machine?.name, runtime?.name ?? listing.name].filter(Boolean).join(' / ')
-        : t('app.closeSpaceDescription', { name: space?.name || '' }),
-      label: rename ? t('app.name') : undefined,
-      value: rename ? space?.name : undefined,
-      danger: !rename,
-      button: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
-      submit: async (name) => {
-        await write(
-          `${runtimePath(runtimeId)}/spaces/${segment(nativeSpaceId)}`,
-          rename ? 'PATCH' : 'DELETE',
-          { ...(rename ? { name } : {}) },
-        )
-        await workspace.refresh()
-      },
-    })
-  }
-  function editWindow(node: { terminalId: string }, operation: 'rename' | 'close') {
-    const found = workspace.terminalFor(node.terminalId)
-    if (!found) return
-    const { runtime, space, window } = found
-    const rename = operation === 'rename'
-    void confirmAction({
-      title: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
-      description: rename
-        ? `${runtime?.name || ''} / ${space?.name || ''}`
-        : t('app.closeWindowDescription', { name: window?.name || '' }),
-      label: rename ? t('app.windowName') : undefined,
-      value: rename ? window?.name : undefined,
-      danger: !rename,
-      button: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
-      submit: async (name) => {
-        await write(`/api/terminals/${segment(node.terminalId)}`, rename ? 'PATCH' : 'DELETE', {
-          ...(rename ? { name } : {}),
-        })
-        await workspace.refresh()
-      },
-    })
-  }
-
   /** Choose which windows to add to the canvas shown. */
   function choose() {
     if (scene.canvas.value) void addWindows(scene.canvas.value.id)
   }
-  /** Add a note at the centre of the view and start typing in it. */
-  async function addNote() {
-    if (!(await scene.layout.leave())) return
-    const canvas = scene.canvas.value
-    if (!canvas || creating.has('note')) return
-    creating.add('note')
-    const viewport = scene.camera.view(),
-      frame = scene.paging.frame() || { width: 800, height: 600 }
-    try {
-      const previous = new Set(canvas.nodes.map((node) => node.id))
-      const result = await write<Canvas>(`/api/canvases/${segment(canvas.id)}/notes`, 'POST', {
-        x: Math.round((frame.width / 2 - viewport.x) / viewport.zoom - 160),
-        y: Math.round((frame.height / 2 - viewport.y) / viewport.zoom - 120),
-        title: t('panels.note.name'),
-      })
-      await workspace.sync()
-      const added = result.nodes.find((node) => !previous.has(node.id))
-      if (!added || scene.route.canvasId.value !== canvas.id) return
-      if (shell.mobile) {
-        scene.focus.maximize(added)
-        return
-      }
-      await nextTick()
-      scene.graph.select(added.id)
-      scene.focus.requestFocus({ kind: 'note', id: added.id }, 'canvas')
-    } catch (reason) {
-      notify.error(reason)
-    } finally {
-      creating.delete('note')
-    }
-  }
-
   // Once the user moves on, a window created earlier no longer takes the camera.
   useEventListener(
     window,

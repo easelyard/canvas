@@ -73,14 +73,7 @@ const json = () => new Option('--json', 'print JSON (default when piped)')
 const timeout = () =>
   new Option('--timeout <seconds>', 'time to wait in seconds').argParser(nonnegative)
 
-export function registerAutomation(group: Command) {
-  group.addHelpText(
-    'after',
-    `
-Run canvas automation start to begin a session. Later commands take --session ID or
-${sessionVariable} from the environment or the nearest .env file.
-Run canvas skills get automation for workflows.`,
-  )
+function registerSessionCommands(group: Command) {
   fromTerminal(group.command('start'))
     .description('Start a session and print its ID')
     .option('--name <name>', 'session name')
@@ -124,7 +117,9 @@ Run canvas skills get automation for workflows.`,
     .option('--before <id>', 'continue with the next cursor', index)
     .option('--limit <n>', 'page size, 1–200', index)
     .action((id, opts) => workspace('devices.history', opts, id))
+}
 
+function registerTerminalCommands(group: Command) {
   const terminals = group.command('terminals').description('Inspect and control terminals')
   routed(terminals.command('ls'))
     .description('List terminals with their IDs, access and status')
@@ -200,7 +195,9 @@ Run canvas skills get automation for workflows.`,
   routed(terminals.command('close <terminal>'))
     .description('Close a terminal')
     .action((id, opts) => workspace('terminals.close', opts, id))
+}
 
+function registerDocumentCommands(group: Command) {
   const canvases = group.command('canvases').description('Manage canvases and arrange cards')
   routed(canvases.command('ls'))
     .description('List canvases')
@@ -275,7 +272,9 @@ Run canvas skills get automation for workflows.`,
       .description('Stop editing and restore the previous state')
       .action((id, opts) => workspace(`${kind}.undo`, opts, id))
   }
+}
 
+function registerMediaCommands(group: Command) {
   const composer = group.command('composer').description('Read and edit terminal drafts')
   routed(composer.command('show <terminal>'))
     .description('Read the draft, its ID and version')
@@ -333,6 +332,20 @@ Run canvas skills get automation for workflows.`,
   routed(dashcam.command('stop <terminal>'))
     .description('Stop the dashcam')
     .action((id, opts) => workspace('dashcam.stop', opts, id))
+}
+
+export function registerAutomation(group: Command) {
+  group.addHelpText(
+    'after',
+    `
+Run canvas automation start to begin a session. Later commands take --session ID or
+${sessionVariable} from the environment or the nearest .env file.
+Run canvas skills get automation for workflows.`,
+  )
+  registerSessionCommands(group)
+  registerTerminalCommands(group)
+  registerDocumentCommands(group)
+  registerMediaCommands(group)
 }
 
 interface Card {
