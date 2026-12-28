@@ -74,6 +74,40 @@ export interface CellPaint {
 
 const UNDERLINES = ['', 'tg-u', 'tg-u tg-u2', 'tg-u tg-u3', 'tg-u tg-u4', 'tg-u tg-u5']
 
+function paintColour(value: number, palette: readonly number[], bright = false) {
+  if (value === DEFAULT_COLOUR) return ''
+  if (value < PALETTE_COLOUR) return cssColour(value)
+  const index = value & 255
+  return cssColour(palette[bright && index < 8 ? index + 8 : index]!)
+}
+
+function paintClasses(attrs: number, bold: boolean, underline: number) {
+  return [
+    bold ? 'tg-b' : '',
+    attrs & ATTR.italic ? 'tg-i' : '',
+    UNDERLINES[underline] ?? 'tg-u',
+    attrs & ATTR.strike ? 'tg-s' : '',
+    attrs & ATTR.overline ? 'tg-o' : '',
+    attrs & (ATTR.blink | ATTR.rapidBlink) ? 'tg-blink' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+function paintCss(fg: string, line: string) {
+  return (fg ? `color:${fg};` : '') + (line ? `text-decoration-color:${line};` : '')
+}
+
+function paintFace(bold: boolean, attrs: number) {
+  return (bold ? FACE_BOLD : 0) | (attrs & ATTR.italic ? FACE_ITALIC : 0)
+}
+
+function panePaper(attrs: number, bg: string) {
+  return attrs & ATTR.paneBackground && !(attrs & (ATTR.inverse | ATTR.selected))
+    ? { panePaper: bg }
+    : {}
+}
+
 export function cellPaint(
   style: CellStyle,
   palette: readonly number[],
@@ -81,14 +115,8 @@ export function cellPaint(
 ): CellPaint {
   const { attrs } = style
   const bold = (attrs & ATTR.bold) !== 0
-  const colour = (value: number, bright = false) => {
-    if (value === DEFAULT_COLOUR) return ''
-    if (value < PALETTE_COLOUR) return cssColour(value)
-    const index = value & 255
-    return cssColour(palette[bright && index < 8 ? index + 8 : index]!)
-  }
-  let fg = colour(style.fg, bold && theme.brightBold !== false)
-  let bg = colour(style.bg)
+  let fg = paintColour(style.fg, palette, bold && theme.brightBold !== false)
+  let bg = paintColour(style.bg, palette)
   if (attrs & ATTR.inverse) [fg, bg] = [bg || BACKGROUND, fg || FOREGROUND]
   if (attrs & ATTR.selected) bg = 'var(--tg-select)'
   let solid = fg || FOREGROUND
@@ -101,24 +129,15 @@ export function cellPaint(
     solid = bg || BACKGROUND
   }
   const underline = (attrs & UNDERLINE_MASK) >>> UNDERLINE_SHIFT
-  const classes = [
-    bold ? 'tg-b' : '',
-    attrs & ATTR.italic ? 'tg-i' : '',
-    UNDERLINES[underline] ?? 'tg-u',
-    attrs & ATTR.strike ? 'tg-s' : '',
-    attrs & ATTR.overline ? 'tg-o' : '',
-    attrs & (ATTR.blink | ATTR.rapidBlink) ? 'tg-blink' : '',
-  ]
-  const line = underline ? colour(style.underline) : ''
+  const line = underline ? paintColour(style.underline, palette) : ''
   return {
     ink: fg || FOREGROUND,
     solid,
     paper: bg,
-    ...(attrs & ATTR.paneBackground &&
-      !(attrs & (ATTR.inverse | ATTR.selected)) && { panePaper: bg }),
-    className: classes.filter(Boolean).join(' '),
-    css: (fg ? `color:${fg};` : '') + (line ? `text-decoration-color:${line};` : ''),
-    face: (bold ? FACE_BOLD : 0) | (attrs & ATTR.italic ? FACE_ITALIC : 0),
+    ...panePaper(attrs, bg),
+    className: paintClasses(attrs, bold, underline),
+    css: paintCss(fg, line),
+    face: paintFace(bold, attrs),
     link: style.link,
   }
 }
