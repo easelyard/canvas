@@ -102,6 +102,7 @@ test('read state survives Canvas restart but not a herdr reboot or a replaced en
     originalRuntime = connectionView()
   reads.observe(originalRuntime, window)
   reads.acknowledge(originalRuntime, 'window', 'left', window.panes[0]!.completion)
+  store.close()
   const reopened = new Store(path),
     afterRestart = new CompletionReads(reopened)
   try {

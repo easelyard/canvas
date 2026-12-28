@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Store } from './state.ts'
 
 test('a nested transaction rolls back alone, and is undone with the outer one', (t) => {
@@ -33,4 +36,30 @@ test('a nested transaction rolls back alone, and is undone with the outer one', 
   }
   assert.equal(store.contents.hasBlob('undone'), false)
   assert.equal(store.db.isTransaction, false)
+})
+
+test('the database file and its WAL are private to the user', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'canvas-state-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'canvas.db')
+  const store = new Store(path)
+  store.list('canvas')
+  const mode = (file: string) => statSync(file).mode & 0o777
+  assert.equal(mode(path), 0o600)
+  for (const suffix of ['-wal', '-shm']) {
+    if (existsSync(path + suffix)) assert.equal(mode(path + suffix), 0o600)
+  }
+  store.close()
+  chmodSync(path, 0o644)
+  const reopened = new Store(path)
+  assert.equal(mode(path), 0o600)
+  reopened.close()
+})
+
+test('a second store on the same database refuses to start', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'canvas-state-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = new Store(join(dir, 'canvas.db'))
+  t.after(() => store.close())
+  assert.throws(() => new Store(join(dir, 'canvas.db')), /Canvas is already running/u)
 })

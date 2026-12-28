@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { CanvasError } from '../cli/errors.ts'
 import { RequestError } from './errors.ts'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
@@ -49,6 +49,20 @@ function schemaState(db: DatabaseSync) {
   }
 }
 
+/** The database holds every session and record: only its owner reads or writes it. */
+function privateFile(path: string) {
+  if (path === ':memory:') return
+  if (existsSync(path)) chmodSync(path, 0o600)
+  else closeSync(openSync(path, 'wx', 0o600))
+}
+
+/** A database another Canvas server already holds is not this one's to open. */
+function locked(error: unknown, path: string) {
+  return (error as { errcode?: number }).errcode === 5
+    ? new CanvasError(`Canvas is already running with the data in ${dirname(path)}`)
+    : undefined
+}
+
 /** Refuses a database this release cannot open, saying what it is and what to do. */
 function refuseUnsupported(path: string, { version, populated }: ReturnType<typeof schemaState>) {
   if (version === 1 || (version === 0 && !populated)) return
@@ -71,6 +85,7 @@ export class Store extends EventEmitter {
   readonly assets: AssetRecords
   readonly automation: AutomationRecords
   readonly presence: Presence
+  private closed = false
 
   constructor(path: string, allowedTransports: Transport[] = [...transports]) {
     super()
@@ -80,19 +95,24 @@ export class Store extends EventEmitter {
     // Check through a read-only connection first: closing a write connection would checkpoint the
     // WAL of a database this release refuses, changing files the user was told are untouched.
     if (existsSync(path)) {
-      const check = new DatabaseSync(path, { readOnly: true })
+      let check: DatabaseSync | undefined
       try {
+        check = new DatabaseSync(path, { readOnly: true })
         refuseUnsupported(path, schemaState(check))
+      } catch (error) {
+        throw locked(error, path) ?? error
       } finally {
-        check.close()
+        check?.close()
       }
     }
+    privateFile(path)
     this.db = new DatabaseSync(path)
     try {
       // Schema 1 is the first supported release. A populated unversioned database is a pre-1.0 installation.
       const state = schemaState(this.db)
       refuseUnsupported(path, state)
-      this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
+      // One server owns a data directory; another fails here instead of sharing its files.
+      this.db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
       if (state.version === 0) {
         using initialization = this.begin()
         this.db.exec(
@@ -110,7 +130,7 @@ export class Store extends EventEmitter {
       }
     } catch (error) {
       this.db.close()
-      throw error
+      throw locked(error, path) ?? error
     }
     // A system canvas only owns its background. Its name and generated window
     // layout never enter the editable canvas collection.
@@ -356,6 +376,8 @@ export class Store extends EventEmitter {
   }
 
   close() {
+    if (this.closed) return
+    this.closed = true
     this.emit('close')
     this.presence.close()
     this.assets.close()

@@ -108,6 +108,8 @@ test('attachments stream to private storage and publish metadata with their note
   assert.deepEqual(await f.read(f.store.contents.attachment(asset.id)), content)
   const stored = await stat(blobFile(f.dir, asset.hash))
   assert.equal(stored.mode & 0o777, 0o600)
+  await f.assets.close()
+  f.store.close()
   const reopened = new Store(join(f.dir, 'canvas.db'))
   assert.deepEqual(reopened.contents.attachments(note.id), [asset])
   reopened.close()
