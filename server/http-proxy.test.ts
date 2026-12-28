@@ -1,0 +1,29 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { connect } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import { refuseUpgrade } from './http-proxy.ts'
+
+// A reset socket raises its error on the server; an unhandled one ends the process.
+test('a client that resets while its upgrade is refused ends alone', async (t) => {
+  const server = createServer()
+  server.on('upgrade', (_request, socket) => refuseUpgrade(socket, '401 Unauthorized'))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  for (let i = 0; i < 100; i++) {
+    await new Promise<void>((resolve) => {
+      const client = connect(port, '127.0.0.1', () => {
+        client.write(
+          'GET /api/terminal HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n',
+        )
+        client.resetAndDestroy()
+        resolve()
+      })
+      client.on('error', () => resolve())
+      client.on('close', () => resolve())
+    })
+  }
+  assert.equal(server.listening, true)
+})

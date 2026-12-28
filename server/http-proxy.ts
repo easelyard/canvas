@@ -162,5 +162,8 @@ export async function proxyUpgrade(
 }
 
 export function refuseUpgrade(socket: Duplex, status: `${number} ${string}`) {
+  // The client may reset before it reads the answer; a reset is the connection's end, not an error
+  // the server has not answered.
+  socket.on('error', () => socket.destroy())
   socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`, () => socket.destroy())
 }
