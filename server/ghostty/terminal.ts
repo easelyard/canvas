@@ -707,24 +707,78 @@ export class GhosttyTerminal {
     )
     return g.view.getUint8(g.out) !== 0
   }
+  private blankCell(): CellData {
+    if (this.tint.fg === undefined && this.tint.bg === undefined) return BLANK
+    return {
+      ...BLANK,
+      fg: this.paint(0, false),
+      bg: this.paint(0, true),
+      ...(this.tint.bg !== undefined && { paneBackground: true as const }),
+    }
+  }
+  private grapheme(column: number, buffer: Pointer, selector: Pointer) {
+    const { g } = this.k,
+      { x } = g
+    x.ghostty_render_state_row_cells_select!(selector, column)
+    const view = g.view
+    view.setUint32(buffer, this.k.codepoints, true)
+    view.setUint32(buffer + g.offset('GhosttyCodepointBuffer', 'cap'), MAX_CLUSTER, true)
+    g.check(
+      x.ghostty_render_state_row_cells_get!(
+        selector,
+        g.value('GhosttyRenderStateRowCellsData', 'GRAPHEMES_BUF'),
+        buffer,
+      ),
+      g.value('GhosttyResult', 'OUT_OF_SPACE'),
+    )
+    const current = g.view
+    const length = Math.min(
+      MAX_CLUSTER,
+      current.getUint32(buffer + g.offset('GhosttyCodepointBuffer', 'len'), true),
+    )
+    let symbol = ''
+    for (let index = 0; index < length; index++)
+      symbol += String.fromCodePoint(current.getUint32(this.k.codepoints + index * 4, true))
+    return symbol
+  }
+  private cellStyle(column: number, id: number) {
+    if (!id) return undefined
+    const cached = this.styles.get(id)
+    if (cached) return cached
+    const { g, cells: selector } = this.k,
+      { x } = g
+    x.ghostty_render_state_row_cells_select!(selector, column)
+    g.check(
+      x.ghostty_render_state_row_cells_get!(
+        selector,
+        g.value('GhosttyRenderStateRowCellsData', 'STYLE'),
+        g.out,
+      ),
+    )
+    const style = this.style(g.out)
+    this.styles.set(id, style)
+    return style
+  }
+  private cellContent(column: number, tag: number, content: number, styleBg: number) {
+    const { g, layout, cells: selector } = this.k
+    if (tag === layout.tag.codepoint)
+      return { symbol: content ? String.fromCodePoint(content) : ' ', bg: styleBg }
+    if (tag === layout.tag.grapheme)
+      return { symbol: this.grapheme(column, g.out, selector), bg: styleBg }
+    if (tag === layout.tag.palette) return { symbol: ' ', bg: 0x1000000 | content }
+    // A background-only cell holds its colour as r, g, b from the low byte up.
+    return {
+      symbol: ' ',
+      bg: 0x2000000 | ((content & 255) << 16) | (content & 0xff00) | (content >>> 16),
+    }
+  }
   private row(y: number, base: Pointer, count: number, wrapped: boolean): ScreenRow {
-    const { g, layout, cells: selector } = this.k,
-      x = g.x
-    const STYLE = g.value('GhosttyRenderStateRowCellsData', 'STYLE'),
-      GRAPHEMES = g.value('GhosttyRenderStateRowCellsData', 'GRAPHEMES_BUF')
+    const { g, layout } = this.k
     const cells: CellData[] = []
     let links: Map<number, string> | undefined
     let view = g.view
     this.styles.clear()
-    const blank =
-      this.tint.fg === undefined && this.tint.bg === undefined
-        ? BLANK
-        : {
-            ...BLANK,
-            fg: this.paint(0, false),
-            bg: this.paint(0, true),
-            ...(this.tint.bg !== undefined && { paneBackground: true as const }),
-          }
+    const blank = this.blankCell()
     for (let column = 0; column < count; column++) {
       const lo = view.getUint32(base + column * 8, true),
         hi = view.getUint32(base + column * 8 + 4, true)
@@ -737,37 +791,9 @@ export class GhosttyTerminal {
         content = field(lo, hi, layout.cell.content),
         id = field(lo, hi, layout.cell.style),
         wide = field(lo, hi, layout.cell.wide)
-      let style = id ? this.styles.get(id) : undefined
-      if (id && !style) {
-        x.ghostty_render_state_row_cells_select!(selector, column)
-        g.check(x.ghostty_render_state_row_cells_get!(selector, STYLE, g.out))
-        style = this.style(g.out)
-        this.styles.set(id, style)
-      }
-      let symbol = ' ',
-        bg = style?.bg ?? 0
-      if (tag === layout.tag.codepoint) {
-        if (content) symbol = String.fromCodePoint(content)
-      } else if (tag === layout.tag.grapheme) {
-        x.ghostty_render_state_row_cells_select!(selector, column)
-        const buffer = g.out
-        view.setUint32(buffer, this.k.codepoints, true)
-        view.setUint32(buffer + g.offset('GhosttyCodepointBuffer', 'cap'), MAX_CLUSTER, true)
-        g.check(
-          x.ghostty_render_state_row_cells_get!(selector, GRAPHEMES, buffer),
-          g.value('GhosttyResult', 'OUT_OF_SPACE'),
-        )
-        view = g.view
-        const length = Math.min(
-          MAX_CLUSTER,
-          view.getUint32(buffer + g.offset('GhosttyCodepointBuffer', 'len'), true),
-        )
-        symbol = ''
-        for (let index = 0; index < length; index++)
-          symbol += String.fromCodePoint(view.getUint32(this.k.codepoints + index * 4, true))
-      } else if (tag === layout.tag.palette) bg = 0x1000000 | content
-      // A background-only cell holds its colour as r, g, b from the low byte up.
-      else bg = 0x2000000 | ((content & 255) << 16) | (content & 0xff00) | (content >>> 16)
+      const style = this.cellStyle(column, id)
+      const { symbol, bg } = this.cellContent(column, tag, content, style?.bg ?? 0)
+      view = g.view
       if (field(lo, hi, layout.cell.link)) {
         const uri = this.link(column, y)
         if (uri) (links ??= new Map()).set(column, uri)
