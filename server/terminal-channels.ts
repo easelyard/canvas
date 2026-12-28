@@ -239,83 +239,141 @@ export interface Recipient {
   isCurrent(): boolean
 }
 
+type OpenChannel = (channel: TerminalChannel, terminalId: string) => void
+
+function parseFrame(bytes: unknown): Record<string, unknown> | undefined {
+  try {
+    const message = JSON.parse(bytes.toString())
+    return message && typeof message === 'object' ? message : undefined
+  } catch {
+    return
+  }
+}
+function messageChannel(message: Record<string, unknown>): number | undefined {
+  const id = message.channel
+  return typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= MAX_CHANNEL
+    ? id
+    : undefined
+}
+function logMessage(
+  channel: TerminalChannel,
+  id: number,
+  message: Record<string, unknown>,
+  taken: boolean,
+  started: number,
+) {
+  if (!logging('link')) return
+  const input = message.type === 'input' && typeof message.data === 'string'
+  log('link', 'message', {
+    ...channel.names,
+    channel: id,
+    type: logType(message.type),
+    seq: typeof message.seq === 'number' ? message.seq : undefined,
+    taken,
+    kind: input ? inputKind(message.data as string) : undefined,
+    bytes: input ? (message.data as string).length : undefined,
+    ms: performance.now() - started,
+  })
+}
+function deliver(channel: TerminalChannel, id: number, message: Record<string, unknown>) {
+  const started = performance.now()
+  const taken = channel.take(message.seq)
+  if (taken) channel.emit('message', message)
+  logMessage(channel, id, message, taken, started)
+}
+interface OpenRequest {
+  terminalId: string
+  view: string
+  attempt: number
+}
+function openRequest(message: Record<string, unknown>): OpenRequest | undefined {
+  const { terminalId, view, attempt } = message
+  if (
+    typeof terminalId !== 'string' ||
+    !isId('terminal', terminalId) ||
+    typeof view !== 'string' ||
+    !VIEW.test(view) ||
+    typeof attempt !== 'number' ||
+    !Number.isSafeInteger(attempt) ||
+    attempt < 1
+  )
+    return
+  return { terminalId, view, attempt }
+}
+function openChannel(
+  socket: TerminalSocket,
+  channels: Map<number, TerminalChannel>,
+  id: number,
+  message: Record<string, unknown>,
+  socketName: ReturnType<typeof logIdentifier>,
+  open: OpenChannel,
+) {
+  const request = openRequest(message)
+  if (!request) {
+    socket.send({ type: 'close', channel: id, ack: 0 })
+    return
+  }
+  const names = { socket: socketName, w: logIdentifier(request.terminalId) },
+    maximized = message.maximized === true,
+    timed = message.timed === true,
+    opened = new TerminalChannel(
+      socket,
+      id,
+      request.view,
+      request.attempt,
+      maximized,
+      timed,
+      names,
+      message.paneBackground === true,
+    )
+  channels.set(id, opened)
+  const line = {
+    ...names,
+    channel: id,
+    view: logIdentifier(request.view),
+    attempt: request.attempt,
+  }
+  log('link', 'channel', { ...line, state: 'open' })
+  opened.once('close', () => {
+    channels.delete(id)
+    log('link', 'channel', {
+      ...line,
+      state: 'close',
+      reason: opened.endedBy,
+      seq: opened.taken,
+    })
+  })
+  open(opened, request.terminalId)
+}
+
+function receiveFrame(
+  socket: TerminalSocket,
+  channels: Map<number, TerminalChannel>,
+  socketName: ReturnType<typeof logIdentifier>,
+  open: OpenChannel,
+  bytes: unknown,
+) {
+  const message = parseFrame(bytes)
+  if (!message) return
+  const id = messageChannel(message)
+  if (id === undefined) return
+  const channel = channels.get(id)
+  if (message.type === 'close') channel?.ended('browser')
+  else if (message.type === 'open') {
+    if (!channel && channels.size < MAX_CHANNELS)
+      openChannel(socket, channels, id, message, socketName, open)
+  } else if (channel) deliver(channel, id, message)
+}
+
 /** Runs the channels of an authenticated socket; `open` attaches a window to a new one. */
 export function serveTerminalChannels(
   socket: TerminalSocket,
-  open: (channel: TerminalChannel, terminalId: string) => void,
+  open: OpenChannel,
   socketName = logIdentifier(''),
 ) {
   const channels = new Map<number, TerminalChannel>()
   socket.ws.on('message', (bytes, binary) => {
-    if (binary) return
-    let message: Record<string, unknown>
-    try {
-      message = JSON.parse(bytes.toString())
-    } catch {
-      return
-    }
-    const id = message?.channel
-    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || id > MAX_CHANNEL) return
-    const channel = channels.get(id)
-    if (message.type === 'close') channel?.ended('browser')
-    else if (message.type !== 'open') {
-      if (!channel) return
-      const started = performance.now()
-      const taken = channel.take(message.seq)
-      if (taken) channel.emit('message', message)
-      if (!logging('link')) return
-      const input = message.type === 'input' && typeof message.data === 'string'
-      log('link', 'message', {
-        ...channel.names,
-        channel: id,
-        type: logType(message.type),
-        seq: typeof message.seq === 'number' ? message.seq : undefined,
-        taken,
-        kind: input ? inputKind(message.data as string) : undefined,
-        bytes: input ? (message.data as string).length : undefined,
-        ms: performance.now() - started,
-      })
-    } else if (!channel && channels.size < MAX_CHANNELS) {
-      const { terminalId, view, attempt } = message
-      if (
-        typeof terminalId !== 'string' ||
-        !isId('terminal', terminalId) ||
-        typeof view !== 'string' ||
-        !VIEW.test(view) ||
-        typeof attempt !== 'number' ||
-        !Number.isSafeInteger(attempt) ||
-        attempt < 1
-      ) {
-        socket.send({ type: 'close', channel: id, ack: 0 })
-        return
-      }
-      const names = { socket: socketName, w: logIdentifier(terminalId) }
-      const maximized = message.maximized === true,
-        timed = message.timed === true
-      const opened = new TerminalChannel(
-        socket,
-        id,
-        view,
-        attempt,
-        maximized,
-        timed,
-        names,
-        message.paneBackground === true,
-      )
-      channels.set(id, opened)
-      const line = { ...names, channel: id, view: logIdentifier(view), attempt }
-      log('link', 'channel', { ...line, state: 'open' })
-      opened.once('close', () => {
-        channels.delete(id)
-        log('link', 'channel', {
-          ...line,
-          state: 'close',
-          reason: opened.endedBy,
-          seq: opened.taken,
-        })
-      })
-      open(opened, terminalId)
-    }
+    if (!binary) receiveFrame(socket, channels, socketName, open, bytes)
   })
   socket.ws.once('close', () => {
     for (const channel of [...channels.values()]) channel.ended('socket')
