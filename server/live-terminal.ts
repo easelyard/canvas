@@ -583,48 +583,63 @@ export class LiveTerminal {
   private receive(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
     switch (msg.type) {
       case 'ping':
-        if (typeof msg.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(msg.id))
-          ws.send({ type: 'pong', id: msg.id })
-        return
+        return this.handlePing(ws, msg)
       case 'view-visible':
-        if (typeof msg.visible === 'boolean') this.viewVisible(ws, view, msg.visible, msg.focused)
-        return
+        return this.handleView(ws, view, msg)
       case 'completion-fence':
-        if (typeof msg.generation === 'number' && Number.isSafeInteger(msg.generation))
-          this.completionFence(ws, view, msg.generation)
-        return
+        return this.handleFence(ws, view, msg)
       case 'completion-read':
-        this.completionRead(ws, view, msg)
-        return
+        return this.completionRead(ws, view, msg)
       case 'focus':
-        if (this.maximized && this.maximized.owner !== ws) return
-        this.controller = ws
-        this.focusedChannel = ws
-        this.status()
-        return
+        return this.handleFocus(ws)
       case 'focus-resize-begin':
-        if (typeof msg.token === 'string' && msg.token.length <= 100)
-          this.focusResizeBegin(ws, view, msg.token, this.requestedSize(msg))
-        return
+        return this.handleResizeBegin(ws, view, msg)
       case 'focus-resize-update':
-        if (this.maximized?.owner === ws && this.maximized.token === msg.token)
-          this.geometry.update(view.record, msg.token, this.requestedSize(msg))
-        return
+        return this.handleResizeUpdate(ws, view, msg)
       case 'focus-resize-end':
-        if (typeof msg.token === 'string') this.releaseMaximized(ws, msg.token)
-        return
-      case 'presentation-cancel': {
-        if (!Number.isSafeInteger(msg.lease)) return
-        const current = this.maximized
-        if (current && current.lease === msg.lease)
-          this.releaseMaximized(current.owner, current.token)
-        else this.presentation(ws)
-        return
-      }
+        return this.handleResizeEnd(ws, msg)
+      case 'presentation-cancel':
+        return this.handleCancelPresentation(ws, msg)
       case 'input':
-        if (typeof msg.data === 'string' && msg.data.length <= 64 * 1024) this.input(ws, msg.data)
-        return
+        return this.handleInput(ws, msg)
     }
+  }
+  private handlePing(ws: TerminalChannel, msg: Record<string, unknown>) {
+    if (typeof msg.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(msg.id))
+      ws.send({ type: 'pong', id: msg.id })
+  }
+  private handleView(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
+    if (typeof msg.visible === 'boolean') this.viewVisible(ws, view, msg.visible, msg.focused)
+  }
+  private handleFence(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
+    if (typeof msg.generation === 'number' && Number.isSafeInteger(msg.generation))
+      this.completionFence(ws, view, msg.generation)
+  }
+  private handleFocus(ws: TerminalChannel) {
+    if (this.maximized && this.maximized.owner !== ws) return
+    this.controller = ws
+    this.focusedChannel = ws
+    this.status()
+  }
+  private handleResizeBegin(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
+    if (typeof msg.token === 'string' && msg.token.length <= 100)
+      this.focusResizeBegin(ws, view, msg.token, this.requestedSize(msg))
+  }
+  private handleResizeUpdate(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
+    if (this.maximized?.owner === ws && this.maximized.token === msg.token)
+      this.geometry.update(view.record, msg.token, this.requestedSize(msg))
+  }
+  private handleResizeEnd(ws: TerminalChannel, msg: Record<string, unknown>) {
+    if (typeof msg.token === 'string') this.releaseMaximized(ws, msg.token)
+  }
+  private handleCancelPresentation(ws: TerminalChannel, msg: Record<string, unknown>) {
+    if (!Number.isSafeInteger(msg.lease)) return
+    const current = this.maximized
+    if (current && current.lease === msg.lease) this.releaseMaximized(current.owner, current.token)
+    else this.presentation(ws)
+  }
+  private handleInput(ws: TerminalChannel, msg: Record<string, unknown>) {
+    if (typeof msg.data === 'string' && msg.data.length <= 64 * 1024) this.input(ws, msg.data)
   }
   /** The grid a browser asks for, within what a terminal can be. */
   private requestedSize(msg: Record<string, unknown>): Size {
