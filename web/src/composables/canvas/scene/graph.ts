@@ -32,6 +32,20 @@ import {
 import { nodeBounds, type CardNode, type GraphNode } from './nodes.ts'
 import type { CanvasScene } from './scene.ts'
 
+type FoundTerminal = ReturnType<CanvasScene['workspace']['terminalFor']>
+type Translate = ReturnType<typeof useI18n>['t']
+
+function terminalName(terminalId: string, found: FoundTerminal, closed: boolean, t: Translate) {
+  return (
+    found?.window?.name ||
+    cachedTerminalView(terminalId)?.name ||
+    t(closed ? 'app.closedWindow' : 'app.window')
+  )
+}
+function terminalSubtitle(found: FoundTerminal, t: Translate) {
+  return `${found?.listing?.name || t('app.unknownConnection')} / ${found?.space?.name || t('app.space')}`
+}
+
 /** Lays out the canvas shown, and keeps its nodes in step with shared state. */
 export function useCanvasGraph(scene: CanvasScene) {
   const { workspace, edits, view, shell } = scene
@@ -74,11 +88,10 @@ export function useCanvasGraph(scene: CanvasScene) {
     canvasId = scene.route.canvasId.value,
   ): TerminalData {
     const found = workspace.terminalFor(node.id)
-    const runtimeId = found?.runtimeId ?? ''
     const visual = windowVisualState(found?.listing, found?.window, workspace.freshStatuses)
     const closed = liveTerminalMetadata.value.get(node.id) === null
     return {
-      runtimeId,
+      runtimeId: found?.runtimeId ?? '',
       canvasId,
       terminalId: node.id,
       preferenceKey: terminalIdentityKey(activeInstance.value.id, node.id),
@@ -86,11 +99,8 @@ export function useCanvasGraph(scene: CanvasScene) {
       status: visual.status,
       statusFresh: visual.fresh,
       progress: visual.fresh ? found?.window?.progress : undefined,
-      name:
-        found?.window?.name ||
-        cachedTerminalView(node.id)?.name ||
-        t(closed ? 'app.closedWindow' : 'app.window'),
-      subtitle: `${found?.listing?.name || t('app.unknownConnection')} / ${found?.space?.name || t('app.space')}`,
+      name: terminalName(node.id, found, closed, t),
+      subtitle: terminalSubtitle(found, t),
       available: isReachable(found?.listing),
       closed,
       runtimeOffline: !!found && !isReachable(found.listing),
