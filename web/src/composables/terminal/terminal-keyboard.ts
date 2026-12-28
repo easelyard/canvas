@@ -55,6 +55,7 @@ export function bindKeyboard(session: Session) {
       session.nativeKey = undefined
       setModifiers(session)
     },
+    preedit: (text) => session.painter.setPreedit(text),
     focus: () => inputFocused(session, true),
     blur: () => inputFocused(session, false),
   }))

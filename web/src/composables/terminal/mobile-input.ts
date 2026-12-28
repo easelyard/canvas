@@ -11,6 +11,8 @@ interface MobileInputOptions {
   key(event: KeyboardEvent): 'sent' | 'native' | undefined
   special(key: string): void
   composing(): void
+  /** The text an input method is composing, to show at the cursor; '' when it ends. */
+  preedit(text: string): void
   focus(): void
   blur(): void
 }
@@ -22,6 +24,35 @@ const specialKeys: Record<string, string> = {
   deleteContentForward: 'Delete',
 }
 
+interface MobileListeners {
+  key(event: KeyboardEvent): void
+  beforeInput(event: InputEvent): void
+  input(event: Event): void
+  start(): void
+  update(event: CompositionEvent): void
+  end(): void
+  paste(event: ClipboardEvent): void
+  focus(): void
+  blur(): void
+}
+function listenMobile(
+  element: HTMLElement,
+  listeners: MobileListeners,
+  listening: AbortController,
+) {
+  const { signal } = listening
+  element.addEventListener('keydown', listeners.key, { signal })
+  element.addEventListener('keypress', listeners.key, { signal })
+  element.addEventListener('keyup', listeners.key, { signal })
+  element.addEventListener('beforeinput', listeners.beforeInput, { signal })
+  element.addEventListener('input', listeners.input, { signal })
+  element.addEventListener('compositionstart', listeners.start, { signal })
+  element.addEventListener('compositionupdate', listeners.update, { signal })
+  element.addEventListener('compositionend', listeners.end, { signal })
+  element.addEventListener('paste', listeners.paste, { signal })
+  element.addEventListener('focus', listeners.focus, { signal })
+  element.addEventListener('blur', listeners.blur, { signal })
+}
 function mobileElement() {
   const element = document.createElement('div')
   element.className = 'terminal-mobile-input'
@@ -55,6 +86,7 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
   const { element, stopLabel } = mobileElement()
   let editable = false
   let composing = false
+  let previewing = false
   let commitTimer: ReturnType<typeof setTimeout> | undefined
   let finishTimer: ReturnType<typeof setTimeout> | undefined
   let finishResolve: (() => void) | undefined
@@ -65,9 +97,6 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
     finishResolve = undefined
     resolve?.()
   }
-  // A preceding character lets Android's deleteSurroundingText emit Backspace
-  // even after the previous input has already been sent to the terminal.
-  const anchor = '\u200b'
   const placeCaret = () => {
     if (editable && document.activeElement === element && element.firstChild) {
       document
@@ -75,8 +104,10 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
         ?.collapse(element.firstChild, element.firstChild.textContent?.length || 0)
     }
   }
+  // A preceding character lets Android's deleteSurroundingText emit Backspace
+  // even after the previous input has already been sent to the terminal.
   const clear = () => {
-    element.textContent = anchor
+    element.textContent = '\u200b'
     placeCaret()
   }
   function commit() {
@@ -98,6 +129,8 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
     if (!value) {
       clearTimeout(commitTimer)
       commitTimer = undefined
+      if (previewing) options.preedit('')
+      previewing = false
       composing = false
       clear()
     } else placeCaret()
@@ -148,8 +181,14 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
     composing = true
     options.composing()
   }
+  const update = (event: CompositionEvent) => {
+    previewing = true
+    options.preedit(event.data)
+  }
   const end = () => {
     composing = false
+    if (previewing) options.preedit('')
+    previewing = false
     // Chromium can deliver the final DOM edit after compositionend. Read that
     // edit once instead of forwarding both the composition and input events.
     clearTimeout(commitTimer)
@@ -169,21 +208,12 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
     if (!composing && commitTimer === undefined) clear()
     options.focus()
   }
-  const blur = () => {
-    options.blur()
-  }
   const listening = new AbortController()
-  const { signal } = listening
-  element.addEventListener('keydown', key, { signal })
-  element.addEventListener('keypress', key, { signal })
-  element.addEventListener('keyup', key, { signal })
-  element.addEventListener('beforeinput', beforeInput, { signal })
-  element.addEventListener('input', input, { signal })
-  element.addEventListener('compositionstart', start, { signal })
-  element.addEventListener('compositionend', end, { signal })
-  element.addEventListener('paste', paste, { signal })
-  element.addEventListener('focus', focus, { signal })
-  element.addEventListener('blur', blur, { signal })
+  listenMobile(
+    element,
+    { key, beforeInput, input, start, update, end, paste, focus, blur: options.blur },
+    listening,
+  )
   setEditable(false)
   parent.append(element)
   return {
@@ -208,6 +238,7 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
       stopLabel()
       finish()
       clearTimeout(commitTimer)
+      if (previewing) options.preedit('')
       listening.abort()
       element.remove()
     },

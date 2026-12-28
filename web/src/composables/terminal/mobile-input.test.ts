@@ -51,6 +51,7 @@ function fixture(t: TestContext) {
     },
     special: (key) => events.push({ type: 'special', data: key }),
     composing: () => events.push({ type: 'composing' }),
+    preedit: (text) => events.push({ type: 'preedit', data: text }),
     focus: () => events.push({ type: 'focus' }),
     blur: () => events.push({ type: 'blur' }),
   })
@@ -341,5 +342,43 @@ test('native recovery refocus cannot erase a pending final composition commit', 
   assert.deepEqual(
     f.events.filter((event) => event.type === 'input'),
     [{ type: 'input', data: '拼音' }],
+  )
+})
+
+test('a composition shows its text at the cursor until it ends', (t) => {
+  const f = fixture(t)
+  f.control.setEditable(true)
+  f.dispatch('compositionstart')
+  f.dispatch('compositionupdate', { data: 'n' })
+  f.edit('n', { isComposing: true })
+  f.dispatch('compositionupdate', { data: 'ni' })
+  f.edit('ni', { isComposing: true })
+  f.dispatch('compositionend', { data: '你' })
+  f.edit('你')
+  assert.deepEqual(f.events, [
+    { type: 'composing' },
+    { type: 'preedit', data: 'n' },
+    { type: 'preedit', data: 'ni' },
+    { type: 'preedit', data: '' },
+  ])
+  t.mock.timers.tick(0)
+  assert.deepEqual(
+    f.events.filter((event) => event.type === 'input'),
+    [{ type: 'input', data: '你' }],
+  )
+})
+
+test('ending native input drops a composition preview', (t) => {
+  const f = fixture(t)
+  f.control.setEditable(true)
+  f.dispatch('compositionstart')
+  f.dispatch('compositionupdate', { data: 'ni' })
+  f.control.setEditable(false)
+  assert.deepEqual(
+    f.events.filter((event) => event.type === 'preedit'),
+    [
+      { type: 'preedit', data: 'ni' },
+      { type: 'preedit', data: '' },
+    ],
   )
 })
