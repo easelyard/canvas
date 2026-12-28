@@ -33,14 +33,9 @@ interface PhysicalKey {
   metaKey?: boolean
 }
 
-/** DOM key values already include the physical layout, Shift and Caps Lock. */
-export function terminalShortcut(
-  event: PhysicalKey,
-  virtual: Partial<TerminalModifiers> = {},
-  platform = '',
-): string {
-  // The platform's select-all is not a key for the window.
-  if (
+/** The platform's select-all is not a key for the window. */
+function selectAll(event: PhysicalKey, platform: string) {
+  return (
     /Mac/.test(platform) &&
     event.metaKey &&
     !event.ctrlKey &&
@@ -48,23 +43,21 @@ export function terminalShortcut(
     !event.shiftKey &&
     event.key.toLowerCase() === 'a'
   )
-    return ''
-  const printable = [...event.key].length === 1
-  // Preserve native third-level text entry, including browsers without AltGraph.
-  if (
+}
+
+/** Native third-level text entry, including browsers without AltGraph. */
+function thirdLevelText(event: PhysicalKey, printable: boolean, platform: string) {
+  return (
     printable &&
     !event.metaKey &&
     event.altKey &&
     ((/Mac/.test(platform) && !event.ctrlKey) || (/Win/.test(platform) && event.ctrlKey))
   )
-    return ''
-  const modifiers = {
-    shift: !!(virtual.shift || event.shiftKey),
-    ctrl: !!(virtual.ctrl || event.ctrlKey),
-    alt: !!(virtual.alt || event.altKey),
-    meta: !!(virtual.meta || event.metaKey),
-  }
-  if (
+}
+
+/** A plain key with no modifier the window acts on: the browser or the layout keeps it. */
+function plainKey(event: PhysicalKey, virtual: Partial<TerminalModifiers>, printable: boolean) {
+  return (
     !hasModifiers(virtual) &&
     !event.ctrlKey &&
     !event.altKey &&
@@ -72,21 +65,47 @@ export function terminalShortcut(
     !(event.shiftKey && !printable) &&
     !/^F([1-9]|1[0-2])$/.test(event.key)
   )
-    return ''
-  // Caps Lock raises a letter's text, not its control code: Ctrl+C under Caps Lock is Ctrl+C,
-  // and only Shift makes it Ctrl+Shift+C.
-  const key =
-    printable && virtual.shift && !event.shiftKey
-      ? shifted(event.key)
-      : modifiers.ctrl && !modifiers.shift && /^[A-Z]$/.test(event.key)
-        ? event.key.toLowerCase()
-        : event.key
+}
+
+/** Caps Lock raises a letter's text, not its control code: Ctrl+C under Caps Lock is Ctrl+C,
+ * and only Shift makes it Ctrl+Shift+C. */
+function shortcutKey(
+  event: PhysicalKey,
+  virtual: Partial<TerminalModifiers>,
+  modifiers: TerminalModifiers,
+  printable: boolean,
+) {
+  if (printable && virtual.shift && !event.shiftKey) return shifted(event.key)
+  if (modifiers.ctrl && !modifiers.shift && /^[A-Z]$/.test(event.key))
+    return event.key.toLowerCase()
+  return event.key
+}
+
+const BASIC_KEYS: Record<string, number> = { Tab: 9, Enter: 13, Backspace: 127, Escape: 27 }
+
+/** DOM key values already include the physical layout, Shift and Caps Lock. */
+export function terminalShortcut(
+  event: PhysicalKey,
+  virtual: Partial<TerminalModifiers> = {},
+  platform = '',
+): string {
+  if (selectAll(event, platform)) return ''
+  const printable = [...event.key].length === 1
+  // Preserve native third-level text entry, including browsers without AltGraph.
+  if (thirdLevelText(event, printable, platform)) return ''
+  const modifiers = {
+    shift: !!(virtual.shift || event.shiftKey),
+    ctrl: !!(virtual.ctrl || event.ctrlKey),
+    alt: !!(virtual.alt || event.altKey),
+    meta: !!(virtual.meta || event.metaKey),
+  }
+  if (plainKey(event, virtual, printable)) return ''
+  const key = shortcutKey(event, virtual, modifiers, printable)
   const modifier = modifierParameter(modifiers)
   if (printable) return `\x1b[${key.codePointAt(0)};${modifier}u`
   if (key === 'Tab' && modifiers.shift && !modifiers.ctrl && !modifiers.alt && !modifiers.meta)
     return '\x1b[Z'
-  const basic: Record<string, number> = { Tab: 9, Enter: 13, Backspace: 127, Escape: 27 }
-  if (basic[key] && modifier > 1) return `\x1b[${basic[key]};${modifier}u`
+  if (BASIC_KEYS[key] && modifier > 1) return `\x1b[${BASIC_KEYS[key]};${modifier}u`
   return functionKey(key, modifier) ?? ''
 }
 
