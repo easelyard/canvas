@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, useTemplateRef } from 'vue'
-import { watchOnce } from '@vueuse/core'
-import { usePreviewVisibility } from '../../composables/files/preview-visibility'
+import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { useDark, watchOnce } from '@vueuse/core'
+import type { Viewer } from '@easelyard/folio/viewer'
 import { useI18n } from 'vue-i18n'
-import { apiFetch, uuid } from '../../api/api'
-import { officeBytes, officeLimit } from '../../utils/files/office'
+import { apiFetch } from '../../api/api'
+import { usePreviewVisibility } from '../../composables/files/preview-visibility'
 import PreviewStatus from './PreviewStatus.vue'
-import frame from './office-frame.html?raw'
 
-const { filename, size, path } = defineProps<{
+const officeLimit = 50 * 1024 * 1024
+
+const { filename, size, path, readOnly, tabindex } = defineProps<{
   path: string
   filename: string
   size: number
@@ -16,92 +17,97 @@ const { filename, size, path } = defineProps<{
   tabindex?: number
 }>()
 const emit = defineEmits<{ download: []; escape: []; step: [offset: -1 | 1] }>()
-const { t } = useI18n()
-const format = filename.split('.').pop()!.toLowerCase()
+const { t, locale } = useI18n()
+const dark = useDark()
 const host = useTemplateRef<HTMLElement>('host')
-const source = ref('')
+const stage = useTemplateRef<HTMLElement>('stage')
 const tooLarge = size > officeLimit
 const state = ref<'loading' | 'ready' | 'failed'>(tooLarge ? 'failed' : 'loading')
-const controller = new AbortController()
-const channel = new MessageChannel()
-let bytes: ArrayBuffer
-let timeout: ReturnType<typeof setTimeout>
+const reason = ref<string>()
+let controller = new AbortController()
+let viewer: Viewer | undefined
+let unmounted = false
 
-// Only the bundled scripts run in the opaque frame. The document travels separately, as bytes.
-async function load() {
-  const renderer =
-    format === 'docx'
-      ? import('@vue-office/docx/lib/index.js?raw')
-      : format === 'pptx'
-        ? import('@vue-office/pptx/lib/index.js?raw')
-        : import('@vue-office/excel/lib/index.js?raw')
-  const [vue, demi, library, css, response] = await Promise.all([
-    import('vue/dist/vue.runtime.global.prod.js?raw'),
-    import('vue-demi/lib/index.iife.js?raw'),
-    renderer,
-    format.startsWith('xls') ? import('@vue-office/excel/lib/index.css?raw') : undefined,
-    apiFetch(path, { signal: controller.signal }),
-  ])
+function syncTabIndex(value: number | undefined) {
+  const iframe = stage.value?.querySelector('iframe')
+  if (!iframe) return
+  if (value == null) iframe.removeAttribute('tabindex')
+  else iframe.tabIndex = value
+}
+
+async function fetchDocument(signal: AbortSignal) {
+  const response = await apiFetch(path, { signal })
   if (!response.ok || Number(response.headers.get('content-length')) > officeLimit)
     throw new Error()
   const data = await response.arrayBuffer()
-  if (controller.signal.aborted || data.byteLength > officeLimit) return fail()
-  bytes = officeBytes(data, format)
-  const nonce = uuid()
-  const scripts = [vue, demi, library]
-    .map((module) => `<script nonce="${nonce}">${module.default}<\/script>`)
-    .join('')
-  source.value = frame.replaceAll('NONCE', nonce) + `<style>${css?.default ?? ''}</style>` + scripts
-  timeout = setTimeout(fail, 30_000)
+  if (data.byteLength > officeLimit) throw new Error()
+  return data
 }
 
-function fail() {
+function handleFailure(error: unknown) {
+  viewer?.destroy()
+  viewer = undefined
+  reason.value = error instanceof Error && error.message ? error.message : undefined
   state.value = 'failed'
+}
+
+async function load() {
   controller.abort()
-  channel.port1.close()
-}
-
-function render(event: Event) {
-  const target = (event.target as HTMLIFrameElement).contentWindow
-  if (!target || controller.signal.aborted) return
-  channel.port1.onmessage = ({ data }) => {
-    if (data === 'Escape') return emit('escape')
-    if (data === 'ArrowLeft' || data === 'ArrowRight')
-      return emit('step', data === 'ArrowLeft' ? -1 : 1)
-    clearTimeout(timeout)
-    if (data === true) state.value = 'ready'
-    else fail()
+  const current = new AbortController()
+  controller = current
+  viewer?.destroy()
+  viewer = undefined
+  state.value = 'loading'
+  reason.value = undefined
+  try {
+    const [{ createViewer }, data] = await Promise.all([
+      import('@easelyard/folio/viewer'),
+      fetchDocument(current.signal),
+    ])
+    if (current.signal.aborted || unmounted || !stage.value) return
+    const instance = createViewer(stage.value, {
+      theme: dark.value ? 'dark' : 'light',
+      language: locale.value.startsWith('zh') ? 'zh' : 'en',
+      tabIndex: tabindex,
+      onEscape: () => emit('escape'),
+      onStep: (offset) => emit('step', offset),
+      onPrompt: (waiting) => {
+        if (viewer !== instance || state.value === 'failed') return
+        if (waiting) state.value = 'ready'
+      },
+    })
+    viewer = instance
+    await instance.open({ data, filename }, { maxBytes: officeLimit })
+    if (current.signal.aborted || viewer !== instance) return
+    state.value = 'ready'
+  } catch (error) {
+    if (!current.signal.aborted && !unmounted) handleFailure(error)
   }
-  target.postMessage({ format, bytes }, '*', [bytes, channel.port2])
 }
 
+watch(dark, (value) => {
+  viewer?.setTheme(value ? 'dark' : 'light')
+})
+watch(() => tabindex, syncTabIndex)
 watchOnce(usePreviewVisibility(host, { once: true }), () => {
-  if (!tooLarge) void load().catch(fail)
+  if (!tooLarge) void load()
 })
 onBeforeUnmount(() => {
+  unmounted = true
   controller.abort()
-  clearTimeout(timeout)
-  channel.port1.close()
+  viewer?.destroy()
+  viewer = undefined
 })
 </script>
 <template>
-  <div ref="host" class="relative size-full min-h-0 min-w-0">
-    <iframe
-      v-if="source && state !== 'failed'"
-      class="office-preview size-full border-0"
-      :title="filename"
-      :tabindex="tabindex"
-      :srcdoc="source"
-      sandbox="allow-scripts"
-      referrerpolicy="no-referrer"
-      @load.once="render"
-    />
+  <div ref="host" class="office-preview relative size-full min-h-0 min-w-0">
+    <div v-show="state !== 'failed'" ref="stage" class="size-full" />
     <PreviewStatus
-      v-if="state !== 'ready'"
+      v-if="state === 'loading' || state === 'failed'"
       overlay
       cover
       :loading="state === 'loading'"
-      :message="tooLarge ? t('panels.preview.officeTooLarge') : undefined"
+      :message="tooLarge ? t('panels.preview.officeTooLarge') : reason"
       :download="readOnly || state === 'loading' ? undefined : t('panels.file.downloadOriginal')"
       @download="$emit('download')"
     />

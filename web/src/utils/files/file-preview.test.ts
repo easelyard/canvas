@@ -8,8 +8,8 @@ test('a file opens in the viewer its name asks for, whatever type it was sent as
     audio: ['song.mp3', 'song.opus', 'song.flac'],
     video: ['clip.mp4', 'clip.mov', 'clip.ogv'],
     pdf: ['report.pdf'],
-    office: ['report.docx', 'report.xls', 'report.PPTX'],
-    file: ['archive.zip', 'report.doc', 'setup.exe'],
+    office: ['report.docx', 'report.doc', 'report.xls', 'report.xlsx', 'report.ppt', 'report.PPTX'],
+    file: ['archive.zip', 'setup.exe'],
     text: ['README', 'notes.md', 'page.html', 'data.json', 'script.js'],
     cast: ['Build 2026-12-01 14.05.33.cast', 'demo.CAST'],
   }))

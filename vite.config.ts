@@ -184,9 +184,7 @@ export default defineConfig({
         // Fetch syntax grammars and Office renderers only when first used. Subdirectories
         // stay out of the shell precache, which takes only `assets/*.js` at the top level.
         chunkFileNames: (chunk) =>
-          chunk.moduleIds.some(
-            (id) => id.endsWith('?raw') && /\/(?:@vue-office|vue-demi|vue)\//u.test(id),
-          )
+          chunk.moduleIds.some((id) => /\/@easelyard\/folio\/dist\/viewer\.js$/u.test(id))
             ? 'assets/office-preview/[name]-[hash].js'
             : chunk.moduleIds.some((id) => /\/@shikijs\/langs\/|\/shiki\/dist\/langs\//u.test(id))
               ? 'assets/code-preview/[name]-[hash].js'

@@ -1,3 +1,4 @@
+import { supports as supportsOffice } from '@easelyard/folio/formats'
 import mimeTypes from 'mime'
 
 export type FilePreview = 'image' | 'audio' | 'video' | 'pdf' | 'office' | 'cast' | 'text' | 'file'
@@ -9,7 +10,7 @@ export function filePreview(file: { filename: string; mime?: string }): FilePrev
   if (/\.cast$/iu.test(file.filename)) return 'cast'
   // The registry maps TypeScript to MPEG-TS. Let the text reader check the bytes.
   if (/\.m?ts$/iu.test(file.filename)) return 'text'
-  if (/\.(?:docx|xlsx?|pptx)$/iu.test(file.filename)) return 'office'
+  if (supportsOffice(file.filename)) return 'office'
   const registered = mimeTypes.getType(file.filename)
   const mime = registered || file.mime?.split(';')[0] || 'application/octet-stream'
   if (mime.startsWith('image/')) return 'image'
