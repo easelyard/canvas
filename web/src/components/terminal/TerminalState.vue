@@ -16,8 +16,10 @@ const { firstFrame } = defineProps<{
   firstFrame: boolean
   status: TerminalStatus
   preview: boolean
+  canStartRuntime?: boolean
+  startingRuntime?: boolean
 }>()
-const emit = defineEmits<{ cancelMaximized: []; reconnect: [] }>()
+const emit = defineEmits<{ cancelMaximized: []; reconnect: []; startRuntime: [] }>()
 const { t } = useI18n()
 // Vue advances transitions on the main window's frames, which stop while its tab is hidden.
 const detached = useCardWindow() !== window
@@ -32,6 +34,18 @@ useMicaCover(loadingCover, () => firstFrame)
   <div v-else-if="state === 'unavailable'" class="terminal-unavailable">
     <UIcon name="i-lucide-terminal" class="size-7" />
     <strong>{{ t('terminal.unavailable') }}</strong>
+    <UButton
+      v-if="canStartRuntime"
+      v-card-control
+      class="terminal-start-runtime"
+      color="neutral"
+      variant="soft"
+      size="xs"
+      icon="i-lucide-play"
+      :loading="startingRuntime"
+      :label="t('app.startRuntime')"
+      @click.stop="emit('startRuntime')"
+    />
   </div>
   <template v-else>
     <CardElsewhere

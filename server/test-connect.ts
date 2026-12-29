@@ -211,6 +211,7 @@ export async function connectFixture(t: TestContext) {
       if (watch.broken) listener.failed(new Error('the watch broke before'))
       return {
         refresh() {},
+        wake() {},
         get closed() {
           return closed
         },

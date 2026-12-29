@@ -23,6 +23,7 @@ import { automations, windowAutomation } from '../../composables/terminal/window
 import { lazySurface } from '../../utils/lazy-surface'
 import { statusColor } from '../../utils/status'
 import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/terminal/terminal-header'
+import { canStartRuntime } from '../../utils/workspace/runtime-status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import AutomationBanner from '../automation/AutomationBanner.vue'
 import CanvasCard from '../canvas/CanvasCard.vue'
@@ -129,6 +130,13 @@ function takeBack() {
 const muted = computed(() => scene.workspace.muted(data.terminalId))
 const mobilePreview = computed(() => data.mobile && !data.focus && !closed.value)
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
+const runtimeListing = computed(() =>
+  data.runtimeId ? scene.workspace.topology.find((item) => item.id === data.runtimeId) : undefined,
+)
+const canStart = computed(() => !mobilePreview.value && canStartRuntime(runtimeListing.value))
+const startingRuntime = computed(() =>
+  data.runtimeId ? scene.workspace.startingRuntime(data.runtimeId) : false,
+)
 
 const composer = useTemplateRef<InstanceType<typeof TerminalComposer>>('composer')
 const assetsPanel = useTemplateRef<InstanceType<typeof TerminalAssets>>('assetsPanel')
@@ -468,8 +476,11 @@ function keepKeyboard(event: PointerEvent) {
         :first-frame="firstFrame"
         :status="status"
         :preview="mobilePreview"
+        :can-start-runtime="canStart"
+        :starting-runtime="startingRuntime"
         @cancel-maximized="terminal?.cancelMaximized()"
         @reconnect="terminal?.reconnect()"
+        @start-runtime="data.runtimeId && scene.workspace.startRuntime(data.runtimeId)"
       />
     </div>
     <MobileKeyboard

@@ -31,6 +31,7 @@ import {
 } from '../../feature/feature-header.ts'
 import { useCanvasBackground, type CanvasBackground } from './background.ts'
 import { useCanvasCamera, type CanvasCamera } from './camera.ts'
+import { watchCameraDiscovery } from './camera-restore.ts'
 import { useCardActions, type CardActions } from './cards.ts'
 import { useFileDrop, type FileDrop } from './file-drop.ts'
 import { usePictureInPicture } from './pip.ts'
@@ -246,12 +247,13 @@ export function createCanvasScene(): CanvasScene {
     },
     { immediate: true },
   )
-  watch(
-    () => workspace.topologyLoaded,
-    (loaded) => {
-      if (loaded) void scene.camera.restore()
-    },
-  )
+  watchCameraDiscovery({
+    topologyLoaded: () => workspace.topologyLoaded,
+    discovered: () => workspace.discovered,
+    hasRequest: () => !!route.request.value,
+    restoring: () => scene.camera.restoring(),
+    restore: () => void scene.camera.restore(),
+  })
   // A canvas that no longer exists (deleted here or by a peer) gives way to Overview.
   watch(
     () => !!workspace.state && scene.custom.value && !scene.canvas.value,

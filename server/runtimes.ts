@@ -7,11 +7,12 @@ import { readMark } from './sequence.ts'
 import { ConnectionOffline } from './connect.ts'
 import { machines } from './machine.ts'
 import { parseCoreSocket } from './core/endpoint.ts'
-import { discoverRuntime } from './runtime-endpoints.ts'
+import { discoverRuntime, forgetEndpoint, startRuntimeRequest } from './runtime-endpoints.ts'
 import { parseHerdrSockets } from './herdr/api.ts'
 import {
   followRuntime,
   refreshRuntime,
+  wakeRuntime,
   type FollowListener,
   type Following,
 } from './runtime-follow.ts'
@@ -45,6 +46,18 @@ export async function probeRuntime(
     signal?.throwIfAborted()
     return { status: runtimeFailureStatus(error) }
   }
+}
+
+/** Explicitly starts a runtime on its machine and wakes any active watcher. */
+export async function startRuntime(runtime: RuntimeConnection, signal?: AbortSignal) {
+  validateConnection(runtime)
+  forgetEndpoint(runtime)
+  await machines().request(runtime, startRuntimeRequest(runtime), {
+    signal,
+    timeoutMs: 25_000,
+  })
+  forgetEndpoint(runtime)
+  wakeRuntime(runtime)
 }
 
 /** The native sockets a runtime listens on, as its machine reports them. */

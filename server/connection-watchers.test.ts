@@ -6,6 +6,7 @@ import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
 import type { RuntimeConnection } from './model.ts'
+import { readMark } from './sequence.ts'
 import { Store } from './state.ts'
 import { createTestConnection } from './test-runtime.ts'
 
@@ -21,15 +22,17 @@ function fixture(t: TestContext) {
     connection: RuntimeConnection
     listener: FollowListener<RuntimeListing>
     refreshed: number
+    woke: number
     ended: boolean
   }[] = []
   const watchers = new ConnectionWatchers({
     store,
     follow(connection, listener) {
-      const follow = { connection, listener, refreshed: 0, ended: false }
+      const follow = { connection, listener, refreshed: 0, woke: 0, ended: false }
       follows.push(follow)
       return {
         refresh: () => follow.refreshed++,
+        wake: () => follow.woke++,
         get closed() {
           return follow.ended
         },
@@ -69,18 +72,28 @@ test('runtimes are watched only while a browser listens, and a little longer', a
   assert.equal(f.follows[0]!.ended, true)
 })
 
-test('only a listing that differs is pushed; a new browser refreshes each runtime', (t) => {
+test('only a listing that differs is pushed; a new browser reads cached snapshots without extra refreshes', (t) => {
   const f = fixture(t)
   f.watchers.view()
-  const herdr = f.follows[0]!
-  herdr.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
-  herdr.listener.snapshot(listing('a'), { at: 2, sequence: 2 })
+  const [herdr, core] = f.follows
+  herdr!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  herdr!.listener.snapshot(listing('a'), { at: 2, sequence: 2 })
   assert.equal(f.pushed.length, 1)
+  core!.listener.failed(new Error('offline'))
+  assert.deepEqual(
+    f.watchers.current().map((item) => [item.id, item.status]),
+    [
+      [f.runtimes[0]!.id, 'online'],
+      [f.runtimes[1]!.id, 'offline'],
+    ],
+  )
   f.watchers.view()
-  assert.equal(herdr.refreshed, 1)
-  assert.equal(f.follows[1]!.refreshed, 1)
-  herdr.listener.snapshot(listing('a'), { at: 3, sequence: 3 })
-  assert.equal(f.pushed.length, 2)
+  assert.equal(herdr!.refreshed, 0)
+  assert.equal(core!.refreshed, 0)
+  assert.equal(f.pushed.length, 2, 'opening a second viewer does not re-broadcast')
+  f.watchers.refreshAll()
+  assert.equal(herdr!.woke, 1)
+  assert.equal(core!.woke, 1)
 })
 
 test('a runtime failure and a disconnected machine each publish once', (t) => {
@@ -115,17 +128,28 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
   assert.equal(f.follows.length, 2, 'a rename keeps both watches')
   assert.equal(f.follows[0]!.refreshed, 2)
 
+  f.follows[0]!.listener.snapshot(listing('before'), { at: 1, sequence: 1 })
+  f.follows[1]!.listener.snapshot(listing('keep'), { at: 2, sequence: 2 })
+  assert.equal(f.watchers.current().length, 2)
+  const pushedBeforeReplace = f.pushed.length
+
   f.store.saveRuntime({ ...f.runtimes[0]!, runtime: 'hc' })
   f.watchers.sync()
   assert.equal(f.follows[0]!.ended, true)
   assert.equal(f.follows[1]!.ended, false)
   assert.equal(f.follows.length, 3)
+  assert.deepEqual(
+    f.watchers.current().map((item) => item.id),
+    [f.runtimes[1]!.id],
+    'a replaced runtime clears its cached snapshot',
+  )
   f.follows[0]!.listener.snapshot(listing('late'), { at: 6, sequence: 6 })
-  assert.equal(f.pushed.length, 0, 'a replaced runtime says nothing more')
+  assert.equal(f.pushed.length, pushedBeforeReplace, 'a replaced runtime says nothing more')
 
   f.store.removeRuntime(f.runtimes[1]!.id)
   f.watchers.sync()
   assert.equal(f.follows[1]!.ended, true)
+  assert.deepEqual(f.watchers.current(), [], 'a removed runtime clears its cached snapshot')
 })
 
 test('the terminal directory survives disconnects and follows only the newest listing', (t) => {
@@ -177,21 +201,47 @@ test('the terminal directory survives disconnects and follows only the newest li
   assert.equal(f.store.directory.idOf(connection.id, 'tab'), undefined)
 })
 
-test('a listing a browser read for itself that differs from the push has the next reading sent', (t) => {
+test('answered updates the cache, broadcasts newer changes and ignores stale reads', (t) => {
   const f = fixture(t)
   f.watchers.view()
   const follow = f.follows[0]!
   follow.listener.snapshot(listing('a'), { at: 10, sequence: 10 })
   const pushed = f.pushed.at(-1)!
   const refreshed = follow.refreshed
+  // Stale answered snapshot does not overwrite fresher cache or emit.
+  f.watchers.answered({ ...pushed, status: 'offline', error: 'stale', readAt: 9, spaces: [] })
+  assert.equal(f.pushed.length, 1)
+  assert.equal(f.watchers.current()[0]!.status, 'online')
+  assert.equal(f.watchers.current()[0]!.readAt, 10)
+  // Newer read with unchanged content refreshes cached readAt without broadcasting or re-reading.
   f.watchers.answered({ ...pushed, readAt: 11 })
-  assert.equal(follow.refreshed, refreshed, 'a read that matches the push asks for nothing')
-  // The browser's own read failed and is later than the push, so the browser now shows it offline.
+  assert.equal(follow.refreshed, refreshed)
+  assert.equal(f.pushed.length, 1)
+  assert.equal(f.watchers.current()[0]!.readAt, 11)
+  // Newer read with changed content updates cache and broadcasts to other streams.
   f.watchers.answered({ ...pushed, status: 'offline', error: 'timed out', readAt: 12, spaces: [] })
-  assert.equal(follow.refreshed, refreshed + 1)
+  assert.equal(follow.refreshed, refreshed)
+  assert.equal(f.pushed.length, 2)
+  assert.equal(f.pushed.at(-1)!.status, 'offline')
+  assert.equal(f.watchers.current()[0]!.status, 'offline')
+  // Older watcher snapshot cannot overwrite the fresher answered cache.
+  follow.listener.snapshot(listing('a'), { at: 11, sequence: 11 })
+  assert.equal(f.pushed.length, 2)
+  assert.equal(f.watchers.current()[0]!.status, 'offline')
+  // Newer watcher snapshot supersedes it and broadcasts recovery.
   follow.listener.snapshot(listing('a'), { at: 13, sequence: 13 })
-  assert.equal(f.pushed.length, 2, 'the unchanged reading corrects the browser')
+  assert.equal(f.pushed.length, 3)
   assert.equal(f.pushed.at(-1)!.status, 'online')
+  assert.equal(f.watchers.current()[0]!.status, 'online')
+})
+
+test('readMark produces strictly increasing timestamps on back-to-back calls', () => {
+  let previous = readMark().at
+  for (let i = 0; i < 100; i++) {
+    const next = readMark().at
+    assert.ok(next > previous, `expected ${next} > ${previous}`)
+    previous = next
+  }
 })
 
 test('a released runtime watch is opened again', (t) => {

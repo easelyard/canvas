@@ -162,13 +162,12 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
           controller.enqueue(encoder.encode(': keepalive\n\n'))
       }, 15_000)
       heartbeat.unref()
-      // Listening comes first, so the reading this browser causes reaches it. The state goes
-      // first all the same: those readings arrive later. A session that ended meanwhile closes
-      // the stream here, which ends both.
+      // State and the page key arrive together before any topology replay or live updates.
+      if (!checkSession()) return
+      controller.enqueue(encoder.encode(stateEvent() + deviceEvent()))
       listed = watchers.changes.subscribe(publishListing)
-      viewing = watchers.view()
-      // State and the page key arrive together before any updates.
-      if (checkSession()) controller.enqueue(encoder.encode(stateEvent() + deviceEvent()))
+      for (const listing of watchers.current()) publishListing(listing)
+      if (!closed) viewing = watchers.view()
     },
     pull: flush,
     cancel: () => close(),

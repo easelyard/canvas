@@ -92,6 +92,8 @@ export interface OpenFrame {
 export type MachineRequest =
   /** Where a configured runtime listens on this machine. */
   | { operation: 'discover-runtime'; runtime: 'hc' | 'herdr'; session?: string; socket?: string }
+  /** Explicitly start a configured runtime on this machine and wait for its socket. */
+  | { operation: 'start-runtime'; runtime: 'hc' | 'herdr'; session?: string; socket?: string }
   /** Which candidate paths exist as regular files: one [candidate, choice] pair per hit. */
   | { operation: 'check-files'; candidates: string[][] }
   /** Remove Canvas's private inbox files. */

@@ -8,7 +8,14 @@ import {
   useIntervalFn,
   useNow,
 } from '@vueuse/core'
-import { api, apiContext, apiRevision, isCurrentApi, requireCurrentApi } from '../api/api.ts'
+import {
+  api,
+  apiContext,
+  apiRevision,
+  isCurrentApi,
+  requireCurrentApi,
+  segment,
+} from '../api/api.ts'
 import { learnState } from '../api/known-state.ts'
 import { subscribeState } from '../api/state-events.ts'
 import type { DeviceSummary } from '../../../shared/presence.ts'
@@ -22,7 +29,7 @@ import {
   newerListings,
   recoveredRuntimes,
 } from '../utils/workspace/live-topology.ts'
-import { RetryDelay } from '../utils/workspace/retry-delay.ts'
+import { createWorkspaceTopology } from '../composables/workspace/workspace-topology.ts'
 import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order.ts'
 import { workingSet } from '../utils/workspace/working-set.ts'
 import { useDoNotDisturb } from '../composables/workspace/do-not-disturb.ts'
@@ -395,130 +402,6 @@ function mergeListings(
   return runtimes.flatMap((runtime) => merged.get(runtime.id) ?? [])
 }
 
-function createListingRetry(refresh: (silent?: boolean) => Promise<void>) {
-  let listingRetry: ReturnType<typeof setTimeout> | undefined
-  const listingDelay = new RetryDelay(2000, 30_000)
-  return {
-    retryListing() {
-      clearTimeout(listingRetry)
-      listingRetry = setTimeout(() => {
-        listingRetry = undefined
-        void refresh(true)
-      }, listingDelay.take())
-    },
-    settleListing() {
-      clearTimeout(listingRetry)
-      listingRetry = undefined
-      listingDelay.reset()
-    },
-  }
-}
-
-function createTopologyReader(
-  core: WorkspaceCore,
-  reading: WorkspaceReading,
-  list: (incoming: readonly RuntimeSnapshot[]) => void,
-) {
-  let request: Promise<void> | undefined
-  let readAgain = false
-  const { retryListing, settleListing } = createListingRetry((silent) => refresh(silent))
-  async function read(
-    silent: boolean,
-    context: ReturnType<typeof apiContext>,
-    requested: Pick<SharedState, 'connections' | 'runtimes'>,
-  ) {
-    try {
-      const body = await api<{ runtimes: RuntimeSnapshot[] }>('/api/topology')
-      if (requested !== core.configuration.value) return
-      core.topologyLoaded.value = true
-      core.loadFailure.value = undefined
-      settleListing()
-      list(body.runtimes)
-    } catch (reason) {
-      if (isCurrentApi(context)) {
-        core.topologyFresh.value = false
-        retryListing()
-        if (!core.topologyLoaded.value || reading.undiscoveredRuntimes.value.length)
-          core.loadFailure.value = reason
-        else if (!silent) notify.error(reason)
-      }
-    } finally {
-      if (isCurrentApi(context)) {
-        core.refreshing.value = false
-        request = undefined
-        const again = readAgain || requested !== core.configuration.value
-        readAgain = false
-        if (again) void refresh(true)
-      }
-    }
-  }
-  async function refresh(silent = false): Promise<void> {
-    if (request) {
-      if (silent) {
-        readAgain = true
-        return
-      }
-      await request
-      return refresh()
-    }
-    if (!core.state.value) return
-    core.refreshing.value = !silent
-    request = read(silent, apiContext(), core.configuration.value)
-    return request
-  }
-  function cancel() {
-    request = undefined
-    readAgain = false
-    settleListing()
-  }
-  return { refresh, cancel }
-}
-
-function subscribeWorkspace(
-  core: WorkspaceCore,
-  handlers: {
-    apply: (snapshot: SharedState) => void
-    list: (incoming: readonly RuntimeSnapshot[]) => void
-    notified: { trigger: (value: unknown) => void }
-  },
-) {
-  const session = useSessionStore()
-  core.resetDevices()
-  // Activation or sign-in has just checked the session; only a reconnected stream checks again.
-  let checked = true
-  return subscribeState({
-    // All of it is sent again, perhaps by a restarted server with a clock of its own. That server
-    // may also be another version, which decides whether the workspace stays.
-    async connected() {
-      if (checked) checked = false
-      else await session.verifySession()
-      core.listedTopology.value = core.listedTopology.value.map((listing) => ({
-        ...listing,
-        readAt: 0,
-      }))
-    },
-    disconnected() {
-      checked = false
-      core.pageKey.value = ''
-      core.topologyFresh.value = false
-    },
-    devices(event) {
-      // A stream repeats a bitmap only when it changes.
-      const avatars = new Map(core.devices.value.map(({ id, avatar }) => [id, avatar]))
-      core.devices.value = event.devices.map((item) =>
-        item.avatar ? item : { ...item, avatar: avatars.get(item.id) ?? '' },
-      )
-      core.pageKey.value = event.pageKey
-    },
-    state: (snapshot) => handlers.apply(snapshot as SharedState),
-    topology: (listing) => handlers.list([listing as RuntimeSnapshot]),
-    account(name) {
-      session.username = name
-    },
-    notification: (event) => void handlers.notified.trigger(event),
-  })
-}
-
 function clearWorkspace(core: WorkspaceCore) {
   core.resetDevices()
   core.state.value = undefined
@@ -532,11 +415,43 @@ function clearWorkspace(core: WorkspaceCore) {
   core.refreshing.value = false
 }
 
-function watchPageReturn(refresh: (silent?: boolean) => Promise<void>) {
-  // A page coming back reads once: its event stream may not have noticed the absence yet.
-  useEventListener(document, 'visibilitychange', () => {
-    if (document.visibilityState === 'visible') void refresh(true)
-  })
+function createRuntimeStarter(list: (incoming: readonly RuntimeSnapshot[]) => void) {
+  const startingRuntimes = ref<ReadonlySet<string>>(new Set())
+  const startingRuntime = (runtimeId: string) => startingRuntimes.value.has(runtimeId)
+  async function startRuntime(runtimeId: string): Promise<boolean> {
+    if (startingRuntimes.value.has(runtimeId)) return false
+    const context = apiContext()
+    const next = new Set(startingRuntimes.value)
+    next.add(runtimeId)
+    startingRuntimes.value = next
+    try {
+      const listing = await api<RuntimeSnapshot>(
+        `/api/runtimes/${segment(runtimeId)}/start`,
+        { method: 'POST' },
+        context,
+      )
+      if (!isCurrentApi(context)) return false
+      list([listing])
+      if (listing.status !== 'online') {
+        notify.error(listing.error || t('app.runtimeOffline'))
+        return false
+      }
+      return true
+    } catch (reason) {
+      if (isCurrentApi(context)) notify.error(reason)
+      return false
+    } finally {
+      if (isCurrentApi(context)) {
+        const remaining = new Set(startingRuntimes.value)
+        remaining.delete(runtimeId)
+        startingRuntimes.value = remaining
+      }
+    }
+  }
+  function reset() {
+    startingRuntimes.value = new Set()
+  }
+  return { startingRuntime, startRuntime, reset }
 }
 
 function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
@@ -552,11 +467,11 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
     topologyFresh,
     topologyLoaded,
     loadFailure,
+    refreshing,
   } = core
-  const { undiscoveredRuntimes } = reading
+  const { undiscoveredRuntimes, discovered } = reading
 
   const notified = createEventHook<unknown>()
-  let stateEvents: ReturnType<typeof subscribeState> | undefined
 
   function apply(snapshot: SharedState) {
     if (!learnState(snapshot)) return
@@ -592,20 +507,13 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
       canvases.value = nextCanvases
     edits.settle(canvases.value)
     if (topologyChanged) {
-      topologyFresh.value = false
       listedTopology.value = listedTopology.value.filter(
         (listing) =>
           !changedRuntimes.includes(listing.id) &&
           snapshot.runtimes.some((runtime) => runtime.id === listing.id),
       )
-      if (topologyLoaded.value) void refresh(true)
+      if (undiscoveredRuntimes.value.length) topologyFresh.value = false
     }
-  }
-  async function sync() {
-    const previous = state.value
-    const snapshot = await api<SharedState>('/api/state')
-    if (state.value !== previous && state.value?.instanceId !== snapshot.instanceId) return
-    apply(snapshot)
   }
 
   /** Takes what the server listed, pushed or asked for, unless a later read of it is here. */
@@ -615,43 +523,61 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
       incoming.filter((listing) => runtimes.value.some((runtime) => runtime.id === listing.id)),
     )
     topologyFresh.value = true
+    loadFailure.value = undefined
     if (news.length) {
       const held = listedTopology.value
       listedTopology.value = mergeListings(held, news, runtimes.value)
       acknowledgeTerminalMetadata(news, recoveredRuntimes(held, news))
     }
-    // Pushes alone can complete what a failed first read began.
-    if (!undiscoveredRuntimes.value.length) {
-      topologyLoaded.value = true
-      loadFailure.value = undefined
-    }
+    if (!undiscoveredRuntimes.value.length) topologyLoaded.value = true
   }
 
-  const topology = createTopologyReader(core, reading, list)
-  const refresh = topology.refresh
-  /** After a change the server made on request: take its snapshot, then rediscover windows. */
-  async function reload() {
-    await sync()
-    await refresh()
-  }
-  function listen() {
-    stateEvents?.close()
-    stateEvents = subscribeWorkspace(core, { apply, list, notified })
-  }
-  async function load() {
-    const context = apiContext()
-    loadFailure.value = undefined
-    try {
-      await sync()
-      requireCurrentApi(context)
-      await refresh()
-      requireCurrentApi(context)
-      listen()
-    } catch (reason) {
-      if (isCurrentApi(context)) loadFailure.value = reason
-    }
-  }
-  watchPageReturn(refresh)
+  const topology = createWorkspaceTopology({
+    refs: {
+      state,
+      connections,
+      runtimes,
+      listedTopology,
+      topologyFresh,
+      topologyLoaded,
+      loadFailure,
+      refreshing,
+      discovered,
+    },
+    context: apiContext,
+    isCurrent: isCurrentApi,
+    requireCurrent: requireCurrentApi,
+    fetchState: (context) => api<SharedState>('/api/state', undefined, context),
+    postTopologyRefresh: (context) =>
+      api<void>('/api/topology/refresh', { method: 'POST' }, context),
+    fetchRuntimeTopology: (runtimeId, context) =>
+      api<RuntimeSnapshot>(`/api/runtimes/${segment(runtimeId)}/topology`, undefined, context),
+    subscribe: subscribeState,
+    apply,
+    list,
+    resetDevices: core.resetDevices,
+    clearPageKey: () => {
+      core.pageKey.value = ''
+    },
+    setDevices(event) {
+      // A stream repeats a bitmap only when it changes.
+      const avatars = new Map(core.devices.value.map(({ id, avatar }) => [id, avatar]))
+      core.devices.value = event.devices.map((item) =>
+        item.avatar ? item : { ...item, avatar: avatars.get(item.id) ?? '' },
+      )
+      core.pageKey.value = event.pageKey
+    },
+    setAccount(name) {
+      useSessionStore().username = name
+    },
+    notifyEvent: (event) => void notified.trigger(event),
+    verifySession: () => useSessionStore().verifySession(),
+    notifyError: notify.error,
+  })
+  const starter = createRuntimeStarter(list)
+  useEventListener(document, 'visibilitychange', () => {
+    if (document.visibilityState === 'visible') topology.onPageReturn()
+  })
 
   /**
    * Forget the instance: its snapshot, its windows and this browser's pending work. Everything else
@@ -659,12 +585,22 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
    */
   function reset() {
     useEditsStore().suspend()
-    stateEvents?.close()
-    stateEvents = undefined
     topology.cancel()
+    starter.reset()
     clearWorkspace(core)
   }
-  return { onNotification: notified.on, apply, sync, refresh, reload, load, reset }
+  return {
+    onNotification: notified.on,
+    startingRuntime: starter.startingRuntime,
+    startRuntime: starter.startRuntime,
+    apply,
+    sync: topology.sync,
+    refresh: topology.refresh,
+    refreshRuntime: topology.refreshRuntime,
+    reload: topology.reload,
+    load: topology.load,
+    reset,
+  }
 }
 
 /** The signed-in instance's shared state and the native windows discovered behind it. */

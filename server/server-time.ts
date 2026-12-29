@@ -1,5 +1,10 @@
 /**
- * The server's clock for ordering what browsers receive over different connections. It never
- * steps back while the server runs, and a restarted server's is later.
+ * The server's clock for ordering what browsers receive over different connections. It strictly
+ * increases while the server runs, and a restarted server's is later.
  */
-export const serverTime = () => performance.timeOrigin + performance.now()
+let last = 0
+export const serverTime = () => {
+  const now = performance.timeOrigin + performance.now()
+  last = now > last ? now : last + 1
+  return last
+}

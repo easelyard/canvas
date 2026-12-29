@@ -7,6 +7,7 @@ import { notify } from '../../notify.ts'
 import { confirmAction } from '../../dialogs.ts'
 import { addWindows } from '../../workspace/dialogs.ts'
 import type { Canvas, TerminalCanvasNode } from '../../../api/types.ts'
+import { createRuntimeWindow, mutateRuntimeSpace, mutateRuntimeWindow } from './window-mutations.ts'
 import type { CanvasScene } from './scene.ts'
 
 /** Where a new window's card goes when it is created from a card on a custom canvas. */
@@ -17,19 +18,6 @@ export interface WindowDestination {
   focusedId?: string
   /** The native result, kept so retrying a failed canvas write cannot create another window. */
   created?: TerminalCanvasNode
-}
-const runtimePath = (runtimeId: string) => `/api/runtimes/${segment(runtimeId)}`
-function requestTerminal(
-  runtimeId: string,
-  nativeSpaceId: string | undefined,
-  name: string | undefined,
-  referenceTerminalId: string | undefined,
-) {
-  return write<{ terminalId: string }>(
-    `${runtimePath(runtimeId)}/spaces${nativeSpaceId ? `/${segment(nativeSpaceId)}/terminals` : ''}`,
-    'POST',
-    { ...(name?.trim() ? { name: name.trim() } : {}), referenceTerminalId },
-  )
 }
 
 type MenuT = ReturnType<typeof useI18n>['t']
@@ -71,14 +59,14 @@ function editSpaceDialog(
     value: rename ? space?.name : undefined,
     danger: !rename,
     button: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
-    submit: async (name) => {
-      await write(
-        `${runtimePath(runtimeId)}/spaces/${segment(nativeSpaceId)}`,
-        rename ? 'PATCH' : 'DELETE',
-        { ...(rename ? { name } : {}) },
-      )
-      await workspace.refresh()
-    },
+    submit: (name) =>
+      mutateRuntimeSpace(
+        { write, refreshRuntime: workspace.refreshRuntime },
+        runtimeId,
+        nativeSpaceId,
+        operation,
+        name,
+      ),
   })
 }
 
@@ -101,12 +89,14 @@ function editWindowDialog(
     value: rename ? window?.name : undefined,
     danger: !rename,
     button: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
-    submit: async (name) => {
-      await write(`/api/terminals/${segment(terminalId)}`, rename ? 'PATCH' : 'DELETE', {
-        ...(rename ? { name } : {}),
-      })
-      await workspace.refresh()
-    },
+    submit: (name) =>
+      mutateRuntimeWindow(
+        { write, refreshRuntime: workspace.refreshRuntime },
+        found.runtimeId,
+        terminalId,
+        operation,
+        name,
+      ),
   })
 }
 
@@ -175,6 +165,24 @@ function nameWindowDialog(
   })
 }
 
+const creationId = (runtimeId: string, nativeSpaceId?: string) =>
+  nativeSpaceId ? `create-window:${runtimeId}:${nativeSpaceId}` : `create-space:${runtimeId}`
+
+async function placeCreated(
+  workspace: CanvasScene['workspace'],
+  origin: string,
+  destination: WindowDestination,
+  terminalId: string,
+) {
+  destination.created ||= {
+    type: 'terminal',
+    id: terminalId,
+    ...freeSlot(origin, destination.anchor, workspace.canvases),
+  }
+  await write(`/api/canvases/${segment(origin)}/nodes`, 'POST', { nodes: [destination.created] })
+  await workspace.sync()
+}
+
 /** Native spaces and windows: creating them, and bringing a new one into view. */
 export function useCanvasWindows(scene: CanvasScene) {
   const { workspace, shell } = scene
@@ -187,26 +195,12 @@ export function useCanvasWindows(scene: CanvasScene) {
   /** The last window used in Overview; a new space is created beside its space. */
   let lastInteraction: string | undefined
 
-  const creationId = (runtimeId: string, nativeSpaceId?: string) =>
-    nativeSpaceId ? `create-window:${runtimeId}:${nativeSpaceId}` : `create-space:${runtimeId}`
   function cancelReveal() {
     intent++
     pendingCreated.value = undefined
   }
   function remember(interaction: string | undefined) {
     if (interaction) lastInteraction = interaction
-  }
-
-  async function placeCreated(origin: string, destination: WindowDestination, terminalId: string) {
-    destination.created ||= {
-      type: 'terminal',
-      id: terminalId,
-      ...freeSlot(origin, destination.anchor, workspace.canvases),
-    }
-    await write(`/api/canvases/${segment(origin)}/nodes`, 'POST', {
-      nodes: [destination.created],
-    })
-    await workspace.sync()
   }
   const editSpace = (runtimeId: string, nativeSpaceId: string, operation: 'rename' | 'close') =>
     editSpaceDialog(workspace, t, runtimeId, nativeSpaceId, operation)
@@ -263,17 +257,32 @@ export function useCanvasWindows(scene: CanvasScene) {
     const referenceTerminalId =
       reference && workspace.terminalFor(reference)?.runtimeId === runtimeId ? reference : undefined
     try {
-      const terminalId =
-        destination?.created?.id ??
-        (await requestTerminal(runtimeId, nativeSpaceId, name, referenceTerminalId)).terminalId
-      if (destination) await placeCreated(origin, destination, terminalId)
-      const target = { terminalId }
-      const wanted = () => stillWanted(started, origin, destination, pageBefore)
-      if (wanted()) pendingCreated.value = target
-      await workspace.refresh()
-      if (!wanted() || pendingCreated.value !== target) return
-      scene.graph.rebuild()
-      await showCreated(destination, target, terminalId)
+      await createRuntimeWindow(
+        {
+          write,
+          refreshRuntime: workspace.refreshRuntime,
+          placeCreated: destination
+            ? (terminalId) => placeCreated(workspace, origin, destination, terminalId)
+            : undefined,
+          wanted: () => stillWanted(started, origin, destination, pageBefore),
+          markPending: (target) => {
+            pendingCreated.value = target
+          },
+          isPending: (target) => pendingCreated.value === target,
+          makeTarget: (terminalId) => ({ terminalId }),
+          reveal: async (target, terminalId) => {
+            scene.graph.rebuild()
+            await showCreated(destination, target, terminalId)
+          },
+        },
+        {
+          runtimeId,
+          nativeSpaceId,
+          name,
+          referenceTerminalId,
+          existingTerminalId: destination?.created?.id,
+        },
+      )
     } finally {
       creating.delete(id)
     }

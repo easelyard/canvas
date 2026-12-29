@@ -33,6 +33,7 @@ export interface FollowListener<T> {
 }
 export interface Following extends Disposable {
   refresh(): void
+  wake(): void
   /** The runtime watch ended when its connection was released. */
   readonly closed: boolean
 }
@@ -50,6 +51,8 @@ const asError = (error: unknown) =>
 class Follower<T> {
   readonly listeners = new Set<FollowListener<T>>()
   private readonly stopping = new AbortController()
+  private retry?: AbortController
+  private woke = false
   private delay = FIRST_RETRY_MS
   /** The open watch. */
   private watch?: Watch
@@ -68,8 +71,25 @@ class Follower<T> {
     const { signal } = this.stopping
     while (!signal.aborted) {
       await this.watchOnce(start)
-      await sleep(this.delay, undefined, { signal, ref: false }).catch(() => {})
-      this.delay = Math.min(this.delay * 2, LAST_RETRY_MS)
+      if (signal.aborted) break
+      if (this.woke) {
+        this.woke = false
+        this.delay = FIRST_RETRY_MS
+        continue
+      }
+      const retry = new AbortController()
+      this.retry = retry
+      await sleep(this.delay, undefined, {
+        signal: AbortSignal.any([signal, retry.signal]),
+        ref: false,
+      }).catch(() => {})
+      if (this.retry === retry) this.retry = undefined
+      if (this.woke) {
+        this.woke = false
+        this.delay = FIRST_RETRY_MS
+      } else {
+        this.delay = Math.min(this.delay * 2, LAST_RETRY_MS)
+      }
     }
   }
   /** Resolves once a watch has opened and ended, or failed to open. */
@@ -95,6 +115,7 @@ class Follower<T> {
     start(this.connection, handlers, signal).then(
       (watch) => {
         if (done.signal.aborted) return watch.close()
+        this.woke = false
         this.watch = watch
         log('connection', 'watch', { connection: this.name, state: 'open' })
       },
@@ -121,6 +142,16 @@ class Follower<T> {
   }
   refresh() {
     this.watch?.refresh()
+  }
+  wake() {
+    if (this.closed) return
+    if (this.watch) {
+      this.watch.refresh()
+      return
+    }
+    this.woke = true
+    this.delay = FIRST_RETRY_MS
+    this.retry?.abort()
   }
   get closed() {
     return this.stopping.signal.aborted
@@ -160,6 +191,7 @@ export function followRuntime<T>(
   joined.add(listener)
   return {
     refresh: () => joined.refresh(),
+    wake: () => joined.wake(),
     get closed() {
       return joined.closed
     },
@@ -174,4 +206,9 @@ export function followRuntime<T>(
 /** Reads a connection again after Canvas changed it, for whoever follows it. */
 export function refreshRuntime(connection: RuntimeConnection) {
   followers.get(connectionKey(connection))?.refresh()
+}
+
+/** Wakes a runtime's watch immediately after the runtime was explicitly started. */
+export function wakeRuntime(connection: RuntimeConnection) {
+  followers.get(connectionKey(connection))?.wake()
 }

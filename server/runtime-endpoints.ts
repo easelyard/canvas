@@ -12,6 +12,16 @@ export const discoverRuntime = (
   ...(runtime.herdrSocket ? { socket: runtime.herdrSocket } : {}),
 })
 
+/** The machine request that explicitly starts a runtime on its machine. */
+export const startRuntimeRequest = (
+  runtime: RuntimeConnection,
+): Extract<MachineRequest, { operation: 'start-runtime' }> => ({
+  operation: 'start-runtime',
+  runtime: runtime.runtime,
+  ...(runtime.herdrSession ? { session: runtime.herdrSession } : {}),
+  ...(runtime.herdrSocket ? { socket: runtime.herdrSocket } : {}),
+})
+
 const discovered = new Map<string, { connectionId: string; value: unknown }>()
 
 export async function rememberEndpoint<T>(

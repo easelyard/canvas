@@ -17,7 +17,13 @@ const idle: Parts = {
   accounts: { account },
   allowedOrigins: new Set(),
   terminals: { notifications: new Events() },
-  watchers: { changes: new Events(), view: () => ({ [Symbol.dispose]() {} }), sync() {} },
+  watchers: {
+    changes: new Events(),
+    current: () => [],
+    view: () => ({ [Symbol.dispose]() {} }),
+    sync() {},
+    refreshAll() {},
+  },
   closeConnection() {},
 }
 

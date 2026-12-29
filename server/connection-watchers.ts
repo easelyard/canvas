@@ -20,6 +20,8 @@ interface Watched {
   runtime: RuntimeConnection
   key: string
   following: Following
+  /** The latest projected listing for this runtime, replayed to newly connected streams. */
+  last?: RuntimeSnapshot
   /** The digest of what was last pushed; none when the next reading is pushed whatever it is. */
   sent?: string
 }
@@ -44,11 +46,10 @@ export class ConnectionWatchers implements Disposable {
     this.options = options
   }
 
-  /** A browser listens until disposed. It is sent every connection as it is read now. */
+  /** A browser listens until disposed. Already-cached runtimes are replayed via `current()`. */
   view(): Disposable {
     this.viewers++
     clearTimeout(this.grace)
-    for (const entry of this.watched.values()) this.resend(entry)
     if (!this.closed) {
       this.running = true
       this.sync()
@@ -63,6 +64,13 @@ export class ConnectionWatchers implements Disposable {
         this.grace.unref()
       },
     }
+  }
+  /** Cached latest listings for active watched runtimes, for replaying to a newly opened stream. */
+  current(): RuntimeSnapshot[] {
+    const listings: RuntimeSnapshot[] = []
+    for (const entry of this.watched.values())
+      if (entry.last && !entry.following.closed) listings.push(entry.last)
+    return listings
   }
   /** The connections were edited. */
   sync() {
@@ -128,17 +136,23 @@ export class ConnectionWatchers implements Disposable {
     for (const entry of this.watched.values())
       if (entry.connection.id === connectionId) entry.following.refresh()
   }
+  /** Wakes every watched runtime to re-read or retry out of backoff immediately. */
+  refreshAll() {
+    for (const entry of this.watched.values()) entry.following.wake()
+  }
   /**
-   * A browser read this listing for itself. Read later than the last push, it is what that
-   * browser shows; if it differs from the push, the next reading is sent even when it matches.
+   * A browser read this listing directly. If it is at least as new as the cached reading, update
+   * the cache and broadcast to other open streams when its content changed.
    */
   answered(view: RuntimeSnapshot) {
     const entry = this.watched.get(view.id)
-    if (entry && digestOf(view) !== entry.sent) this.resend(entry)
-  }
-  private resend(entry: Watched) {
-    entry.sent = undefined
-    entry.following.refresh()
+    if (!entry) return
+    if (entry.last && view.readAt < entry.last.readAt) return
+    entry.last = view
+    const digest = digestOf(view)
+    if (digest === entry.sent) return
+    entry.sent = digest
+    this.changes.emit(view)
   }
   private publish(entry: Watched, listed: Omit<RuntimeSnapshot, 'id' | 'name' | 'runtime'>) {
     if (this.watched.get(entry.runtime.id) !== entry) return
@@ -154,6 +168,8 @@ export class ConnectionWatchers implements Disposable {
       }),
     )
     const projected = publicTopology(withProgress(view, this.options.progress(runtime.id)))
+    if (entry.last && projected.readAt < entry.last.readAt) return
+    entry.last = projected
     const digest = digestOf(projected)
     if (digest === entry.sent) return
     entry.sent = digest

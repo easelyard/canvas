@@ -13,7 +13,7 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import { connectionAddress, runtimeKind } from '../../utils/connections/connection-display'
 import { statusLabel } from '../../utils/status'
 import { needsAttention } from '../../utils/workspace/canvas-status'
-import { isReachable } from '../../utils/workspace/runtime-status'
+import { canStartRuntime, isReachable } from '../../utils/workspace/runtime-status'
 import FeatureFailure from '../feature/FeatureFailure.vue'
 import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
@@ -106,11 +106,29 @@ const shownStatus = (status: ProgramStatus, terminalId: string) =>
           v-else-if="!listing"
           compact
           :message="t('app.loadFailed')"
-          @retry="workspace.refresh()"
+          @retry="workspace.refreshRuntime(runtime.id)"
         />
         <p v-else-if="listing.status === 'disconnected'" class="runtime-error text-xs text-muted">
           {{ t('app.connectionDisconnected') }}
         </p>
+        <div v-else-if="canStartRuntime(listing)" class="runtime-offline flex flex-col gap-2">
+          <p v-if="listing.error" class="runtime-error text-xs text-error wrap-anywhere">
+            {{ listing.error }}
+          </p>
+          <p v-else class="runtime-error text-xs text-muted">
+            {{ t('app.runtimeOffline') }}
+          </p>
+          <UButton
+            class="runtime-start self-start"
+            icon="i-lucide-play"
+            color="neutral"
+            variant="soft"
+            size="xs"
+            :loading="workspace.startingRuntime(runtime.id)"
+            :label="t('app.startRuntime')"
+            @click="workspace.startRuntime(runtime.id)"
+          />
+        </div>
         <p v-else-if="listing.error" class="runtime-error text-xs text-error wrap-anywhere">
           {{ listing.error }}
         </p>

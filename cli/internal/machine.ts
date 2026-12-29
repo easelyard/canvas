@@ -24,6 +24,7 @@ import { CanvasError } from '../errors.ts'
 import { readFileTo, regularFiles } from './files.ts'
 import { removeInboxFiles, writeInboxFile } from './inbox.ts'
 import { dialStream, send } from './socket.ts'
+import { startLocalRuntime } from './start-runtime.ts'
 
 /** Answers one operation the server asked for. */
 export async function runOperation(socket: WebSocket, frame: RunFrame) {
@@ -81,6 +82,8 @@ function operate(request: MachineRequest): Promise<unknown> {
         ? localCoreSocket(location).then((socket) => ({ socket }))
         : localHerdrSockets(location)
     }
+    case 'start-runtime':
+      return startLocalRuntime(request)
     case 'check-files':
       return regularFiles(request.candidates)
     case 'inbox-remove':

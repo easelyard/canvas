@@ -105,6 +105,25 @@ async function activeSocket(chosen: string) {
 }
 
 /**
+ * Where a Core session is expected to listen on this machine: the explicit socket, then HC_SOCKET,
+ * the `socket` of herdr-core's config.toml, and the runtime default.
+ */
+export async function coreSocketPath(
+  location: CoreLocation,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  validateCoreLocation(location)
+  const session = coreSession(location, env)
+  const home = env.HOME || homedir()
+  return (
+    location.herdrSocket ||
+    env.HC_SOCKET ||
+    (await configSocket(env, home)) ||
+    (await defaultSocket(env, session, home))
+  )
+}
+
+/**
  * Where a Core session listens on this machine: the explicit socket, then HC_SOCKET, the
  * `socket` of herdr-core's config.toml, and the runtime default. It reads one named config field
  * and never starts or changes Core. It runs on the connection's own machine, local or SSH, through
@@ -114,13 +133,5 @@ export async function localCoreSocket(
   location: CoreLocation,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
-  validateCoreLocation(location)
-  const session = coreSession(location, env)
-  const home = env.HOME || homedir()
-  const chosen =
-    location.herdrSocket ||
-    env.HC_SOCKET ||
-    (await configSocket(env, home)) ||
-    (await defaultSocket(env, session, home))
-  return activeSocket(chosen)
+  return activeSocket(await coreSocketPath(location, env))
 }

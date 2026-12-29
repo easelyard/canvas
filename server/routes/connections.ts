@@ -10,11 +10,31 @@ import {
   type Runtime,
 } from '../model.ts'
 import { idPattern } from '../../shared/ids.ts'
+import { ConnectionOffline } from '../connect.ts'
 import * as runtimes from '../runtimes.ts'
 import { readMark } from '../sequence.ts'
 import { validateConnection } from '../connection-command.ts'
 import { runtimeIdentity } from '../../shared/connection-endpoint.ts'
-import type { AppEnv } from './context.ts'
+import type { AppEnv, RouteContext } from './context.ts'
+
+async function snapshotRuntimeTopology(
+  app: RouteContext,
+  runtime: Parameters<typeof runtimes.snapshot>[0],
+) {
+  const { store, terminals, completionReads, watchers } = app
+  const read = await runtimes.snapshot(runtime)
+  const current = store.resolveRuntime(runtime.id)?.runtime
+  if (!current || connectionKey(current) !== connectionKey(runtime)) return
+  const listed = completionReads.projectTopology(runtime, read)
+  const listing = runtimes.publicTopology(
+    runtimes.withProgress(
+      runtimes.topology(store, runtime, listed),
+      terminals.progress(runtime.id),
+    ),
+  )
+  watchers.answered(listing)
+  return listing
+}
 
 export const connectionsApi = new Hono<AppEnv>()
   .post('/api/urls', async (c) => {
@@ -29,26 +49,16 @@ export const connectionsApi = new Hono<AppEnv>()
     const connection = store.requireConnection(value.connectionId)
     return c.json(urlForwards.open(connection, value.url, c.var.session))
   })
-  .get('/api/topology', async (c) => {
-    const { store, terminals, completionReads, watchers } = c.var.app
-    const listings = await Promise.all(
-      store.list<Runtime>('runtime').map(async (item) => {
-        const { runtime } = store.requireRuntime(item.id)
-        const read = await runtimes.snapshot(runtime)
-        const current = store.resolveRuntime(runtime.id)?.runtime
-        if (!current || connectionKey(current) !== connectionKey(runtime)) return
-        const listed = completionReads.projectTopology(runtime, read)
-        const listing = runtimes.publicTopology(
-          runtimes.withProgress(
-            runtimes.topology(store, runtime, listed),
-            terminals.progress(runtime.id),
-          ),
-        )
-        watchers.answered(listing)
-        return listing
-      }),
-    )
-    return c.json({ runtimes: listings.filter(Boolean) })
+  .post('/api/topology/refresh', (c) => {
+    c.var.app.watchers.refreshAll()
+    return c.body(null, 204)
+  })
+  .get('/api/runtimes/:id/topology', async (c) => {
+    const { store } = c.var.app
+    const { runtime } = store.requireRuntime(c.req.param('id'))
+    const listing = await snapshotRuntimeTopology(c.var.app, runtime)
+    if (!listing) throw new RequestError(409, 'Runtime changed while reading topology')
+    return c.json(listing)
   })
   .post('/api/connections', async (c) => {
     const { store } = c.var.app
@@ -100,6 +110,23 @@ export const connectionsApi = new Hono<AppEnv>()
         }),
     )
     return c.json({ runtimes: found })
+  })
+  .post('/api/runtimes/:id/start', async (c) => {
+    const { store } = c.var.app
+    const { runtime } = store.requireRuntime(c.req.param('id'))
+    try {
+      await runtimes.startRuntime(runtime, c.req.raw.signal)
+    } catch (error) {
+      if (c.req.raw.signal.aborted || error instanceof RequestError) throw error
+      if (error instanceof ConnectionOffline) throw new RequestError(409, error.message)
+      throw new RequestError(
+        502,
+        error instanceof Error ? error.message : 'Failed to start runtime',
+      )
+    }
+    const listing = await snapshotRuntimeTopology(c.var.app, runtime)
+    if (!listing) throw new RequestError(409, 'Runtime changed while starting')
+    return c.json(listing)
   })
   .patch('/api/runtimes/:id', async (c) => {
     const { store, terminals } = c.var.app

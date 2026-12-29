@@ -22,8 +22,6 @@ const { canvasId } = defineProps<{ canvasId: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
-// Opened before anything read the connections, the picker has nothing to show: it asks for them.
-if (!workspace.topologyLoaded) void workspace.refresh()
 const formId = useId()
 const { busy, error, run } = useSubmit()
 const canvas = computed(() => workspace.canvases.find((canvas) => canvas.id === canvasId))

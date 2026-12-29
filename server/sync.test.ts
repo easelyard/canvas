@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { Events } from './channels.ts'
 import type { SharedState, Canvas } from './model.ts'
+import type { RuntimeSnapshot } from './runtime.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
@@ -262,4 +264,86 @@ test('concurrent layout, membership and name edits merge against the latest canv
     f.store.canvases.get(canvas.id)!.nodes.some((item) => item.id === first.id),
     false,
   )
+})
+
+test('events stream sends state and devices before replaying cached topology only to the new stream', async (t) => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  store.access.addSession('first')
+  store.access.addSession('second')
+  const changes = new Events<RuntimeSnapshot>()
+  const cached: RuntimeSnapshot = {
+    id: 'rt_111111111111',
+    name: 'Herdr',
+    runtime: 'herdr',
+    status: 'online',
+    readAt: 100,
+    readSequence: 1,
+    spaces: [],
+  }
+  let views = 0
+  const app = testApp(store, {
+    watchers: {
+      changes,
+      current: () => [cached],
+      view: () => {
+        views++
+        return { [Symbol.dispose]() {} }
+      },
+      sync() {},
+      refreshAll() {},
+    },
+  })
+  const open = async (session: string) => {
+    const response = await app.request('http://localhost/api/events', {
+      headers: { Host: 'localhost', Authorization: `Bearer ${session}` },
+    })
+    assert.equal(response.status, 200)
+    const reader = response.body!.getReader()
+    t.after(() => reader.cancel())
+    return reader
+  }
+  const readFrames = async (
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    targetCount: number,
+  ) => {
+    const decoder = new TextDecoder()
+    let buffer = ''
+    const events: Array<{ event: string; data: unknown }> = []
+    while (events.length < targetCount) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let split = buffer.indexOf('\n\n')
+      while (split !== -1) {
+        const block = buffer.slice(0, split)
+        buffer = buffer.slice(split + 2)
+        const event = /^event: (.+)$/m.exec(block)?.[1]
+        const data = /^data: (.+)$/m.exec(block)?.[1]
+        if (event && data) events.push({ event, data: JSON.parse(data) })
+        split = buffer.indexOf('\n\n')
+      }
+    }
+    return events
+  }
+  const first = await open('first')
+  const initial = await readFrames(first, 3)
+  assert.deepEqual(
+    initial.map((frame) => frame.event),
+    ['state', 'devices', 'topology'],
+  )
+  assert.deepEqual(initial[2]!.data, cached)
+  assert.equal(views, 1)
+
+  const second = await open('second')
+  const secondInitial = await readFrames(second, 3)
+  assert.deepEqual(
+    secondInitial.map((frame) => frame.event),
+    ['state', 'devices', 'topology'],
+  )
+  assert.equal(views, 2)
+  // First stream does not receive a redundant topology broadcast when second opens.
+  store.canvases.save({ id: 'after-second', name: 'After', nodes: [] })
+  const firstUpdate = await readFrames(first, 1)
+  assert.equal(firstUpdate[0]!.event, 'state')
 })

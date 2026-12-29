@@ -17,6 +17,7 @@ import {
   attentionCount,
   faviconStatus,
   isAgentStatus,
+  isCanvasNotification,
   notificationTarget,
 } from '../../utils/notifications/notification-model'
 
@@ -48,7 +49,9 @@ const { receive, accepts } = useNotificationQueue({
 })
 guard(accepts)
 workspace.onNotification((event) => {
-  if (receive(event)) void workspace.refresh(true)
+  if (!receive(event)) return
+  const runtimeId = isCanvasNotification(event) ? event.runtimeId : undefined
+  void (runtimeId ? workspace.refreshRuntime(runtimeId, true) : workspace.refresh(true))
 })
 
 useEventListener(window, ['focus', 'blur'], refreshNotificationPermission)

@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { releaseConnection } from './lifecycle.ts'
-import { followRuntime, refreshRuntime, type StartWatch } from './runtime-follow.ts'
+import { followRuntime, refreshRuntime, wakeRuntime, type StartWatch } from './runtime-follow.ts'
 import type { ReadMark } from './sequence.ts'
 import type { RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
@@ -85,6 +85,42 @@ test('while a connection keeps failing, refreshes wait for its retries', async (
   f.state.refuse = false
   await sleep(1100)
   assert.equal(f.watches.length, 1)
+})
+
+test('wakeRuntime wakes a failing watcher out of backoff immediately', async (t) => {
+  const f = fixture(t)
+  f.state.refuse = true
+  const { seen } = f.follow()
+  await sleep(10)
+  assert.equal(f.state.starts, 1)
+  // Wait through first 250ms retry so the follower enters a longer 500ms backoff.
+  await sleep(300)
+  assert.equal(f.state.starts, 2)
+  f.state.refuse = false
+  wakeRuntime(f.connection)
+  await sleep(40)
+  assert.equal(f.state.starts, 3, 'woke immediately instead of waiting 500 ms')
+  assert.equal(f.watches.length, 1)
+  f.watches[0]!.snapshot(42, { at: 1, sequence: 1 })
+  assert.equal(seen.at(-1), 42)
+})
+
+test('following.wake wakes a backoff-sleeping watcher and refreshes an open one', async (t) => {
+  const f = fixture(t)
+  f.state.refuse = true
+  const { following } = f.follow()
+  await sleep(10)
+  assert.equal(f.state.starts, 1)
+  await sleep(300)
+  assert.equal(f.state.starts, 2)
+  f.state.refuse = false
+  following.wake()
+  await sleep(40)
+  assert.equal(f.state.starts, 3, 'woke immediately out of backoff')
+  assert.equal(f.watches.length, 1)
+  const before = f.watches[0]!.refreshed
+  following.wake()
+  assert.equal(f.watches[0]!.refreshed, before + 1, 'refreshes an already-open watch')
 })
 
 test("releasing a connection's connections closes its watch for good, and says so", async (t) => {

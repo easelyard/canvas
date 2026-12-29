@@ -28,6 +28,7 @@ import {
 } from '../../../utils/canvas/canvas-location.ts'
 import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
 import { isCard, nodeBounds, type GraphNode } from './nodes.ts'
+import { emptyGraphRestoreAction } from './camera-restore.ts'
 import type { CanvasScene } from './scene.ts'
 
 type FrameArea = { width: number; height: number }
@@ -578,9 +579,16 @@ function useCameraRestore(
     await nextTick()
     if (!current()) return
     const area = scene.paging.frame()
+    if (!scene.nodes.all.value.length) {
+      if (emptyGraphRestoreAction(workspace.discovered) === 'defer') {
+        state.pending = undefined
+        return
+      }
+      if (request?.anchor) scene.reveal.cancelJump()
+      return settled(request)
+    }
     const anchored = await alignAnchor(request, area, current)
     if (anchored === 'aborted') return
-    if (!scene.nodes.all.value.length) return settled(request)
     if (!area || !core.ready.value) {
       attempt.waiting = true
       return
