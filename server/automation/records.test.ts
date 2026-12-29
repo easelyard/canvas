@@ -461,3 +461,44 @@ test('history is forgotten with its timeline, one session or all; what runs and 
   )
   assert.equal(records.log.timeline(running.id).length, 1)
 })
+
+test('decision precedence: per-terminal deny blocks take grants, per-terminal grant overrides global deny', async (t) => {
+  const { store, records } = await fixture(t)
+  const terminalId = store.directory.register(runtime.id, 'space', 'w1', 'build')
+  const session = start(records, 'agent', connection.id, undefined, '')
+  // Global deny on terminals.read is overridden by a per-terminal read grant.
+  records.setRule(session.id, 'terminals.read', '', 'deny')
+  assert.equal(records.decision(session, 'terminals.read', terminalId), 'deny')
+  records.grant(session.id, target(terminalId), 'read')
+  assert.equal(records.decision(session, 'terminals.read', terminalId), 'allow')
+  // An exact per-terminal deny on terminals.read blocks both read and take, even with a take grant.
+  records.grant(session.id, target(terminalId), 'take')
+  assert.equal(records.decision(session, 'terminals.take', terminalId), 'allow')
+  records.setRule(session.id, 'terminals.read', terminalId, 'deny')
+  assert.equal(records.decision(session, 'terminals.read', terminalId), 'deny')
+  assert.equal(records.decision(session, 'terminals.take', terminalId), 'deny')
+})
+
+test('setTerminalAccess publishes atomically and ignores global rules when clearing', async (t) => {
+  const { store, records } = await fixture(t)
+  const terminalId = store.directory.register(runtime.id, 'space', 'w1', 'build')
+  const session = start(records, 'agent', connection.id, undefined, '')
+  records.setRule(session.id, 'terminals.read', '', 'deny')
+  records.setRule(session.id, 'terminals.take', '', 'deny')
+  let changes = 0
+  store.on('change', () => void changes++)
+  assert.equal(records.setTerminalAccess(session.id, target(terminalId), 'take'), true)
+  assert.equal(changes, 1, 'single atomic publish for grant + rules')
+  assert.equal(records.granted(session.id, window(terminalId), 'take'), true)
+  const resets = () =>
+    events(records).filter(
+      (row) => row.event === 'operation' && row.objectId === terminalId && row.result === 'reset',
+    )
+  assert.deepEqual(resets(), [], 'global rule does not trigger spurious reset log')
+  changes = 0
+  assert.equal(records.setTerminalAccess(session.id, target(terminalId), 'deny'), true)
+  assert.equal(changes, 1, 'single atomic publish when revoking grant and adding deny rules')
+  assert.equal(records.granted(session.id, window(terminalId), 'take'), false)
+  assert.equal(records.exactRule(session.id, 'terminals.read', terminalId), 'deny')
+  assert.equal(records.exactRule(session.id, 'terminals.take', terminalId), 'deny')
+})

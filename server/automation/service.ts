@@ -40,13 +40,7 @@ import { LayoutConflict, connectionKey, type RuntimeConnection, type Connection 
 import type { Store } from '../state.ts'
 import type { FollowListener, Following } from '../runtime-follow.ts'
 import type { TerminalManager } from '../terminals.ts'
-import {
-  defaultDecision,
-  operations,
-  type Permission,
-  type Decision,
-  type Edit,
-} from '../../shared/operations.ts'
+import { operations, type Permission, type Decision, type Edit } from '../../shared/operations.ts'
 import { Edits } from './edits.ts'
 import { Prompts } from './prompts.ts'
 import { Refused, invalid, missing } from './refused.ts'
@@ -185,6 +179,8 @@ interface InFlight {
   input?: TerminalRef
   /** Its input went to the runtime: what follows may not stop it being typed. */
   sent?: boolean
+  /** An Asset transfer running under this session's rights. */
+  asset?: { operation: Permission; target: string; once: boolean }
   abort: AbortController
   why?: 'ended' | 'released' | 'unauthorized'
   /** Why its window's takeover ended, when that stopped its input. */
@@ -291,22 +287,8 @@ export class AutomationService implements Disposable {
    * it, or taking it over. The session did not have to ask first; a take grant reads too.
    */
   setGrant(sessionId: string, window: TerminalRef, access: AutomationAccess | 'deny' | null) {
-    const id = window.terminalId
-    const target = this.targets.names(id)
-    if (!target) return false
-    const grant = access === 'deny' ? null : access
-    if (!this.records.setGrant(sessionId, target, grant)) return false
-    const decisions = [
-      { operation: 'terminals.read', decision: access === 'deny' ? 'deny' : null },
-      {
-        operation: 'terminals.take',
-        decision: access === 'deny' || access === 'read' ? 'deny' : null,
-      },
-    ] as const
-    const rules = decisions.filter(
-      ({ operation, decision }) => decision || this.records.rule(sessionId, operation, id),
-    )
-    return !rules.length || this.records.setRules(sessionId, id, rules, target)
+    const target = this.targets.names(window.terminalId)
+    return !!target && this.records.setTerminalAccess(sessionId, target, access)
   }
   /** Keeps the window for people (收回 enters this too): a takeover of it ends at once. */
   setExclusive(window: TerminalRef, on: boolean) {
@@ -335,8 +317,10 @@ export class AutomationService implements Disposable {
     }
     const idleBefore = Date.now() - settings.sessionIdleHours * 3_600_000
     this.records.end((session) => session.activeAt <= idleBefore, 'idle')
-    for (const window of this.records.idleTakeovers(settings.takeoverIdleMinutes * 60_000))
-      this.records.release(window, 'idle')
+    this.records.releaseAll(
+      this.records.idleTakeovers(settings.takeoverIdleMinutes * 60_000),
+      'idle',
+    )
     this.edits.sweep()
     this.records.log.prune()
   }
@@ -376,8 +360,8 @@ export class AutomationService implements Disposable {
       const session = sessions.get(item.sessionId)
       if (!session) return false
       if (sessions.values().some((origin) => origin.terminalId === item.terminalId)) return true
-      if (item.once) return this.terminalDecision(session, item, 'take') === 'deny'
-      return this.terminalDecision(session, item, 'take') !== 'allow'
+      const decision = this.records.decision(session, 'terminals.take', item.terminalId)
+      return item.once ? decision === 'deny' : decision !== 'allow'
     })
     if (this.records.releaseAll(uncovered, 'rights')) return
     this.prompts.settleWhere((prompt, target) => {
@@ -387,28 +371,43 @@ export class AutomationService implements Disposable {
         (!!target && !this.store.directory.find(target.terminalId)) ||
         (prompt.operation
           ? this.records.decision(session, prompt.operation, prompt.scope)
-          : this.terminalDecision(session, prompt, prompt.access)) === 'deny'
+          : this.records.decision(
+              session,
+              prompt.access === 'read' ? 'terminals.read' : 'terminals.take',
+              prompt.terminalId,
+            )) === 'deny'
       )
     }, 'deny')
     // Why takeovers ended since the last change: a window closed, a session let it go or went
     // idle or ended, or a person took it back. Input waiting for one, and its recording, say so.
     const released = this.records.releasedSince()
-    for (const request of this.inFlight) {
-      const session = sessions.get(request.sessionId)
-      if (!session) request.why = 'ended'
-      else if (request.input && !request.sent && !this.holds(session, request.input)) {
-        request.why = 'released'
-        request.released = released.get(request.input.terminalId)
-      } else if (
-        request.reads &&
-        (!this.store.directory.find(request.reads.terminalId) ||
-          (!request.allowedOnce && !this.mayRead(session, request.reads)))
-      )
-        request.why = 'unauthorized'
-      if (request.why) request.abort.abort()
-    }
+    for (const request of this.inFlight)
+      this.reconcileRequest(request, sessions.get(request.sessionId), released)
     this.show(takeovers, released)
     this.follow()
+  }
+
+  private reconcileRequest(
+    request: InFlight,
+    session: AutomationSession | undefined,
+    released: ReadonlyMap<string, AutomationReleaseReason>,
+  ) {
+    if (!session) request.why = 'ended'
+    else if (request.input && !request.sent && !this.holds(session, request.input)) {
+      request.why = 'released'
+      request.released = released.get(request.input.terminalId)
+    } else if (
+      request.reads &&
+      (!this.store.directory.find(request.reads.terminalId) ||
+        (!request.allowedOnce && !this.mayRead(session, request.reads)))
+    )
+      request.why = 'unauthorized'
+    else if (request.asset) {
+      const decision = this.records.decision(session, request.asset.operation, request.asset.target)
+      if (decision !== 'allow' && !(decision === 'ask' && request.asset.once))
+        request.why = 'unauthorized'
+    }
+    if (request.why) request.abort.abort()
   }
 
   /** Shared with the browser watch, but remains live while a session holds rights. */
@@ -495,50 +494,65 @@ export class AutomationService implements Disposable {
     operation: Permission,
     target: string,
     socket: Duplex,
-  ) {
+    work: (allowed: (assetId?: string) => boolean, signal: AbortSignal) => Promise<void>,
+  ): Promise<boolean> {
+    if (socket.destroyed || socket.readableEnded) return false
     const session = this.records.session(id)
     if (
       !session ||
       session.connectionId !== connection.id ||
-      !resolveCli(connection.cli, this.store.settings().cli).automation
+      !cliSettingsOf(this.store, connection).automation
     )
-      return
-    const policy = this.records.decision(session, operation, target)
+      return false
     const abort = new AbortController()
-    socket.once('close', () => abort.abort())
-    const answer =
-      policy === 'ask'
-        ? await this.prompts.ask(
-            session,
-            {
-              operation,
-              scope: target,
-              label: target ? this.records.objectName(target) : operation,
-            },
-            'take',
-            socket,
-            abort.signal,
-          )
-        : policy
-    const allowed = (assetId = target) => {
-      const current = this.records.session(id)
-      if (!current || socket.destroyed) return false
-      const decision = this.records.decision(current, operation, assetId)
-      if (assetId !== target && this.records.rule(id, operation, assetId) === 'ask') return false
-      return decision === 'allow' || (decision === 'ask' && answer === 'once')
-    }
-    const accepted = answer !== 'deny' && answer !== 'expired' && allowed()
-    if (this.records.session(id)) {
-      this.records.active(session)
-      this.log(session.id, undefined, {
-        event: 'operation',
-        operation,
-        label: target ? this.records.objectName(target) : operation,
-        objectId: target || undefined,
-        result: accepted ? 'allow' : 'deny',
+    const stop = () => abort.abort()
+    socket.once('close', stop)
+    try {
+      return await this.flight(session, abort.signal, async (inFlight, signal) => {
+        const policy = this.records.decision(session, operation, target)
+        const answer =
+          policy === 'ask'
+            ? await this.prompts.ask(
+                session,
+                {
+                  operation,
+                  scope: target,
+                  label: target ? this.records.objectName(target) : operation,
+                },
+                'take',
+                socket,
+                signal,
+              )
+            : policy
+        const allowed = (assetId = target) => {
+          const current = this.records.session(id)
+          if (!current || socket.destroyed) return false
+          const decision = this.records.decision(current, operation, assetId)
+          if (assetId !== target && this.records.rule(id, operation, assetId) === 'ask')
+            return false
+          return decision === 'allow' || (decision === 'ask' && answer === 'once')
+        }
+        const accepted = !signal.aborted && answer !== 'deny' && answer !== 'expired' && allowed()
+        if (this.records.session(id)) {
+          this.records.active(session)
+          this.log(session.id, undefined, {
+            event: 'operation',
+            operation,
+            label: target ? this.records.objectName(target) : operation,
+            objectId: target || undefined,
+            result: accepted ? 'allow' : 'deny',
+          })
+        }
+        if (!accepted) return false
+        inFlight.asset = { operation, target, once: answer === 'once' }
+        await work(allowed, signal)
+        return true
       })
+    } catch {
+      return false
+    } finally {
+      socket.off('close', stop)
     }
-    return accepted ? allowed : undefined
   }
 
   /**
@@ -555,6 +569,7 @@ export class AutomationService implements Disposable {
     const abort = new AbortController()
     const stop = () => abort.abort()
     const idle = setTimeout(stop, 5 * 60_000)
+    idle.unref()
     socket.once('close', stop)
     try {
       const { target, session: named, files } = uploadSchema.parse(header)
@@ -637,21 +652,23 @@ export class AutomationService implements Disposable {
   ): Promise<void> {
     // A request waits for people and programs as long as they take; it ends when its CLI does.
     const abort = new AbortController()
-    socket.on('data', () => socket.destroy())
-    socket.once('end', () => abort.abort())
-    socket.once('close', () => abort.abort())
+    const stop = () => abort.abort()
+    const reject = () => socket.destroy()
+    socket.on('data', reject)
+    socket.once('end', stop)
+    socket.once('close', stop)
     // A CLI may have gone while its request was matched to a pane: then nothing it asked is done.
     if (socket.destroyed || socket.readableEnded) abort.abort()
     socket.resume()
     const reply = (value: object) => {
       if (!socket.destroyed && !socket.writableEnded) socket.end(jsonLine(value))
     }
-    const parsed = requestSchema.safeParse(header)
-    if (!parsed.success) return reply({ ok: false, reason: 'automation-invalid' })
-    // The CLI names the pane's window only when its connection lists the pane: a pane it does
-    // not know, whatever the CLI says, is outside any pane ('').
-    const pane = window && typeof header.paneId === 'string' ? header.paneId : ''
     try {
+      const parsed = requestSchema.safeParse(header)
+      if (!parsed.success) return reply({ ok: false, reason: 'automation-invalid' })
+      // The CLI names the pane's window only when its connection lists the pane: a pane it does
+      // not know, whatever the CLI says, is outside any pane ('').
+      const pane = window && typeof header.paneId === 'string' ? header.paneId : ''
       reply({
         ok: true,
         ...(await this.handle(connection, window, pane, parsed.data, socket, abort.signal)),
@@ -659,6 +676,10 @@ export class AutomationService implements Disposable {
     } catch (error) {
       if (abort.signal.aborted) return void socket.destroy()
       reply({ ok: false, ...refusal(error) })
+    } finally {
+      socket.off('data', reject)
+      socket.off('end', stop)
+      socket.off('close', stop)
     }
   }
 
@@ -714,6 +735,7 @@ export class AutomationService implements Disposable {
       return { session: session.id, name: session.name }
     }
     const session = await this.session(connection.connectionId, request.session)
+    signal.throwIfAborted()
     this.records.active(session)
     if (request.action === 'end') {
       this.records.end((item) => item.id === session.id, 'end')
@@ -756,7 +778,7 @@ export class AutomationService implements Disposable {
     } finally {
       this.inFlight.delete(inFlight)
       // Its last request ends now: a minute from now, with nothing else under way, it is idle.
-      this.records.active(session)
+      if (this.records.session(session.id)) this.records.active(session)
     }
   }
 
@@ -974,22 +996,8 @@ export class AutomationService implements Disposable {
   private holds(session: AutomationSession, window: TerminalRef) {
     return this.records.takeover(window)?.sessionId === session.id
   }
-  private terminalDecision(
-    session: AutomationSession,
-    window: TerminalRef,
-    access: AutomationAccess,
-  ): Decision {
-    const operation = access === 'read' ? 'terminals.read' : 'terminals.take'
-    if (session.preset === 'view' && access === 'take') return 'deny'
-    if (this.records.granted(session.id, window, access)) return 'allow'
-    const id = window.terminalId
-    const policy = this.records.rule(session.id, operation, id)
-    if (policy) return policy
-    if (access === 'read' && this.holds(session, window)) return 'allow'
-    return defaultDecision(session.preset, operation)
-  }
   private mayRead(session: AutomationSession, window: TerminalRef) {
-    return this.terminalDecision(session, window, 'read') === 'allow'
+    return this.records.decision(session, 'terminals.read', window.terminalId) === 'allow'
   }
   /**
    * Allowed by the session's rights (its preset, a grant, or for reading its takeover); else a
@@ -1004,8 +1012,9 @@ export class AutomationService implements Disposable {
   ): Promise<boolean> {
     const window = resolved.target
     const current = this.records.require(session.id)
+    const operation: Permission = access === 'read' ? 'terminals.read' : 'terminals.take'
     const allowed = (by: AutomationSession) => {
-      const decision = this.terminalDecision(by, window, access)
+      const decision = this.records.decision(by, operation, window.terminalId)
       if (decision === 'deny') throw new Refused('automation-forbidden')
       return decision === 'allow'
     }
@@ -1043,7 +1052,7 @@ export class AutomationService implements Disposable {
           const access =
             !origin &&
             (held?.sessionId === session.id ||
-              this.terminalDecision(current, key, 'take') === 'allow')
+              this.records.decision(current, 'terminals.take', key.terminalId) === 'allow')
               ? 'take'
               : this.mayRead(current, key)
                 ? 'read'

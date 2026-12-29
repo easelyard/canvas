@@ -112,25 +112,6 @@ const permission: Record<Request['action'], 'assets.read' | 'assets.push' | 'ass
 const targetOf = (request: Request) =>
   request.action === 'list' ? '' : request.action === 'push' ? (request.to ?? '') : request.id
 
-async function authorize(
-  context: CliAssetsContext,
-  request: Request,
-  socket: Duplex,
-): Promise<{ allowed?: Authorize } | { refused: string }> {
-  if (request.session === undefined) return {}
-  if (!context.automation) return { refused: 'automation-denied' }
-  const target = targetOf(request)
-  if (target.length > 100) return { refused: 'asset-invalid' }
-  const allowed = await context.automation.authorizeAsset(
-    context.connection,
-    request.session,
-    permission[request.action],
-    target,
-    socket,
-  )
-  return allowed ? { allowed } : { refused: 'automation-denied' }
-}
-
 interface Serving {
   context: CliAssetsContext
   socket: Duplex
@@ -406,6 +387,38 @@ function serve(serving: Serving, request: Request): unknown {
   }
 }
 
+async function serveWith(
+  context: CliAssetsContext,
+  request: Request,
+  socket: Duplex,
+  allowed?: Authorize,
+  signal?: AbortSignal,
+): Promise<void> {
+  // Transfers can be long, but one that stops moving gives up its slot.
+  const idle = setTimeout(() => socket.destroy(), context.idleMs ?? IDLE_MS)
+  idle.unref()
+  const refresh = () => idle.refresh()
+  const stop = () => clearTimeout(idle)
+  const abort = () => socket.destroy()
+  socket.on('data', refresh)
+  socket.once('close', stop)
+  if (signal) {
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+  }
+  const common = serving(context, socket, allowed, idle)
+  try {
+    await serve(common, request)
+  } catch {
+    common.fail('asset-failed')
+  } finally {
+    clearTimeout(idle)
+    socket.off('data', refresh)
+    socket.off('close', stop)
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
 /** Serves one request; every reply is one JSON line, then file bytes for a pull. */
 export async function serveAssetRequest(
   context: CliAssetsContext,
@@ -415,18 +428,17 @@ export async function serveAssetRequest(
   const parsed = requestSchema.safeParse(header)
   if (!parsed.success) return endWith(socket, { ok: false, reason: 'asset-invalid' })
   const request = parsed.data
-  const auth = await authorize(context, request, socket)
-  if ('refused' in auth) return endWith(socket, { ok: false, reason: auth.refused })
-  // Transfers can be long, but one that stops moving gives up its slot.
-  const idle = setTimeout(() => socket.destroy(), context.idleMs ?? IDLE_MS)
-  idle.unref()
-  const refresh = () => idle.refresh()
-  socket.on('data', refresh)
-  socket.once('close', () => clearTimeout(idle))
-  const common = serving(context, socket, auth.allowed, idle)
-  try {
-    await serve(common, request)
-  } catch {
-    common.fail('asset-failed')
-  }
+  if (request.session === undefined) return serveWith(context, request, socket)
+  if (!context.automation) return endWith(socket, { ok: false, reason: 'automation-denied' })
+  const target = targetOf(request)
+  if (target.length > 100) return endWith(socket, { ok: false, reason: 'asset-invalid' })
+  const authorized = await context.automation.authorizeAsset(
+    context.connection,
+    request.session,
+    permission[request.action],
+    target,
+    socket,
+    (allowed, signal) => serveWith(context, request, socket, allowed, signal),
+  )
+  if (!authorized) endWith(socket, { ok: false, reason: 'automation-denied' })
 }

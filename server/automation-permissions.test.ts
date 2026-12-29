@@ -1,6 +1,9 @@
+import { PassThrough } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { idPattern } from '../shared/ids.ts'
 import { automationFixture, prompted, target } from './test-automation.ts'
 
@@ -326,4 +329,133 @@ test('View suspends one-time and persistent takeovers, including explicit grants
   f.automation.setPreset(other, 'view')
   const seeing = await f.run(['terminals', 'send', f.terminalId('docs'), 'x'], 'build-pane')
   assert.match(seeing.stderr, /taken over by "agent"/u)
+})
+
+test('per-terminal deny revokes takeovers and blocks take grants; per-terminal grant overrides global deny', async (t) => {
+  const f = await automationFixture(t)
+  const session = await f.start({ preset: 'unsafe' })
+  const buildId = f.terminalId('build')
+  const docsId = f.terminalId('docs')
+  await f.take('build')
+  f.store.automation.grant(session, target(f, 'build'), 'take')
+  assert.equal(f.automation.locked(buildId), true)
+  // Per-terminal terminals.read=deny revokes takeover and blocks take grant.
+  assert.equal(
+    f.automation.setRules(session, buildId, [{ operation: 'terminals.read', decision: 'deny' }]),
+    true,
+  )
+  assert.equal(f.automation.locked(buildId), false)
+  assert.equal((await f.run(['terminals', 'take', buildId])).code, 1)
+  // Also revokes a one-time takeover.
+  f.automation.setPreset(session, 'assist')
+  const taking = f.run(['terminals', 'take', docsId])
+  const [prompt] = await prompted(f)
+  f.automation.answer(prompt!.id, 'once')
+  assert.equal((await taking).code, 0)
+  assert.equal(f.automation.locked(docsId), true)
+  f.automation.setRules(session, docsId, [{ operation: 'terminals.read', decision: 'deny' }])
+  assert.equal(f.automation.locked(docsId), false)
+  // Global terminals.read=deny is overridden by a per-terminal read grant.
+  f.automation.setRules(session, docsId, [{ operation: 'terminals.read', decision: null }])
+  f.automation.setRules(session, '', [{ operation: 'terminals.read', decision: 'deny' }])
+  assert.equal((await f.read('docs')).code, 1)
+  f.store.automation.grant(session, target(f, 'docs'), 'read')
+  assert.equal((await f.read('docs')).code, 0)
+})
+
+test('authorizeAsset guards destroyed sockets, cleans listeners, checks fresh cli settings, and keeps sessions alive', async (t) => {
+  const f = await automationFixture(t)
+  const session = await f.start()
+  // Pre-destroyed socket returns false without prompting or running work.
+  const dead = new PassThrough()
+  dead.destroy()
+  let ran = false
+  const denied = await f.automation.authorizeAsset(
+    f.connection,
+    session,
+    'assets.push',
+    '',
+    dead,
+    async () => {
+      ran = true
+    },
+  )
+  assert.equal(denied, false)
+  assert.equal(ran, false)
+  assert.deepEqual(f.store.snapshot().automation.prompts, [])
+  // Stale connection.cli is ignored in favor of current store settings.
+  const staleConnection = { ...f.connection, cli: { automation: true } }
+  f.setCli({ automation: false })
+  const fresh = new PassThrough()
+  const staleResult = await f.automation.authorizeAsset(
+    staleConnection,
+    session,
+    'assets.push',
+    '',
+    fresh,
+    async () => {
+      ran = true
+    },
+  )
+  assert.equal(staleResult, false)
+  assert.equal(ran, false)
+  // Re-enable automation and test keep-alive during prompt & work, plus close listener cleanup.
+  f.setCli({ automation: true })
+  const active = await f.start()
+  f.store.updateSettings({ automation: { sessionIdleHours: 1 } })
+  const socket = new PassThrough()
+  const beforeClose = socket.listenerCount('close')
+  const { promise: workGate, resolve: releaseWork } = Promise.withResolvers<void>()
+  const { promise: inWork, resolve: enteredWork } = Promise.withResolvers<void>()
+  const pending = f.automation.authorizeAsset(
+    f.connection,
+    active,
+    'assets.push',
+    '',
+    socket,
+    async () => {
+      enteredWork()
+      await workGate
+    },
+  )
+  const [prompt] = await prompted(f)
+  // Session stays alive across sweep() while prompting.
+  f.store.db.prepare('UPDATE automation_sessions SET active_at=?').run(Date.now() - 7_200_000)
+  f.automation.sweep()
+  assert.ok(f.store.automation.session(active), 'not ended as idle while prompting')
+  f.automation.answer(prompt!.id, 'once')
+  await inWork
+  // Session stays alive across sweep() while work runs.
+  f.store.db.prepare('UPDATE automation_sessions SET active_at=?').run(Date.now() - 7_200_000)
+  f.automation.sweep()
+  assert.ok(f.store.automation.session(active), 'not ended as idle during transfer')
+  releaseWork()
+  assert.equal(await pending, true)
+  assert.equal(socket.listenerCount('close'), beforeClose, 'close listener cleaned up')
+  socket.destroy()
+})
+
+test('revoke and setRules deny immediately abort an in-progress asset push', async (t) => {
+  const f = await automationFixture(t)
+  await writeFile(join(f.work, 'payload.txt'), 'hello world')
+  for (const mode of ['revoke', 'deny'] as const) {
+    const session = await f.start({ preset: 'unsafe' })
+    const receive = f.files.receive.bind(f.files)
+    const { promise: hold, resolve: release } = Promise.withResolvers<void>()
+    const { promise: entered, resolve: atReceive } = Promise.withResolvers<void>()
+    f.files.receive = async (...args) => {
+      atReceive()
+      await hold
+      return receive(...args)
+    }
+    const pushing = f.canvas(['assets', 'push', '--session', session, 'payload.txt'])
+    await entered
+    if (mode === 'revoke') f.automation.revoke(session)
+    else f.automation.setRules(session, '', [{ operation: 'assets.push', decision: 'deny' }])
+    release()
+    const result = await pushing
+    f.files.receive = receive
+    assert.equal(result.code, 1, `push aborted on ${mode}`)
+    assert.equal(f.store.assets.views().length, 0, `no asset written after ${mode}`)
+  }
 })

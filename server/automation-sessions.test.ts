@@ -468,3 +468,41 @@ test('a wait holds no takeover, and stops when the session may no longer read', 
   finish()
   assert.equal((await once).code, 0)
 })
+
+test('an aborted end request does not end the session', async (t) => {
+  const f = await automationFixture(t)
+  const session = await f.start()
+  // `end` lists the connection twice: CLI finds its pane, then session() rechecks its origin.
+  let lists = 0
+  const { promise: hold, resolve: release } = Promise.withResolvers<void>()
+  const { promise: atSession, resolve: reached } = Promise.withResolvers<void>()
+  f.slow.listing = () => {
+    if (++lists !== 2) return
+    reached()
+    return hold
+  }
+  const stop = new AbortController()
+  const ending = f.run(['end'], 'origin-pane', {}, stop.signal)
+  await atSession
+  stop.abort()
+  await ending
+  await sleep(50)
+  release()
+  await sleep(50)
+  assert.ok(f.store.automation.session(session), 'aborted end leaves the session running')
+})
+
+test('sweep releases multiple idle takeovers in one batched publish', async (t) => {
+  const f = await automationFixture(t)
+  await f.start({ preset: 'unsafe' })
+  await f.take('build')
+  await f.take('docs')
+  f.store.updateSettings({ automation: { takeoverIdleMinutes: 1 } })
+  f.store.db.prepare('UPDATE automation_takeovers SET active_at=?').run(Date.now() - 120_000)
+  let changes = 0
+  f.store.on('change', () => void changes++)
+  f.automation.sweep()
+  assert.equal(f.automation.locked(f.terminalId('build')), false)
+  assert.equal(f.automation.locked(f.terminalId('docs')), false)
+  assert.equal(changes, 1, 'all idle takeovers released in one change event')
+})

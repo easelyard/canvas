@@ -19,6 +19,7 @@ import {
 import { newId, isId, type TerminalRef } from '../../shared/ids.ts'
 import { continueSequence, nextSequence } from '../sequence.ts'
 import {
+  defaultDecision,
   effectiveDecision,
   type Decision,
   type Edit,
@@ -327,6 +328,14 @@ export class AutomationRecords {
         ...(row.scope ? { scope: String(row.scope) } : {}),
       }))
   }
+  exactRule(id: string, operation: Permission, scope: string): Decision | undefined {
+    const match = this.db
+      .prepare(
+        'SELECT decision FROM automation_rules WHERE session_id=? AND operation=? AND scope=?',
+      )
+      .get(id, operation, scope)
+    return match?.decision as Decision | undefined
+  }
   rule(id: string, operation: Permission, target: string): Decision | undefined {
     const match = this.db
       .prepare(
@@ -337,7 +346,25 @@ export class AutomationRecords {
   }
   /** What the session's preset and rules say of an operation on an object ('' for any). */
   decision(session: AutomationSession, operation: Permission, target: string): Decision {
-    if (isId('terminal', target) && this.terminalBlocked(session.id, target)) return 'deny'
+    if (isId('terminal', target)) {
+      if (operation === 'terminals.read' || operation === 'terminals.take') {
+        const fallback = defaultDecision(session.preset, operation)
+        if (fallback === 'deny' || this.terminalBlocked(session.id, target)) return 'deny'
+        const exact = this.exactRule(session.id, operation, target)
+        if (exact) return exact
+        const access: AutomationAccess = operation === 'terminals.read' ? 'read' : 'take'
+        if (this.granted(session.id, { terminalId: target }, access)) return 'allow'
+        const global = this.exactRule(session.id, operation, '')
+        if (global) return global
+        if (
+          operation === 'terminals.read' &&
+          this.takeover({ terminalId: target })?.sessionId === session.id
+        )
+          return 'allow'
+        return fallback
+      }
+      if (this.terminalBlocked(session.id, target)) return 'deny'
+    }
     return effectiveDecision(session.preset, operation, this.rule(session.id, operation, target))
   }
   /** An explicit block on this window also covers operations outside its input channel. */
@@ -366,6 +393,17 @@ export class AutomationRecords {
   ) {
     if (!this.session(id)) return false
     using transaction = this.store.begin()
+    this.applyRules(id, target, rules, terminal)
+    transaction.commit()
+    this.changed()
+    return true
+  }
+  private applyRules(
+    id: string,
+    target: string,
+    rules: ReadonlyArray<{ operation: Permission; decision: Decision | null }>,
+    terminal?: AutomationLogTarget,
+  ) {
     for (const { operation, decision } of rules) {
       if (!decision)
         this.db
@@ -394,9 +432,6 @@ export class AutomationRecords {
       objectId: target || undefined,
       result: decision ?? 'reset',
     })
-    transaction.commit()
-    this.changed()
-    return true
   }
   setPreset(id: string, preset: AutomationPreset, log = true): boolean {
     const session = this.session(id)
@@ -504,14 +539,48 @@ export class AutomationRecords {
   setGrant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess | null) {
     if (!this.session(sessionId)) return false
     using transaction = this.store.begin()
+    const changed = this.applyGrant(sessionId, target, access)
+    transaction.commit()
+    if (changed) this.changed()
+    return true
+  }
+  /** Atomically sets a session's grant and per-terminal deny rules for one window. */
+  setTerminalAccess(
+    sessionId: string,
+    target: AutomationLogTarget,
+    access: AutomationAccess | 'deny' | null,
+  ) {
+    if (!this.session(sessionId)) return false
+    using transaction = this.store.begin()
+    const grant = access === 'deny' ? null : access
+    const grantChanged = this.applyGrant(sessionId, target, grant)
+    const id = target.terminalId
+    const decisions = [
+      { operation: 'terminals.read', decision: access === 'deny' ? 'deny' : null },
+      {
+        operation: 'terminals.take',
+        decision: access === 'deny' || access === 'read' ? 'deny' : null,
+      },
+    ] as const
+    const rules = decisions.filter(
+      ({ operation, decision }) => decision || this.exactRule(sessionId, operation, id),
+    )
+    if (rules.length) this.applyRules(sessionId, id, rules, target)
+    transaction.commit()
+    if (grantChanged || rules.length) this.changed()
+    return true
+  }
+  private applyGrant(
+    sessionId: string,
+    target: AutomationLogTarget,
+    access: AutomationAccess | null,
+  ) {
     const have = this.grants(sessionId).filter((item) => item.terminalId === target.terminalId)
     const revoked = have.filter((item) => item.access !== access)
     for (const grant of revoked) this.deleteGrant(sessionId, target, grant.access)
     const add = access && !have.some((item) => item.access === access)
     if (add) this.insertGrant(sessionId, target, access)
-    transaction.commit()
-    if (add || revoked.length) this.changed()
-    return true
+    return Boolean(add || revoked.length)
   }
   private deleteGrant(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
     const row = this.db

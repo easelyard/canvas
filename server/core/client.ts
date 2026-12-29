@@ -67,6 +67,29 @@ function applyField(
   else if (type === 'foreground') terminal.foreground = data as CoreTerminal['foreground']
 }
 
+function updateTerminal(
+  previous: CoreTerminal,
+  type: string,
+  update: Record<string, unknown>,
+  data: unknown,
+): CoreTerminal {
+  const next = { ...previous }
+  if (type === 'status') {
+    next.status = update.status as CoreTerminal['status']
+    next.records = update.records
+    next.reported = update.reported
+  } else if (type === 'size' && Number.isInteger(update.cols) && Number.isInteger(update.rows)) {
+    next.cols = Number(update.cols)
+    next.rows = Number(update.rows)
+  } else applyField(next, type, update, data)
+  return next
+}
+
+interface CommitOptions {
+  mutate?: (state: CoreSnapshot, tab: CoreTab) => void
+  restarted?: string
+}
+
 interface CorePane {
   id: string
   address: string
@@ -133,6 +156,7 @@ class CoreWindowClient implements WindowTransport {
   /** Highest subscription sequence reflected in the native snapshot. */
   private eventSeq = 0
   private parseQueue: Promise<void> = Promise.resolve()
+  private commitQueue: Promise<void> = Promise.resolve()
   private refreshQueue: Promise<void> = Promise.resolve()
   private readonly input: HerdrInputRouter
   /** What the window holds; closing disposes it, which ends every subscription. */
@@ -232,11 +256,17 @@ class CoreWindowClient implements WindowTransport {
       if (!this.closed) await action()
     })
     this.parseQueue = next.catch(() => this.finish({ exitCode: 1 }))
+    return this.parseQueue
+  }
+
+  private commit(action: () => Promise<void> | void): Promise<void> {
+    const next = this.commitQueue.then(() => action())
+    this.commitQueue = next.catch(() => {})
     return next
   }
 
-  /** Ends closed panes and merges state at commit; undefined once the window closed meanwhile. */
-  private async settleState(
+  /** Phase A: ends closed panes outside commitQueue without mutating instance fields. */
+  private async prepareState(
     state: CoreSnapshot,
     nativeSnapshot: boolean,
   ): Promise<CoreSnapshot | undefined> {
@@ -247,15 +277,22 @@ class CoreWindowClient implements WindowTransport {
       await this.options.layout.reconcileClosedPanes(ended, () => !this.closed)
       state = await this.options.layout.snapshot(state.terminals)
     }
-    if (this.closed) return undefined
-    // Queries above may finish after a newer document action. Merge at commit,
-    // not before awaiting them; only sequenced snapshots replace native facts.
-    if (this.state?.coreId === state.coreId && state !== this.state) {
-      const terminals = nativeSnapshot ? state.terminals : this.state.terminals
-      const latest = state.documentVersion < this.state.documentVersion ? this.state : state
-      state = { ...latest, terminals }
-    }
-    return state
+    return this.closed ? undefined : state
+  }
+  private mergeState(state: CoreSnapshot, nativeSnapshot: boolean): CoreSnapshot {
+    // Phase A queries may finish after a newer commit. Merge at commit start;
+    // only sequenced snapshots replace native facts.
+    if (this.state?.coreId !== state.coreId || state === this.state) return state
+    const terminals = nativeSnapshot ? state.terminals : this.state.terminals
+    const latest = state.documentVersion < this.state.documentVersion ? this.state : state
+    return { ...latest, terminals }
+  }
+  private disposeAddress(address: string) {
+    for (const [id, pane] of this.attached)
+      if (pane.address === address) {
+        this.disposePane(pane)
+        this.attached.delete(id)
+      }
   }
   private pruneAttached(projected: ProjectedCorePane[]) {
     const ids = new Set(projected.filter((pane) => pane.terminal).map((pane) => pane.id))
@@ -265,11 +302,14 @@ class CoreWindowClient implements WindowTransport {
         this.attached.delete(id)
       }
   }
-  private async replace(state: CoreSnapshot, nativeSnapshot = false): Promise<void> {
+  /** Phase B: single serialized writer for in-memory state and pane reconciliation. */
+  private async commitState(
+    prepared: CoreSnapshot,
+    nativeSnapshot: boolean,
+    options?: CommitOptions,
+  ): Promise<void> {
     if (this.closed) return
-    const settled = await this.settleState(state, nativeSnapshot)
-    if (!settled) return
-    state = settled
+    const state = this.mergeState(prepared, nativeSnapshot)
     // A tab can move between spaces without changing its identity or streams.
     const { tabId } = this.options
     const space = state.document.spaces.find((space) => space.tabs.some((tab) => tab.id === tabId))
@@ -278,19 +318,33 @@ class CoreWindowClient implements WindowTransport {
       this.finish({ exitCode: 0, reason: 'removed' })
       return
     }
+    options?.mutate?.(state, tab)
     this.options.spaceId = space.id
     this.state = state
     this.tab = tab
+    if (this.zoomed && !panes(tab).some((pane) => pane.id === this.zoomed)) this.zoomed = undefined
     const projected = projectTab(tab, this.cols, this.rows, this.zoomed)
     this.pruneAttached(projected.panes)
+    if (options?.restarted) this.disposeAddress(options.restarted)
     if (!projected.panes.some((pane) => pane.id === this.focused))
       this.focused = projected.panes.find((pane) => pane.terminal)?.id || projected.panes[0]?.id
     await Promise.all(projected.panes.map((pane) => this.attachPane(pane, state, nativeSnapshot)))
+    if (this.closed) return
     this.resizeStreams()
     this.revision++
     this.updateMetadata()
     this.snapshots.set()
     this.render()
+  }
+  private async replace(
+    state: CoreSnapshot,
+    nativeSnapshot = false,
+    options?: CommitOptions,
+  ): Promise<void> {
+    if (this.closed) return
+    const prepared = await this.prepareState(state, nativeSnapshot)
+    if (!prepared) return
+    await this.commit(() => this.commitState(prepared, nativeSnapshot, options))
   }
   /** The panes of a new snapshot whose program has exited, asking the core where in doubt. */
   private async endedPanes(state: CoreSnapshot) {
@@ -381,7 +435,7 @@ class CoreWindowClient implements WindowTransport {
       this.followStream(pane, attached.stream)
     } catch (error) {
       this.disposePane(pane)
-      this.attached.delete(pane.id)
+      if (this.attached.get(pane.id) === pane) this.attached.delete(pane.id)
       throw error
     }
   }
@@ -524,24 +578,19 @@ class CoreWindowClient implements WindowTransport {
     if (typeof address !== 'string' || !this.state || (data !== null && typeof data !== 'object'))
       return
     if (['created', 'removed', 'restarted', 'lost', 'finished'].includes(String(type)))
-      return this.lifecycle(this.state, String(type), address, data)
-    await this.enqueue(() => this.recordChange(String(type), address, data))
+      return this.lifecycle(String(type), address, data)
+    await this.recordChange(String(type), address, data)
   }
-  /** A terminal began, ended or came back: the snapshot is taken again around it. */
-  private async lifecycle(state: CoreSnapshot, type: string, address: string, data: unknown) {
-    const update = data as Record<string, unknown>,
-      terminals = state.terminals.slice()
-    if (!update || Array.isArray(update)) throw new Error('Invalid core terminal event')
+  private applyLifecycle(
+    type: string,
+    address: string,
+    update: Record<string, unknown>,
+  ): CoreTerminal[] {
+    const terminals = this.state?.terminals.slice() ?? []
     const index = terminals.findIndex((terminal) => terminal.address === address)
     if (type === 'created' || type === 'restarted') {
-      if (update.address !== address) throw new Error('Invalid core terminal event')
       if (index < 0) terminals.push(update as CoreTerminal)
       else terminals[index] = update as CoreTerminal
-      for (const [id, pane] of this.attached)
-        if (pane.address === address && type === 'restarted') {
-          this.disposePane(pane)
-          this.attached.delete(id)
-        }
     } else if (index >= 0) {
       if (type === 'removed') terminals.splice(index, 1)
       else
@@ -553,11 +602,27 @@ class CoreWindowClient implements WindowTransport {
           foreground: null,
         }
     }
-    await this.refresh(() => this.options.layout.snapshot(terminals), true)
+    return terminals
+  }
+  /** A terminal began, ended or came back: the snapshot is taken again around it. */
+  private async lifecycle(type: string, address: string, data: unknown) {
+    const update = data as Record<string, unknown>
+    if (!update || Array.isArray(update)) throw new Error('Invalid core terminal event')
+    if ((type === 'created' || type === 'restarted') && update.address !== address)
+      throw new Error('Invalid core terminal event')
+    await this.refresh(
+      () => this.options.layout.snapshot(this.applyLifecycle(type, address, update)),
+      true,
+      type === 'restarted' ? { restarted: address } : undefined,
+    )
   }
   private resizePanes(address: string, cols: number, rows: number) {
     for (const pane of this.attached.values())
-      if (pane.address === address && (pane.engine.cols !== cols || pane.engine.rows !== rows)) {
+      if (
+        !pane.disposed &&
+        pane.address === address &&
+        (pane.engine.cols !== cols || pane.engine.rows !== rows)
+      ) {
         pane.engine.resize(cols, rows)
         pane.revision++
       }
@@ -575,28 +640,39 @@ class CoreWindowClient implements WindowTransport {
       this.notify(terminal, 'done')
   }
   /** A field of a terminal's record changed. */
-  private recordChange(type: string, address: string, data: unknown) {
-    const terminal = this.state?.terminals.find((terminal) => terminal.address === address)
-    if (!terminal) return
-    const before = coreStatus(terminal),
-      priorTurn = terminal.turn
-    const update = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
-    if (type === 'status') {
-      terminal.status = update.status as CoreTerminal['status']
-      terminal.records = update.records
-      terminal.reported = update.reported
+  private async recordChange(type: string, address: string, data: unknown): Promise<void> {
+    let resized: Promise<void> | undefined
+    await this.commit(() => {
+      if (this.closed || !this.state) return
+      const index = this.state.terminals.findIndex((terminal) => terminal.address === address)
+      if (index < 0) return
+      const previous = this.state.terminals[index]!
+      const before = coreStatus(previous),
+        priorTurn = previous.turn
+      const update = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
+      const next = updateTerminal(previous, type, update, data)
+      const terminals = this.state.terminals.slice()
+      terminals[index] = next
+      this.state = { ...this.state, terminals }
       // Core sends the final status just before its turn. Publish them together.
-      if (before === 'working' && ['idle', 'done'].includes(terminal.status?.state || '')) return
-    } else if (type === 'size' && Number.isInteger(update.cols) && Number.isInteger(update.rows)) {
-      terminal.cols = Number(update.cols)
-      terminal.rows = Number(update.rows)
-      this.resizePanes(address, terminal.cols, terminal.rows)
-    } else applyField(terminal, type, update, data)
-    this.revision++
-    this.updateMetadata()
-    this.render()
-    this.snapshots.set()
-    this.notifyChange(type, terminal, before, priorTurn)
+      if (
+        type === 'status' &&
+        before === 'working' &&
+        ['idle', 'done'].includes(next.status?.state || '')
+      )
+        return
+      if (type === 'size' && Number.isInteger(update.cols) && Number.isInteger(update.rows))
+        resized = this.enqueue(() => {
+          this.resizePanes(address, next.cols, next.rows)
+          this.render()
+        })
+      this.revision++
+      this.updateMetadata()
+      this.render()
+      this.snapshots.set()
+      this.notifyChange(type, next, before, priorTurn)
+    })
+    if (resized) await resized
   }
 
   private notify(terminal: CoreTerminal, kind: 'attention' | 'done') {
@@ -622,12 +698,14 @@ class CoreWindowClient implements WindowTransport {
   private refresh(
     snapshot?: () => CoreSnapshot | Promise<CoreSnapshot>,
     nativeSnapshot = false,
+    options?: CommitOptions,
   ): Promise<void> {
     const next = this.refreshQueue.then(async () => {
       if (!this.closed)
         await this.replace(
           snapshot ? await snapshot() : await this.options.layout.snapshot(this.state?.terminals),
           nativeSnapshot,
+          options,
         )
     })
     this.refreshQueue = next.catch(() => this.finish({ exitCode: 1 }))
@@ -768,7 +846,7 @@ class CoreWindowClient implements WindowTransport {
     const { spaceId, tabId } = this.options
     return {
       boot_id: state.coreId,
-      revision: ++this.revision,
+      revision: this.revision,
       focused_workspace_id: spaceId,
       focused_tab_id: tabId,
       focused_pane_id: this.focused || null,
@@ -867,14 +945,18 @@ class CoreWindowClient implements WindowTransport {
     const paneId = String(params.pane_id || ''),
       pane = this.attached.get(paneId)
     if (method === 'pane.focus') {
-      if (!pane) throw new Error('Pane no longer exists')
-      this.attached.get(this.focused || '')?.stream?.focus(false)
-      this.focused = paneId
-      pane.stream?.focus(true)
-      this.revision++
-      this.updateMetadata()
-      this.paneFocus.set(paneId)
-      this.render()
+      await this.commit(() => {
+        if (this.closed) throw new Error('Core window is closed')
+        const target = this.attached.get(paneId)
+        if (!target) throw new Error('Pane no longer exists')
+        this.attached.get(this.focused || '')?.stream?.focus(false)
+        this.focused = paneId
+        target.stream?.focus(true)
+        this.revision++
+        this.updateMetadata()
+        this.paneFocus.set(paneId)
+        this.render()
+      })
       return {}
     }
     if (method === 'pane.scroll') {
@@ -907,13 +989,13 @@ class CoreWindowClient implements WindowTransport {
         () => !this.closed,
       )
       await this.replace(state)
-      this.resizeStreams()
       return {}
     }
     throw new Error(`Unsupported core view operation: ${method}`)
   }
 
   async paneMap(): Promise<PaneMap | undefined> {
+    await this.commitQueue
     await this.parseQueue
     const rendered = this.renderedContent
     if (this.closed || !rendered || !this.state) return
@@ -953,20 +1035,25 @@ class CoreWindowClient implements WindowTransport {
     action: PaneAction,
     authorized: () => boolean = () => true,
   ): Promise<unknown> {
-    const valid = () =>
+    const valid = (state = this.state, tab = this.tab) =>
       authorized() &&
       !this.closed &&
-      this.state?.coreId === context.bootId &&
-      !!this.tab &&
-      panes(this.tab).some((pane) => pane.id === context.paneId)
+      state?.coreId === context.bootId &&
+      !!tab &&
+      panes(tab).some((pane) => pane.id === context.paneId)
     if (!valid()) throw new RequestError(409, 'Pane changed; open its menu again')
     if (action.action === 'focus') return this.request('pane.focus', { pane_id: context.paneId })
     if (action.action === 'zoom') {
-      await this.replace(await this.options.layout.snapshot(this.state?.terminals))
-      if (!valid()) throw new RequestError(409, 'Pane changed; open its menu again')
-      this.zoomed = this.zoomed === context.paneId ? undefined : context.paneId
-      await this.replace(this.state!)
-      this.resizeStreams()
+      const snapshot = await this.options.layout.snapshot(this.state?.terminals)
+      let toggled = false
+      await this.replace(snapshot, false, {
+        mutate: (state, tab) => {
+          if (!valid(state, tab)) throw new RequestError(409, 'Pane changed; open its menu again')
+          this.zoomed = this.zoomed === context.paneId ? undefined : context.paneId
+          toggled = true
+        },
+      })
+      if (!toggled) throw new RequestError(409, 'Pane changed; open its menu again')
       return {}
     }
     // Core announces the new pane while the action still runs, so what it adds is known by before.
@@ -979,14 +1066,13 @@ class CoreWindowClient implements WindowTransport {
       valid,
     )
     if (!this.closed) {
-      if (action.action.startsWith('split-')) {
-        const updated = state.document.spaces
-          .flatMap((space) => space.tabs)
-          .find((tab) => tab.id === this.options.tabId)
-        this.focused = updated && panes(updated).find((pane) => !previous.has(pane.id))?.id
-      }
-      await this.replace(state)
-      this.resizeStreams()
+      const mutate = action.action.startsWith('split-')
+        ? (_state: CoreSnapshot, tab: CoreTab) => {
+            const added = panes(tab).find((pane) => !previous.has(pane.id))?.id
+            if (added) this.focused = added
+          }
+        : undefined
+      await this.replace(state, false, mutate ? { mutate } : undefined)
     }
     return {}
   }
@@ -1013,6 +1099,7 @@ class CoreWindowClient implements WindowTransport {
   }
   async completionFence(): Promise<WindowMetadata | undefined> {
     await this.input.settled()
+    await this.commitQueue
     await this.parseQueue
     if (this.closed) return
     const paint = nextPaint(this.painted, this.exit)

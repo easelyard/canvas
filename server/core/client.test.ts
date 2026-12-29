@@ -1276,3 +1276,264 @@ test('an engine that traps while freeing does not stop the client from finishing
   }
   assert.doesNotThrow(() => client.kill())
 })
+
+test('split-right focus survives a delayed doc refresh without losing the new pane', async (t) => {
+  const f = fixture(true)
+  const client = await open(t, f, ['PANE0', 'PANE1'], { cols: 60 })
+  const focused: (string | undefined)[] = []
+  client.paneFocus.subscribe((paneId) => focused.push(paneId))
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  const { promise: entered, resolve: started } = Promise.withResolvers<void>()
+  const call = f.rpc.call.bind(f.rpc)
+  f.rpc.call = async (method: string, params = {}) => {
+    if (method === 'terminal.get' && params.terminal === 'missing') {
+      started()
+      await gate
+      return { ...structuredClone(f.terminal), address: 'missing' } as never
+    }
+    return call(method, params)
+  }
+  try {
+    const children = f.document.spaces[0]!.tabs[0]!.root.children!
+    children.push({ id: 'ghost', type: 'block', content: { terminal: 'missing' } })
+    f.controls.documentVersion = 2
+    const delayed = f.event('doc', {})
+    await entered
+    children.pop()
+    f.controls.documentVersion = 3
+    t.mock.method(f.layout, 'paneAction', async () => {
+      f.terminals.push({ ...f.terminal, address: 't3', pid: 125 })
+      children.push({ id: 'third', type: 'block', content: { terminal: 't3' } })
+      f.controls.documentVersion = 4
+      return f.layout.snapshot(f.terminals)
+    })
+    const bootId = client.completionSnapshot()!.state.bootId
+    await client.paneAction({ bootId, paneId: 'second', name: '' }, { action: 'split-right' })
+    await client.completionFence()
+    assert.equal(focused.at(-1), 'third')
+    release()
+    await delayed
+    await client.completionFence()
+    assert.equal(focused.at(-1), 'third')
+    assert.equal(
+      shownTab(client)?.panes.find((pane) => pane.active)?.id,
+      'third',
+      'delayed older doc refresh cannot clobber split-right focus',
+    )
+  } finally {
+    release()
+  }
+})
+
+test('zoom and set_split_ratio serialize without deadlocking delayed doc refresh and 409 keeps client open', async (t) => {
+  const f = fixture(true)
+  const client = await open(t, f, ['LEFT', 'RIGHT'], { cols: 40 })
+  const exits = collect(client.exit)
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  const { promise: entered, resolve: started } = Promise.withResolvers<void>()
+  const call = f.rpc.call.bind(f.rpc)
+  f.rpc.call = async (method: string, params = {}) => {
+    if (method === 'terminal.get' && params.terminal === 'missing') {
+      started()
+      await gate
+      return { ...structuredClone(f.terminal), address: 'missing' } as never
+    }
+    return call(method, params)
+  }
+  try {
+    const children = f.document.spaces[0]!.tabs[0]!.root.children!
+    children.push({ id: 'ghost', type: 'block', content: { terminal: 'missing' } })
+    f.controls.documentVersion = 2
+    const delayed = f.event('doc', {})
+    await entered
+    children.pop()
+    f.controls.documentVersion = 3
+    const bootId = client.completionSnapshot()!.state.bootId
+    // Drag the split divider while concurrently toggling zoom — neither blocks on delayed doc.
+    client.write('\x1b[<0;20;2M\x1b[<32;15;2M\x1b[<0;15;2m')
+    const zooming = client.paneAction({ bootId, paneId: 'pane', name: '' }, { action: 'zoom' })
+    await Promise.all([zooming, client.completionFence()])
+    assert.deepEqual(
+      (await shownContent(client))?.map((pane) => pane.id),
+      ['pane'],
+      'zoom commits while delayed doc refresh is still blocked in Phase A',
+    )
+    // Rejecting zoom with 409 inside commitQueue must reject only paneAction without closing the client.
+    let authChecks = 0
+    await assert.rejects(
+      client.paneAction(
+        { bootId, paneId: 'pane', name: '' },
+        { action: 'zoom' },
+        () => ++authChecks === 1,
+      ),
+      /Pane changed/u,
+    )
+    assert.equal(authChecks, 2, '409 was thrown from inside commitQueue')
+    assert.deepEqual(exits, [], '409 zoom rejection must not close the client')
+    await client.paneAction({ bootId, paneId: 'pane', name: '' }, { action: 'zoom' })
+    paint(f.streams.at(-1)!, 'RIGHT2' + FIRST_PAINT)
+    release()
+    await delayed
+    await client.completionFence()
+    assert.deepEqual(exits, [])
+    assert.deepEqual(
+      (await shownContent(client))?.map((pane) => pane.id),
+      ['pane', 'second'],
+    )
+  } finally {
+    release()
+  }
+})
+
+test('restarted event queues behind an in-flight stream.onClose refresh before replacing the pane', async (t) => {
+  const f = fixture()
+  const client = await open(t, f, 'BEFORE')
+  const snapshot = f.layout.snapshot.bind(f.layout)
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  const { promise: entered, resolve: started } = Promise.withResolvers<void>()
+  let gated = true
+  f.layout.snapshot = async (terminals) => {
+    if (gated) {
+      gated = false
+      started()
+      await gate
+    }
+    return snapshot(terminals)
+  }
+  try {
+    f.stream.receive({ kind: 'close', reason: { reason: 'signaled', signal: 9 } })
+    await entered
+    const restarted = f.event('restarted', {
+      ...structuredClone(f.terminal),
+      pid: 999,
+      reason: null,
+    })
+    await tick()
+    assert.deepEqual(
+      f.attached,
+      ['t1'],
+      'restarted waits behind stream.onClose on refreshQueue before attaching',
+    )
+    release()
+    await restarted
+    assert.deepEqual(f.attached, ['t1', 't1'])
+    paint(f.streams[1]!, 'RECOVERED' + FIRST_PAINT)
+    await client.completionFence()
+    assert.equal((await shownContent(client))?.[0]?.lines[0]?.trim(), 'RECOVERED')
+    assert.deepEqual(f.failures, [])
+  } finally {
+    release()
+  }
+})
+
+test('recordChange uses copy-on-write terminals and orders size resizes onto parseQueue', async (t) => {
+  const f = fixture()
+  Object.assign(f.terminal, { cols: 20, rows: 6 })
+  const client = await open(t, f, 'INIT', { cols: 20, rows: 6 })
+  const snapshot = f.layout.snapshot.bind(f.layout)
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  const { promise: entered, resolve: started } = Promise.withResolvers<void>()
+  let captured: readonly Record<string, unknown>[] | undefined
+  let capturedTitle: unknown
+  f.layout.snapshot = async (terminals) => {
+    if (!captured && terminals) {
+      captured = terminals
+      capturedTitle = terminals[0]?.title
+      started()
+      await gate
+    }
+    return snapshot(terminals)
+  }
+  const ops: string[] = []
+  const origWrite = GhosttyTerminal.prototype.write
+  const origResize = GhosttyTerminal.prototype.resize
+  t.after(() => {
+    GhosttyTerminal.prototype.write = origWrite
+    GhosttyTerminal.prototype.resize = origResize
+  })
+  try {
+    const docRefresh = f.event('doc', {})
+    await entered
+    await f.event('title', { title: 'CoW Title' })
+    assert.equal(
+      captured?.[0]?.title,
+      capturedTitle,
+      'recordChange clones terminals instead of mutating prior snapshots in place',
+    )
+    assert.equal(shownTab(client)?.panes[0]?.terminalTitle, 'CoW Title')
+    release()
+    await docRefresh
+    GhosttyTerminal.prototype.write = function (data) {
+      ops.push('write')
+      return origWrite.call(this, data)
+    }
+    GhosttyTerminal.prototype.resize = function (cols, rows) {
+      ops.push(`resize:${cols}x${rows}`)
+      return origResize.call(this, cols, rows)
+    }
+    paint(f.stream, 'BEFORE_RESIZE')
+    await Promise.resolve()
+    await f.event('size', { cols: 12, rows: 5 })
+    paint(f.stream, 'AFTER_RESIZE')
+    await client.completionFence()
+    assert.deepEqual(ops, ['write', 'resize:12x5', 'write'])
+  } finally {
+    release()
+  }
+})
+
+test('completionSnapshot revision stays stable across pure PTY repaints while HerdrInputRouter focus settles', async (t) => {
+  const f = fixture(true)
+  const client = await open(t, f, ['LEFT', 'RIGHT'], { cols: 40 })
+  await client.completionFence()
+  const before = client.completionSnapshot()!.state.revision
+  paint(f.streams[0]!, '\r\nMORE_LEFT')
+  paint(f.streams[1]!, '\r\nMORE_RIGHT')
+  await client.completionFence()
+  assert.equal(
+    client.completionSnapshot()!.state.revision,
+    before,
+    'pure PTY repaints do not increment completionSnapshot revision',
+  )
+  // Click the right pane via HerdrInputRouter and type into it.
+  await enter(client, '\x1b[<0;25;2M\x1b[<0;25;2m', 'a')
+  const afterFocus = client.completionSnapshot()!.state.revision
+  assert.equal(afterFocus, before + 1)
+  assert.deepEqual(typed(f), [[2, 'a']])
+  // Pure repaint after focus settles keeps revision stable.
+  paint(f.streams[1]!, '\r\nSTABLE')
+  await client.completionFence()
+  assert.equal(client.completionSnapshot()!.state.revision, afterFocus)
+  // External focus back to left pane must take effect, proving PendingFocus settled.
+  const bootId = client.completionSnapshot()!.state.bootId
+  await client.paneAction({ bootId, paneId: 'pane', name: '' }, { action: 'focus' })
+  await client.completionFence()
+  await enter(client, 'b')
+  assert.deepEqual(typed(f), [
+    [2, 'a'],
+    [1, 'b'],
+  ])
+})
+
+test('kill() during an in-flight attachPane closes the late stream cleanly', async (t) => {
+  const f = fixture(true)
+  const client = await open(t, f, 'LEFT', { cols: 2 })
+  const exits = collect(client.exit)
+  const snapshots = collect(client.snapshots)
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  f.controls.attachGate = gate
+  client.resize(40, 6)
+  await tick()
+  assert.deepEqual(f.attached, ['t1', 't2'])
+  const snapshotsBeforeKill = snapshots.length
+  client.kill()
+  release()
+  await settle()
+  assert(
+    f.sent.some((frame) => frame.channel === 2 && frame.kind === 2),
+    'late stream attached after kill() is closed immediately',
+  )
+  assert.deepEqual(exits, [{ exitCode: 0 }])
+  assert.equal(snapshots.length, snapshotsBeforeKill, 'no post-close commits run after kill()')
+  assert.deepEqual(f.failures, [])
+})
