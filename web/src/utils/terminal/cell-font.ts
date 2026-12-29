@@ -13,6 +13,8 @@ export interface CellFontOptions {
   ligatures: boolean
   /** CSS font-feature-settings for the text, including any family-specific features. */
   features: string
+  /** Optional target cell to fit non-default fonts to by adjusting size and line height. */
+  targetCell?: { width: number; height: number }
 }
 
 /** Everything measured for one font at one layout ratio; painters share it. */
@@ -51,40 +53,65 @@ export function measureCellFont(options: CellFontOptions, ratio: number): CellFo
   const known = fonts.get(key)
   if (known) return known
   const context = new OffscreenCanvas(1, 1).getContext('2d')!
-  const measure = (text: string, face: number) => {
-    context.font = `${face & FACE_ITALIC ? 'italic ' : ''}${face & FACE_BOLD ? 'bold ' : ''}${options.size}px ${options.family}`
-    return context.measureText(text)
+  const measureAt = (size: number) => {
+    const measure = (text: string, face: number) => {
+      context.font = `${face & FACE_ITALIC ? 'italic ' : ''}${face & FACE_BOLD ? 'bold ' : ''}${size}px ${options.family}`
+      return context.measureText(text)
+    }
+    const box = measure('W', 0)
+
+    const probe = document.createElement('div')
+    probe.style.cssText =
+      `position:absolute;visibility:hidden;white-space:pre;font:${size}px ${options.family};` +
+      'font-kerning:none;font-variant-ligatures:none;letter-spacing:0'
+    const ruler = probe.appendChild(document.createElement('div'))
+    const text = probe.appendChild(document.createElement('span'))
+    ruler.style.width = '1000px'
+    text.textContent = 'W'.repeat(200)
+    document.body.append(probe)
+    const laidOut = (text.getBoundingClientRect().width / ruler.getBoundingClientRect().width) * 5
+    probe.remove()
+
+    // Layout counts in 64ths of a pixel, so 200 glyphs give the advance to the thousandth, and
+    // every screen then names the same number for the same font.
+    const advance = Math.round((laidOut > 0 ? laidOut : box.width) * 1000) / 1000
+    const fontHeight = box.fontBoundingBoxAscent + box.fontBoundingBoxDescent
+    return { measure, box, advance, fontHeight }
   }
-  const box = measure('W', 0)
 
-  const probe = document.createElement('div')
-  probe.style.cssText =
-    `position:absolute;visibility:hidden;white-space:pre;font:${options.size}px ${options.family};` +
-    'font-kerning:none;font-variant-ligatures:none;letter-spacing:0'
-  const ruler = probe.appendChild(document.createElement('div'))
-  const text = probe.appendChild(document.createElement('span'))
-  ruler.style.width = '1000px'
-  text.textContent = 'W'.repeat(200)
-  document.body.append(probe)
-  const laidOut = (text.getBoundingClientRect().width / ruler.getBoundingClientRect().width) * 5
-  probe.remove()
+  let size = options.size
+  let lineHeight = options.lineHeight
+  let measured = measureAt(size)
+  if (options.targetCell && measured.advance > 0 && measured.fontHeight > 0) {
+    const { width: targetWidth, height: targetHeight } = options.targetCell
+    const fitScale = Math.min(targetWidth / measured.advance, targetHeight / measured.fontHeight)
+    if (Math.abs(fitScale - 1) > 0.005) {
+      size = Math.round(size * fitScale * 1000) / 1000
+      measured = measureAt(size)
+    }
+    const snappedHeight = Math.ceil(measured.fontHeight * ratio) / ratio
+    if (snappedHeight > 0 && snappedHeight < targetHeight)
+      lineHeight = Math.max(lineHeight, (targetHeight + 1e-6) / snappedHeight)
+  }
 
-  // Layout counts in 64ths of a pixel, so 200 glyphs give the advance to the thousandth, and
-  // every screen then names the same number for the same font.
-  const advance = Math.round((laidOut > 0 ? laidOut : box.width) * 1000) / 1000
+  const { measure, box, advance, fontHeight } = measured
+  const effectiveOptions =
+    size === options.size && lineHeight === options.lineHeight
+      ? options
+      : { ...options, size, lineHeight }
   const scale = box.width > 0 ? advance / box.width : 1
   const geometry = cellGeometry({
     advance,
-    fontHeight: box.fontBoundingBoxAscent + box.fontBoundingBoxDescent,
-    size: options.size,
-    lineHeight: options.lineHeight,
+    fontHeight,
+    size,
+    lineHeight,
     ligatures: options.ligatures,
     ratio,
   })
   const advances = new Map<string, number>()
   const font: CellFont = {
     ...geometry,
-    options,
+    options: effectiveOptions,
     ratio,
     exact: [0, 1, 2, 3].map(
       (face) => Math.abs(measure(SAMPLE, face).width - SAMPLE.length * box.width) < 0.01,

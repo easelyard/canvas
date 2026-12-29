@@ -1,3 +1,4 @@
+import { defaultTerminalCell } from '../../../../shared/settings.ts'
 import { cssColour, terminalThemes, type TerminalMode } from '../../../../shared/terminal-theme.ts'
 import { uuid } from '../../api/api.ts'
 import { showsCover, tallEnough } from '../../utils/terminal/resize-cover.ts'
@@ -202,12 +203,17 @@ export function setTerminalTheme(mode: TerminalMode, appearance: TerminalMode) {
 let contentFont = { family: 'monospace', ligatures: false, features: fontFeatures(false) }
 /** The size terminal text has wherever it is shown unzoomed: a card, and a recording played back. */
 export const terminalTextSize = 12
+const baseTerminalCell = defaultTerminalCell()
 const fontSize = (session: Session, zoom: number) =>
   (terminalTextSize * (session.magnified ? normalizeContentZoom(zoom) : 100)) / 100
 export const terminalFont = (size: number): CellFontOptions => ({
   ...contentFont,
   size,
   lineHeight: 1,
+  targetCell: {
+    width: (baseTerminalCell.width * size) / terminalTextSize,
+    height: (baseTerminalCell.height * size) / terminalTextSize,
+  },
 })
 
 function applyFont(session: Session, size: number) {
