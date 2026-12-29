@@ -61,11 +61,26 @@ function mismatchMessage(server: string | undefined, compatibility: string) {
     : ''
 }
 
-async function logoutRequest(canLeave: () => Promise<boolean> | boolean, signOut: () => void) {
+export async function logoutRequest(
+  canLeave: () => Promise<boolean> | boolean,
+  signOut: () => void,
+  deps: {
+    request?: () => Promise<unknown>
+    captureContext?: () => () => boolean
+  } = {},
+) {
   if (!(await canLeave())) return
-  const context = apiContext()
-  await write('/api/logout', 'POST')
-  if (isCurrentApi(context)) signOut()
+  const isCurrent =
+    deps.captureContext?.() ??
+    (() => {
+      const context = apiContext()
+      return () => isCurrentApi(context)
+    })()
+  try {
+    await (deps.request ? deps.request() : write('/api/logout', 'POST'))
+  } finally {
+    if (isCurrent()) signOut()
+  }
 }
 type SessionCheck = 'ok' | 'stale' | 'signout' | 'reset'
 

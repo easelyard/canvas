@@ -110,3 +110,37 @@ test('a stream a foreground opened ends with it, while an offered stream is its 
   assert.deepEqual(dialledOffer.closed, ['1001 Connection offline'])
   service.close()
 })
+
+test('acceptStream rejects a duplicate dial-back for the same id in the same tick', async () => {
+  const service = new ConnectService()
+  const foreground = socket(),
+    first = socket(),
+    second = socket()
+  service.register('cvr_1', foreground)
+  const opened = service.openStream('cvr_1', { kind: 'socket', path: '/tmp/socket' })
+  const id = JSON.parse(foreground.sent.at(-1)!).id as string
+  assert.equal(service.acceptStream('cvr_1', id, first), true)
+  assert.equal(service.acceptStream('cvr_1', id, second), false)
+  const stream = await opened
+  stream.destroy()
+  service.close()
+})
+
+test('repeated streams on one foreground do not accumulate close listeners', async () => {
+  const service = new ConnectService()
+  const foreground = socket()
+  service.register('cvr_1', foreground)
+  const baseline = getEventListeners(foreground, 'close').length
+  for (let i = 0; i < 5; i++) {
+    const opened = service.openStream('cvr_1', { kind: 'socket', path: '/tmp/socket' })
+    const id = JSON.parse(foreground.sent.at(-1)!).id as string
+    const dialled = socket()
+    assert.equal(service.acceptStream('cvr_1', id, dialled), true)
+    assert.equal(getEventListeners(foreground, 'close').length, baseline + 1)
+    const stream = await opened
+    stream.destroy()
+    dialled.close()
+    assert.equal(getEventListeners(foreground, 'close').length, baseline)
+  }
+  service.close()
+})

@@ -301,3 +301,24 @@ test('identical content is stored once, and its blob outlives every owner but th
   assert.deepEqual(await storedBlobs(f.dir), [])
   assert.equal(f.store.contents.blobSize(first.hash), undefined)
 })
+
+test('failed initialization does not poison subsequent blob writes', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'canvas-assets-init-'))
+  const store = new Store(join(dir, 'canvas.db'))
+  const assets = new AssetStore(dir, store)
+  t.after(async () => {
+    await assets.close()
+    store.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  // Block tmp directory creation with a regular file so initialize() rejects once.
+  const blocker = join(dir, 'tmp')
+  await writeFile(blocker, 'blocked')
+  await assert.rejects(assets.beginBlob())
+  await rm(blocker)
+  const blob = await assets.beginBlob()
+  await blob.write(Buffer.from('ok'))
+  const finished = await blob.finish()
+  assert.equal(finished.size, 2)
+  await blob.abort()
+})

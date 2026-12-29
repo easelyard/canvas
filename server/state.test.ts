@@ -78,3 +78,23 @@ test('a second store on the same database refuses to start', (t) => {
   t.after(() => store.close())
   assert.throws(() => new Store(join(dir, 'canvas.db')), /Canvas is already running/u)
 })
+
+test('Store.begin guards commit and dispose on closed or already-settled transactions', () => {
+  const store = new Store(':memory:')
+  {
+    using tx = store.begin()
+    store.db.prepare('INSERT INTO blobs VALUES(?,0,0)').run('once')
+    tx.commit()
+    // Re-entrant / duplicate commit is a safe no-op.
+    tx.commit()
+  }
+  assert.equal(store.contents.hasBlob('once'), true)
+
+  // Closing the store while a transaction is active must not throw on commit or dispose.
+  {
+    using tx = store.begin()
+    store.close()
+    tx.commit()
+  }
+  assert.throws(() => store.begin(), /Store is closed/u)
+})

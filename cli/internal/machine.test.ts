@@ -4,9 +4,12 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { WebSocket } from 'ws'
+import { once } from 'node:events'
+import { createServer as createHttpServer } from 'node:http'
+import { createServer as createNetServer } from 'node:net'
+import { WebSocket, WebSocketServer } from 'ws'
 import { PREVIEW_IDLE_MS, type MachineRequest } from '../../shared/connect.ts'
-import { runOperation } from './machine.ts'
+import { openStream, runOperation } from './machine.ts'
 
 /** Asks this machine for an operation, as its foreground connection does. */
 async function ask(request: MachineRequest) {
@@ -56,4 +59,52 @@ test('a preview nobody requests anything of ends, though Canvas never stopped it
   await sleep(1500)
   assert(!(await served()))
   assert.deepEqual(await ask({ operation: 'preview-stop', id }), { stopped: false })
+})
+
+test('openStream tears down cleanly when the target socket refuses connection', async (t) => {
+  const closed = createNetServer()
+  closed.listen(0, '127.0.0.1')
+  await once(closed, 'listening')
+  const { port: unusedPort } = closed.address() as { port: number }
+  closed.close()
+  await once(closed, 'close')
+
+  const httpServer = createHttpServer()
+  const wss = new WebSocketServer({ server: httpServer })
+  let dialled: WebSocket | undefined
+  const received: Buffer[] = []
+  const closedPromise = new Promise<void>((resolve) => {
+    wss.on('connection', (ws) => {
+      dialled = ws
+      let frames = 0
+      ws.on('message', (data: Buffer, binary: boolean) => {
+        frames++
+        if (frames <= 2) return
+        if (binary || frames > 2) received.push(Buffer.from(data))
+      })
+      ws.once('close', () => resolve())
+    })
+  })
+  httpServer.listen(0, '127.0.0.1')
+  await once(httpServer, 'listening')
+  const { port } = httpServer.address() as { port: number }
+  t.after(async () => {
+    for (const ws of wss.clients) ws.terminate()
+    wss.close()
+    httpServer.close()
+    httpServer.closeAllConnections()
+  })
+
+  await openStream(
+    { type: 'open', id: 's-1', stream: { kind: 'url', host: '127.0.0.1', port: unusedPort } },
+    {
+      endpoint: { url: `http://127.0.0.1:${port}` },
+      token: 'tok',
+      connectionId: 'cvr_1',
+      name: 'Test',
+    },
+  )
+  await closedPromise
+  assert(dialled)
+  assert.deepEqual(received, [])
 })

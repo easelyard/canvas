@@ -55,7 +55,11 @@ export async function readConnectionFile(
 ): Promise<ConnectionFile> {
   signal.throwIfAborted()
   const stream = await machines().stream(connection, { kind: 'file', path }, { signal })
+  const onAbort = () => stream.destroy()
+  signal.addEventListener('abort', onAbort, { once: true })
+  if (signal.aborted) onAbort()
   const close = async () => {
+    signal.removeEventListener('abort', onAbort)
     stream.destroy()
   }
   try {
@@ -65,6 +69,7 @@ export async function readConnectionFile(
     while (true) {
       signal.throwIfAborted()
       const chunk = await reader.next()
+      signal.throwIfAborted()
       if (chunk.done) throw new Error('Invalid file response')
       const bytes = Buffer.from(chunk.value),
         end = bytes.indexOf(10)
@@ -109,6 +114,9 @@ export async function readConnectionFile(
         }
         signal.throwIfAborted()
         if (received !== size) throw new Error('Incomplete file response')
+      } catch (error) {
+        signal.throwIfAborted()
+        throw error
       } finally {
         await close()
       }
@@ -116,6 +124,7 @@ export async function readConnectionFile(
     return { filename, size, chunks: chunks(), close }
   } catch (error) {
     await close()
+    signal.throwIfAborted()
     throw error
   }
 }

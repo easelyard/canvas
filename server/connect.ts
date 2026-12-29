@@ -49,7 +49,7 @@ export class ConnectService {
   private readonly streams = new Map<string, Pending<Duplex>>()
   private readonly runs = new Map<string, Pending<unknown>>()
   /** Streams a machine dialled back, by the socket whose request opened them. */
-  private readonly opened = new Map<WebSocket, Set<WebSocket>>()
+  private readonly opened = new Map<WebSocket, { streams: Set<WebSocket>; onClose: () => void }>()
   private readonly heartbeat: ReturnType<typeof setInterval>
 
   constructor() {
@@ -132,6 +132,7 @@ export class ConnectService {
   acceptStream(connectionId: string, id: string, socket: WebSocket): boolean {
     const pending = this.streams.get(id)
     if (!pending || pending.connectionId !== connectionId) return false
+    this.streams.delete(id)
     const stream = createWebSocketStream(socket, { autoDestroy: true })
     // A link that breaks mid-stream ends it; the consumer still learns through its own listener.
     stream.on('error', () => {})
@@ -140,14 +141,18 @@ export class ConnectService {
     const owner = pending.socket
     let owned = this.opened.get(owner)
     if (!owned) {
-      owned = new Set<WebSocket>()
+      const onClose = () => this.endStreams(owner)
+      owned = { streams: new Set<WebSocket>(), onClose }
       this.opened.set(owner, owned)
-      owner.once('close', () => this.endStreams(owner))
+      owner.once('close', onClose)
     }
-    owned.add(socket)
+    owned.streams.add(socket)
     const forget = () => {
-      owned.delete(socket)
-      if (!owned.size) this.opened.delete(owner)
+      owned.streams.delete(socket)
+      if (!owned.streams.size && this.opened.get(owner) === owned) {
+        this.opened.delete(owner)
+        owner.off('close', owned.onClose)
+      }
     }
     socket.once('close', forget)
     stream.once('close', forget)
@@ -199,7 +204,8 @@ export class ConnectService {
     const owned = this.opened.get(socket)
     if (!owned) return
     this.opened.delete(socket)
-    for (const stream of owned) stream.close(1001, 'Connection offline')
+    socket.off('close', owned.onClose)
+    for (const stream of owned.streams) stream.close(1001, 'Connection offline')
   }
 
   /** Sends a frame and waits for its answer in `waiting`, leaving nothing behind however it ends. */

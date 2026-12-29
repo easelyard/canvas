@@ -227,19 +227,6 @@ export class AssetStore {
     }
   }
 
-  /** Stores bytes already in memory, such as a wallpaper, and records their owner. */
-  async storeBytes<T>(bytes: Uint8Array, reference: (hash: string) => T): Promise<T> {
-    const blob = await this.beginBlob()
-    try {
-      await blob.write(bytes)
-      await blob.finish()
-      return await blob.commit((hash) => reference(hash))
-    } catch (error) {
-      await blob.abort()
-      throw error
-    }
-  }
-
   /** An attachment upload: one blob with a filename, owned by a note, a composer or a download. */
   async begin(input: { filename: string; size: number }): Promise<AttachmentUpload> {
     const filename = safeFilename(input.filename)
@@ -373,22 +360,30 @@ export class AssetStore {
       await rm(this.blobPath(hash), { force: true })
   }
 
+  private async runInitialize(): Promise<void> {
+    await mkdir(this.temporary, { recursive: true, mode: 0o700 })
+    await mkdir(this.blobs, { recursive: true, mode: 0o700 })
+    // Only names created by this store are eligible for crash recovery.
+    const generated = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.part$/iu
+    for (const entry of await readdir(this.temporary))
+      if (generated.test(entry)) await rm(join(this.temporary, entry), { force: true })
+    // A blob file without its row is a write that crashed before its owner was recorded.
+    for (const prefix of await readdir(this.blobs))
+      if (/^[0-9a-f]{2}$/u.test(prefix))
+        for (const hash of await readdir(join(this.blobs, prefix)))
+          if (isBlobHash(hash) && hash.startsWith(prefix) && !this.store.contents.hasBlob(hash))
+            await this.locked(hash, () => rm(join(this.blobs, prefix, hash), { force: true }))
+    await this.collect()
+  }
+
   private initialize(): Promise<void> {
-    this.initialized ??= (async () => {
-      await mkdir(this.temporary, { recursive: true, mode: 0o700 })
-      await mkdir(this.blobs, { recursive: true, mode: 0o700 })
-      // Only names created by this store are eligible for crash recovery.
-      const generated = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.part$/iu
-      for (const entry of await readdir(this.temporary))
-        if (generated.test(entry)) await rm(join(this.temporary, entry), { force: true })
-      // A blob file without its row is a write that crashed before its owner was recorded.
-      for (const prefix of await readdir(this.blobs))
-        if (/^[0-9a-f]{2}$/u.test(prefix))
-          for (const hash of await readdir(join(this.blobs, prefix)))
-            if (isBlobHash(hash) && hash.startsWith(prefix) && !this.store.contents.hasBlob(hash))
-              await this.locked(hash, () => rm(join(this.blobs, prefix, hash), { force: true }))
-      await this.collect()
-    })()
+    if (!this.initialized) {
+      const pending = this.runInitialize().catch((error) => {
+        if (this.initialized === pending) this.initialized = undefined
+        throw error
+      })
+      this.initialized = pending
+    }
     return this.initialized
   }
 

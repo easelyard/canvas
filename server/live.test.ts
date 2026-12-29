@@ -130,7 +130,7 @@ async function fixture(t: TestContext, reopenMs = [1]) {
       answers.answer ?? {
         id: 9,
         url: 'https://asciinema.example/s/9',
-        ws_producer_url: `wss://asciinema.example/ws/S/producer-${run}`,
+        ws_producer_url: `wss://asciinema.org/ws/S/producer-${run}`,
         run_token: `run-${run}`,
       },
     )
@@ -268,7 +268,7 @@ test('a dropped socket resumes its run with the same token, and shows the screen
   const resume = f.requests.at(-1)!
   assert.equal(resume.method, 'PATCH')
   assert.deepEqual(resume.body, { live: true, run_token: 'run-1' })
-  assert.equal(f.sockets[1]!.url, 'wss://asciinema.example/ws/S/producer-2')
+  assert.equal(f.sockets[1]!.url, 'wss://asciinema.org/ws/S/producer-2')
   const reopened = f.sockets[1]!
   const header = JSON.parse(reopened.sent[0]!) as { version: number }
   assert.equal(header.version, 3)
@@ -330,17 +330,40 @@ for (const [first, second] of [
   })
 
 test('a server names no address but one Canvas can use', async (t) => {
-  // A page of another scheme is not a link, and a socket of another scheme is not a socket.
+  // A page of another scheme is not a link, and a socket must stay on the server's own host and
+  // matching scheme (https -> wss, http -> ws).
   for (const answer of [
-    { url: 'javascript:alert(1)', ws_producer_url: 'wss://asciinema.example/ws/S/t' },
+    { url: 'javascript:alert(1)', ws_producer_url: 'wss://asciinema.org/ws/S/t' },
     { url: 'https://asciinema.example/s/9', ws_producer_url: 'file:///etc/passwd' },
-    { url: 'https://asciinema.example/s/9', ws_producer_url: 'http://asciinema.example/ws/S/t' },
+    { url: 'https://asciinema.example/s/9', ws_producer_url: 'http://asciinema.org/ws/S/t' },
+    { url: 'https://asciinema.example/s/9', ws_producer_url: 'ws://asciinema.org/ws/S/t' },
+    { url: 'https://asciinema.example/s/9', ws_producer_url: 'wss://evil.example/ws/S/t' },
+    { url: 'https://asciinema.example/s/9', ws_producer_url: 'wss://asciinema.org:8443/ws/S/t' },
   ]) {
     const f = await fixture(t)
     f.answer = answer
     await assert.rejects(f.service.start(f.terminalId, 'asciinema.org'), refusal('live-refused'))
     assert.equal(f.sockets.length, 0)
   }
+  // An http server requires ws: on the same host:port, rejecting wss: or other hosts.
+  for (const ws_producer_url of [
+    'wss://box.local:4000/ws/S/t',
+    'ws://other.local:4000/ws/S/t',
+    'ws://box.local:4001/ws/S/t',
+  ]) {
+    const f = await fixture(t)
+    const added = f.service.addServer('http://box.local:4000')
+    f.service.authorize(added.id)
+    f.answer = { url: 'http://box.local:4000/s/9', ws_producer_url }
+    await assert.rejects(f.service.start(f.terminalId, added.id), refusal('live-refused'))
+    assert.equal(f.sockets.length, 0)
+  }
+  const f = await fixture(t)
+  const added = f.service.addServer('http://box.local:4000')
+  f.service.authorize(added.id)
+  f.answer = { url: 'http://box.local:4000/s/9', ws_producer_url: 'ws://box.local:4000/ws/S/t' }
+  await f.service.start(f.terminalId, added.id)
+  assert.equal(f.sockets[0]!.url, 'ws://box.local:4000/ws/S/t')
 })
 
 test('a server without a claimed credential streams nothing', async (t) => {

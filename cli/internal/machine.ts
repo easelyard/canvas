@@ -160,19 +160,25 @@ function socketPath(path: string): string {
 }
 
 function pipeToSocket(stream: Duplex, target: string | { host: string; port: number }) {
+  if (stream.destroyed) return Promise.resolve()
   const socket: Socket =
     typeof target === 'string'
       ? createConnection(target)
       : createConnection({ host: target.host, port: target.port })
-  stream.on('error', () => socket.destroy())
-  socket.on('error', () => stream.destroy())
-  socket.pipe(stream)
-  stream.pipe(socket)
-  const close = () => {
-    socket.destroy()
-    stream.destroy()
-  }
-  socket.once('close', close)
-  stream.once('close', close)
-  return new Promise<void>((resolve) => socket.once('close', () => resolve()))
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const close = () => {
+      if (settled) return
+      settled = true
+      if (!socket.destroyed) socket.destroy()
+      if (!stream.destroyed) stream.destroy()
+      resolve()
+    }
+    stream.on('error', close)
+    socket.on('error', close)
+    socket.once('close', close)
+    stream.once('close', close)
+    socket.pipe(stream)
+    stream.pipe(socket)
+  })
 }

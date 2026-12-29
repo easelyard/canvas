@@ -7,7 +7,7 @@ import { verifyPassword, bearerToken } from '../auth.ts'
 import { accountUsername, accountPassword } from '../account.ts'
 import { buildInfo } from '../build-info.ts'
 import type { AppEnv } from './context.ts'
-import { jsonBodyLimit, requireJson } from './access.ts'
+import { jsonBodyLimit, requireInteractiveSession, requireJson } from './access.ts'
 
 export const authPublicApi = new Hono<AppEnv>()
   .get('/api/session', (c) => {
@@ -78,7 +78,9 @@ export const authApi = new Hono<AppEnv>()
     store.emit('account', username)
     return c.json({ username })
   })
-  .get('/api/access-tokens', (c) => c.json(c.var.app.store.access.accessTokens()))
+  .get('/api/access-tokens', requireInteractiveSession, (c) =>
+    c.json(c.var.app.store.access.accessTokens()),
+  )
   .post('/api/access-tokens', async (c) => {
     const { name, days } = z
       .object({

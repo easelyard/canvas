@@ -1,11 +1,12 @@
 // Builds Canvas from source: the terminal engine, the server bundle and the web frontend.
 // `--web` builds only the standalone frontend; `--wasm` only the terminal engine.
 import { spawnSync } from 'node:child_process'
-import { chmod, copyFile } from 'node:fs/promises'
+import { chmod, copyFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { build as esbuild } from 'esbuild'
-import { build as vite } from 'vite'
+import { build as vite, type Plugin } from 'vite'
 import { readBuildInfo, serverBuildModule } from './build-info.ts'
+import { collectNotices } from './notices.ts'
 import { bundleOptions } from '../server/cli-bundle.ts'
 
 const root = dirname(import.meta.dirname)
@@ -29,18 +30,38 @@ function buildWasm() {
 
 /** The frontend may be hosted without the npm package; its licence refers to the project LICENSE. */
 async function buildWeb() {
-  await vite()
+  const webModules = new Set<string>()
+  const collectPlugin: Plugin = {
+    name: 'canvas-collect-notices',
+    generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (output.type === 'chunk') {
+          for (const id of output.moduleIds) webModules.add(id)
+        }
+      }
+    },
+  }
+  await vite({ plugins: [collectPlugin] })
   await copyFile(join(root, 'LICENSE'), join(root, 'dist/web/LICENSE'))
+  await writeFile(
+    join(root, 'dist/web/THIRD-PARTY-NOTICES.txt'),
+    collectNotices(webModules, { fonts: true }),
+  )
 }
 
 /** The npm package's program: one `canvas.mjs` with every dependency and the terminal engine. */
 async function buildServer() {
   const outfile = join(root, 'dist/canvas.mjs')
-  await esbuild({
+  const result = await esbuild({
     ...bundleOptions(serverBuildModule(readBuildInfo())),
+    metafile: true,
     outfile,
   })
   await chmod(outfile, 0o755)
+  await writeFile(
+    join(root, 'dist/THIRD-PARTY-NOTICES.txt'),
+    collectNotices(Object.keys(result.metafile.inputs), { ghostty: true }),
+  )
 }
 
 if (option === '--wasm') {

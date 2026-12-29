@@ -16,12 +16,7 @@ import {
 import type { Store } from '../state.ts'
 import { parseWriteMark } from '../write-order.ts'
 import { type LayoutField, type LayoutUpdate } from '../../shared/layout.ts'
-import {
-  DEFAULT_BACKGROUND_OPACITY,
-  backgroundContentType,
-  validateBackground,
-  readBackground,
-} from '../backgrounds.ts'
+import { DEFAULT_BACKGROUND_OPACITY, storeBackground } from '../backgrounds.ts'
 import type { AppEnv } from './context.ts'
 import {
   opacitySchema,
@@ -253,18 +248,21 @@ export const canvasImageUploadApi = new Hono<AppEnv>().put(
       rawOpacity === undefined
         ? undefined
         : z.string().trim().min(1).transform(Number).pipe(opacitySchema).parse(rawOpacity)
-    const image = await readBackground(c.req.raw)
-    validateBackground(image, backgroundContentType(c.req.header('content-type')))
-    const canvas = await assets.storeBytes(image, (hash) => {
-      // The canvas may have been deleted while its image was read.
-      const current = requireCanvas(store, id)
-      store.contents.setCanvasBackground(
-        id,
-        hash,
-        opacity ?? store.canvases.view(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
-      )
-      return current
-    })
+    const canvas = await storeBackground(
+      c.req.raw,
+      c.req.header('content-type'),
+      assets,
+      (hash) => {
+        // The canvas may have been deleted while its image was read.
+        const current = requireCanvas(store, id)
+        store.contents.setCanvasBackground(
+          id,
+          hash,
+          opacity ?? store.canvases.view(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
+        )
+        return current
+      },
+    )
     return c.json(store.canvases.view(canvas))
   },
 )

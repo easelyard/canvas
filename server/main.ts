@@ -269,33 +269,45 @@ machines.sync()
 async function stop() {
   if (stopping) return
   stopping = true
-  clearInterval(heartbeat)
-  eventLoop[Symbol.dispose]()
-  watchers[Symbol.dispose]()
-  automation[Symbol.dispose]()
-  windowFiles.close()
-  captures.close()
-  originPreviews.close()
-  urlForwards.close()
-  await uploads.closeAll()
-  // A stream ends before its window does, so the server is told it finished rather than lost.
-  await live.close()
-  // Before the windows close: a recording is saved while its window is still there to hold it.
-  await recordings.close()
-  await terminals.closeAll()
-  downloads.close()
-  references.close()
-  await assets.close()
-  machines.close()
-  connect.close()
-  releaseConnection()
-  store.emit('close')
-  wss.close()
-  setTimeout(() => process.exit(0), 3000).unref()
-  await Promise.all(
-    servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
-  )
-  store.close()
+  let forceExit: ReturnType<typeof setTimeout> | undefined
+  try {
+    clearInterval(heartbeat)
+    eventLoop[Symbol.dispose]()
+    watchers[Symbol.dispose]()
+    automation[Symbol.dispose]()
+    windowFiles.close()
+    captures.close()
+    originPreviews.close()
+    urlForwards.close()
+    await uploads.closeAll()
+    // A stream ends before its window does, so the server is told it finished rather than lost.
+    await live.close()
+    // Before the windows close: a recording is saved while its window is still there to hold it.
+    await recordings.close()
+    await terminals.closeAll()
+    downloads.close()
+    references.close()
+    await assets.close()
+    machines.close()
+    connect.close()
+    releaseConnection()
+    store.emit('close')
+    for (const client of wss.clients) client.close(1001, 'Server stopping')
+    wss.close()
+    forceExit = setTimeout(() => {
+      store.close()
+      process.exit(0)
+    }, 3000)
+    forceExit.unref()
+    const closed = Promise.all(
+      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+    )
+    for (const server of servers) server.closeIdleConnections()
+    await closed
+  } finally {
+    clearTimeout(forceExit)
+    store.close()
+  }
   process.exit(0)
 }
 process.on('SIGINT', () => void stop())

@@ -369,3 +369,53 @@ test('JPEG and WebP backgrounds are served unchanged; overview backgrounds persi
     400,
   )
 })
+
+test('background uploads reject >50 MiB with 413 and validate magic bytes early while streaming', async (t) => {
+  const f = fixture(t)
+  const overCap = 50 * 1024 * 1024 + 1
+  const declaredTooLarge = await f.upload(png(), '', { 'Content-Length': String(overCap) })
+  assert.equal(declaredTooLarge.status, 413)
+
+  // Stream a PNG header followed by >50 MiB without Content-Length; it must fail with 413.
+  const pngHeader = png()
+  const chunk = Buffer.alloc(1024 * 1024, 0)
+  let sent = 0
+  const largeStream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent === 0) {
+        sent += pngHeader.length
+        controller.enqueue(pngHeader)
+        return
+      }
+      if (sent >= overCap) {
+        controller.close()
+        return
+      }
+      sent += chunk.length
+      controller.enqueue(chunk)
+    },
+  })
+  const streamedTooLarge = await f.request(
+    `/api/canvases/${f.canvas.id}/background`,
+    'PUT',
+    largeStream,
+    { 'Content-Type': 'image/png' },
+  )
+  assert.equal(streamedTooLarge.status, 413)
+
+  // Early 12-byte magic check must reject invalid bytes before pulling the rest of the stream.
+  let pulls = 0
+  const badStream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls++
+      if (pulls === 1) controller.enqueue(Buffer.from('not-a-valid-png-header'))
+      else controller.enqueue(Buffer.alloc(64 * 1024))
+    },
+  })
+  const badMagic = await f.request(`/api/canvases/${f.canvas.id}/background`, 'PUT', badStream, {
+    'Content-Type': 'image/png',
+  })
+  assert.equal(badMagic.status, 400)
+  assert.ok(pulls <= 2, `expected early rejection, got ${pulls} pulls`)
+  assert.equal(f.store.canvases.view(f.canvas).background, null)
+})

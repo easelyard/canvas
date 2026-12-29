@@ -82,8 +82,11 @@ function streamRequest(
   const upstream = httpRequest({ ...options, createConnection: () => stream as unknown as Socket })
   const timer = setTimeout(() => upstream.destroy(new Error('Machine stream timed out')), timeoutMs)
   timer.unref()
-  upstream.once('response', () => clearTimeout(timer))
-  upstream.once('upgrade', () => clearTimeout(timer))
+  const clear = () => clearTimeout(timer)
+  upstream.once('response', clear)
+  upstream.once('upgrade', clear)
+  upstream.once('error', clear)
+  upstream.once('close', clear)
   return upstream
 }
 
@@ -155,13 +158,14 @@ export async function proxyUpgrade(
         connection: 'Upgrade',
         upgrade: 'websocket',
       }
-      socket.write(
-        'HTTP/1.1 101 Switching Protocols\r\n' +
-          Object.entries(headers)
-            .map(([name, value]) => `${name}: ${value}\r\n`)
-            .join('') +
-          '\r\n',
-      )
+      const headerLines = Object.entries(headers)
+        .flatMap(([name, value]) => {
+          if (value === undefined) return []
+          if (Array.isArray(value)) return value.map((item) => `${name}: ${item}\r\n`)
+          return [`${name}: ${value}\r\n`]
+        })
+        .join('')
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\n${headerLines}\r\n`)
       if (remaining.length) socket.write(remaining)
       if (head.length) peer.write(head)
       peer.on('error', cancel)

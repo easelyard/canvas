@@ -186,3 +186,105 @@ test('unauthorized stream stops reconnecting and notifies handler', async (t) =>
   await setImmediate()
   assert.equal(h.streams.length, 1)
 })
+
+test('reconnect backoff grows exponentially with jitter, caps at 30s, and resets after recovery', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let opens = 0
+  let shouldFail = true
+  const streams: OpenStream[] = []
+  const sub = createStateSubscription(
+    {
+      connected: () => {},
+      disconnected: () => {},
+      state: () => {},
+      topology: () => {},
+      devices: () => {},
+      account: () => {},
+      notification: () => {},
+    },
+    {
+      open: async (signal) => {
+        opens++
+        if (shouldFail) throw new Error('offline')
+        const { response, handle } = sseResponse(signal)
+        streams.push(handle)
+        return response
+      },
+      isCurrent: () => true,
+      onUnauthorized: () => {},
+      // random() = 1 -> full jitter ceiling: 2s, 4s, 8s, 16s, 30s, 30s
+      random: () => 1,
+    },
+  )
+  t.after(() => sub.close())
+
+  await setImmediate()
+  assert.equal(opens, 1)
+
+  const expectedDelays = [2_000, 4_000, 8_000, 16_000, 30_000, 30_000]
+  for (const [index, delay] of expectedDelays.entries()) {
+    t.mock.timers.tick(delay - 1)
+    await setImmediate()
+    assert.equal(opens, index + 1, `should not retry before ${delay}ms`)
+    t.mock.timers.tick(1)
+    await setImmediate()
+    assert.equal(opens, index + 2, `should retry at ${delay}ms`)
+  }
+
+  // Recover: next connection succeeds and resets backoff.
+  shouldFail = false
+  t.mock.timers.tick(30_000)
+  await setImmediate()
+  assert.equal(opens, 8)
+  assert.equal(streams.length, 1)
+
+  // Stream closes -> first retry uses base delay (2s) again.
+  shouldFail = true
+  streams[0]!.end()
+  await setImmediate()
+  t.mock.timers.tick(1_999)
+  await setImmediate()
+  assert.equal(opens, 8)
+  t.mock.timers.tick(1)
+  await setImmediate()
+  assert.equal(opens, 9)
+})
+
+test('reconnect backoff applies jitter in [0.5x, 1.0x] of the exponential ceiling', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let opens = 0
+  const sub = createStateSubscription(
+    {
+      connected: () => {},
+      disconnected: () => {},
+      state: () => {},
+      topology: () => {},
+      devices: () => {},
+      account: () => {},
+      notification: () => {},
+    },
+    {
+      open: async () => {
+        opens++
+        throw new Error('offline')
+      },
+      isCurrent: () => true,
+      onUnauthorized: () => {},
+      // random() = 0 -> 0.5x ceiling: 1s, 2s, 4s
+      random: () => 0,
+    },
+  )
+  t.after(() => sub.close())
+
+  await setImmediate()
+  assert.equal(opens, 1)
+
+  for (const [index, delay] of [1_000, 2_000, 4_000].entries()) {
+    t.mock.timers.tick(delay - 1)
+    await setImmediate()
+    assert.equal(opens, index + 1)
+    t.mock.timers.tick(1)
+    await setImmediate()
+    assert.equal(opens, index + 2)
+  }
+})

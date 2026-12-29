@@ -1,4 +1,4 @@
-import { computed, watch } from 'vue'
+import { computed, watch, type Ref } from 'vue'
 import { logIdentifier } from '../../../../shared/log-line.ts'
 import type { TerminalData } from '../../api/types.ts'
 import { log } from '../../utils/log.ts'
@@ -9,6 +9,7 @@ import type { MountedTerminal } from './mounted-terminal.ts'
 export function useTerminalCover(
   { status, adopted, connected, closed, kept, elsewhere, appShowing }: MountedTerminal,
   { terminalId, focus }: TerminalData,
+  discovering?: Readonly<Ref<boolean>>,
 ) {
   // The cover over an unsettled frame stays long enough to be seen as one, then fades.
   const covered = useHeld(() => !!(status.value.transitioning || status.value.layoutRestoring), 240)
@@ -26,7 +27,7 @@ export function useTerminalCover(
     (connected.value && (firstFrame.value || !!status.value.linkDoubt))
   const state = computed(() => {
     if (closed.value) return 'closed'
-    if (!kept.value) return 'unavailable'
+    if (!kept.value) return discovering?.value ? 'loading' : 'unavailable'
     if (elsewhere.value) return 'maximized'
     return !appShowing.value && loading() ? 'loading' : undefined
   })

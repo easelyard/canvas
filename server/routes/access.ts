@@ -18,6 +18,13 @@ export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   return next()
 }
 
+/** Interactive sessions only: personal access tokens cannot access these routes. */
+export const requireInteractiveSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!c.var.app.store.access.hasSession(c.var.session))
+    return c.json({ error: 'This token is read-only' }, 403)
+  return next()
+}
+
 export const requireFileBytes: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.req.header('content-type') !== 'application/octet-stream')
     return c.json({ error: 'File bytes required' }, 415)

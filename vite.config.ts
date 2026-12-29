@@ -175,7 +175,7 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: {
       output: {
-        comments: { legal: true },
+        comments: { legal: false },
         entryFileNames: 'assets/[name]-[hash:12].js',
         assetFileNames: (asset) =>
           asset.names.some((name) => name.endsWith('.css'))

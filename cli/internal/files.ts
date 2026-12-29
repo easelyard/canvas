@@ -27,15 +27,23 @@ export async function readFileTo(argument: string | undefined, output: NodeJS.Wr
     new Promise<void>((resolve, reject) =>
       output.write(bytes, (error) => (error ? reject(error) : resolve())),
     )
-  await write(JSON.stringify({ filename: basename(path), size: info.size }) + '\n')
-  for (let remaining = info.size, position = 0; remaining;) {
-    // A fresh buffer per chunk: a buffering consumer may hold the chunk after `write` returns.
-    const buffer = Buffer.allocUnsafe(Math.min(65536, remaining))
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
-    if (!bytesRead) throw new CanvasError('The file changed while reading')
-    await write(buffer.subarray(0, bytesRead))
-    remaining -= bytesRead
-    position += bytesRead
+  let headerWritten = false
+  try {
+    await write(JSON.stringify({ filename: basename(path), size: info.size }) + '\n')
+    headerWritten = true
+    for (let remaining = info.size, position = 0; remaining;) {
+      // A fresh buffer per chunk: a buffering consumer may hold the chunk after `write` returns.
+      const buffer = Buffer.allocUnsafe(Math.min(65536, remaining))
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
+      if (!bytesRead) throw new CanvasError('The file changed while reading')
+      await write(buffer.subarray(0, bytesRead))
+      remaining -= bytesRead
+      position += bytesRead
+    }
+  } catch (error) {
+    if (headerWritten && 'destroy' in output && typeof output.destroy === 'function')
+      output.destroy()
+    throw error
   }
 }
 

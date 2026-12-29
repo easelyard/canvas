@@ -123,16 +123,25 @@ export class Store extends EventEmitter {
    * it is a savepoint, whose commit takes effect only with the outer one's.
    */
   begin() {
+    if (this.closed) throw new Error('Store is closed')
     const nested = this.db.isTransaction
     this.db.exec(nested ? 'SAVEPOINT nested' : 'BEGIN IMMEDIATE')
     let open = true
     return {
       commit: () => {
+        if (!open) return
+        if (this.closed || !this.db.isTransaction) {
+          open = false
+          return
+        }
         this.db.exec(nested ? 'RELEASE nested' : 'COMMIT')
         open = false
       },
       [Symbol.dispose]: () => {
-        if (open) this.db.exec(nested ? 'ROLLBACK TO nested; RELEASE nested' : 'ROLLBACK')
+        if (!open) return
+        open = false
+        if (!this.closed && this.db.isTransaction)
+          this.db.exec(nested ? 'ROLLBACK TO nested; RELEASE nested' : 'ROLLBACK')
       },
     }
   }

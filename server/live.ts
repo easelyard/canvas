@@ -85,11 +85,18 @@ export interface LiveSocket {
   on(event: 'open' | 'close' | 'error', listener: (...args: unknown[]) => void): void
 }
 
-/** A producer socket is ws or wss, or nothing: a server cannot name another kind of address. */
-function streamSocket(value: string | undefined): string | undefined {
+/**
+ * A producer socket must stay on the server's own host and matching scheme (`https:` -> `wss:`,
+ * `http:` -> `ws:`): a server cannot redirect the producer socket elsewhere or downgrade TLS.
+ */
+function streamSocket(value: string | undefined, serverUrl: string): string | undefined {
   try {
+    const server = new URL(serverUrl)
+    const protocol =
+      server.protocol === 'https:' ? 'wss:' : server.protocol === 'http:' ? 'ws:' : undefined
+    if (!protocol) return undefined
     const url = new URL(value ?? '')
-    return url.protocol === 'ws:' || url.protocol === 'wss:' ? url.toString() : undefined
+    return url.protocol === protocol && url.host === server.host ? url.toString() : undefined
   } catch {
     return undefined
   }
@@ -345,7 +352,7 @@ export class LiveService {
     // Nothing is attached yet: a server that names an address Canvas cannot use is refused, and
     // the window closes itself as unwatched as before.
     const page = livePageUrl(answer.url),
-      socket = streamSocket(answer.ws_producer_url)
+      socket = streamSocket(answer.ws_producer_url, server.url)
     if (!page || !socket) throw new LiveError('live-refused')
     if (terminal.closed || !this.options.store.directory.find(terminalId))
       throw new LiveError('live-unavailable')
@@ -476,7 +483,7 @@ export class LiveService {
         )
       }
       if (!this.isCurrent(session)) return
-      const socket = streamSocket(answer.ws_producer_url)
+      const socket = streamSocket(answer.ws_producer_url, server.url)
       if (!socket) throw new Error('The server named a socket Canvas cannot use')
       session.runToken = answer.run_token
       session.wsUrl = socket

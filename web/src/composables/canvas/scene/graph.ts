@@ -34,6 +34,27 @@ import type { CanvasScene } from './scene.ts'
 
 type Translate = ReturnType<typeof useI18n>['t']
 
+export function resolveTerminalLabel(
+  found:
+    | { window?: { name?: string }; listing?: { name?: string }; space?: { name?: string } }
+    | undefined,
+  cachedName: string | undefined,
+  closed: boolean,
+  discovered: boolean,
+  t: Translate,
+) {
+  if (!found && !closed && !discovered) {
+    return {
+      name: cachedName || '',
+      subtitle: '',
+    }
+  }
+  return {
+    name: found?.window?.name || cachedName || t(closed ? 'app.closedWindow' : 'app.window'),
+    subtitle: `${found?.listing?.name || t('app.unknownConnection')} / ${found?.space?.name || t('app.space')}`,
+  }
+}
+
 function createNodeBuilders(scene: CanvasScene, t: Translate) {
   const { workspace, shell } = scene
 
@@ -42,13 +63,13 @@ function createNodeBuilders(scene: CanvasScene, t: Translate) {
     found: ReturnType<CanvasScene['workspace']['terminalFor']>,
     closed: boolean,
   ) {
-    return {
-      name:
-        found?.window?.name ||
-        cachedTerminalView(terminalId)?.name ||
-        t(closed ? 'app.closedWindow' : 'app.window'),
-      subtitle: `${found?.listing?.name || t('app.unknownConnection')} / ${found?.space?.name || t('app.space')}`,
-    }
+    return resolveTerminalLabel(
+      found,
+      cachedTerminalView(terminalId)?.name,
+      closed,
+      workspace.discovered,
+      t,
+    )
   }
 
   function terminalData(
@@ -446,6 +467,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       scene.route.canvasId,
       arrangement,
       () => workspace.topologyLoaded,
+      () => workspace.discovered,
       () => (scene.kind.value === 'overview' ? visibleOverview.value : workspace.topology),
       () => workspace.freshStatuses,
       () => (scene.custom.value ? scene.canvas.value?.nodes : workspace.windowSizes),

@@ -66,6 +66,15 @@ test('a token reads, and every route that writes refuses it', async (t) => {
     const reply = await request(token, method, path.replaceAll(/:\w+/gu, 'x'), {})
     assert.equal(reply.status, 403, `${method} ${path}`)
   }
+  for (const path of [
+    '/api/access-tokens',
+    '/api/live/servers',
+    '/api/live/servers/asciinema.org/authorization',
+    '/api/live/servers/asciinema.org/streams',
+  ]) {
+    const reply = await request(token, 'GET', path)
+    assert.equal(reply.status, 403, `GET ${path}`)
+  }
   assert(!store.access.hasSession(token), 'sockets and uploads take sessions only')
   assert.deepEqual(store.presence.list().length, 1, 'a token is no device')
 })

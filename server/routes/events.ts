@@ -23,12 +23,22 @@ function deviceChange(
   }
 }
 
+const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+
+function takeFirst(map: Map<string, string>): string | undefined {
+  const next = map.entries().next().value
+  if (!next) return undefined
+  map.delete(next[0])
+  return next[1]
+}
+
 export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   const { store, accounts, terminals, watchers } = c.var.app
   const session = c.var.session
   const encoder = new TextEncoder()
   let controller: ReadableStreamDefaultController<Uint8Array>
   let statePending = false
+  let accountPending = false
   // A slow browser is sent each notice as last raised, not every state it passed through.
   const notificationQueue = new Map<string, string>()
   let heartbeat: ReturnType<typeof setInterval> | undefined
@@ -51,33 +61,33 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     avatars = change.avatars
     return change.frame
   }
+  const enqueue = (frame: string) => {
+    if (closed) return false
+    try {
+      controller.enqueue(encoder.encode(frame))
+      return true
+    } catch {
+      close()
+      return false
+    }
+  }
   const flush = () => {
-    if (!closed && (controller.desiredSize ?? 0) > 0) {
-      let event: string | undefined
-      if (statePending) {
-        statePending = false
-        event = stateEvent()
-      }
-      if (!event) {
-        const raised = notificationQueue.entries().next().value
-        if (raised) {
-          notificationQueue.delete(raised[0])
-          event = raised[1]
-        }
-      }
-      if (!event) {
-        const next = listings.entries().next().value
-        if (next) {
-          listings.delete(next[0])
-          event = next[1]
-        }
-      }
+    if (closed || (controller.desiredSize ?? 0) <= 0) return
+    let event: string | undefined
+    if (statePending) {
+      statePending = false
+      event = stateEvent()
+    } else if (accountPending) {
+      accountPending = false
+      event = accountEvent()
+    } else {
+      event = takeFirst(notificationQueue) ?? takeFirst(listings)
       if (!event && devicesPending) {
         devicesPending = false
         event = deviceEvent()
       }
-      if (event) controller.enqueue(encoder.encode(event))
     }
+    if (event) enqueue(event)
   }
   const close = (unauthorized = false) => {
     if (closed) return
@@ -108,7 +118,8 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     }
     return true
   }
-  const stateEvent = () => `event: state\ndata: ${JSON.stringify(store.snapshot())}\n\n`
+  const stateEvent = () => sse('state', store.snapshot())
+  const accountEvent = () => sse('account', { username: accounts.account.username })
   const publish = () => {
     if (closed || !checkSession()) return
     // Keep only the latest snapshot when a browser is temporarily slow.
@@ -117,12 +128,9 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   }
   const stopped = () => close()
   const publishAccount = () => {
-    if (!closed && checkSession())
-      controller.enqueue(
-        encoder.encode(
-          `event: account\ndata: ${JSON.stringify({ username: accounts.account.username })}\n\n`,
-        ),
-      )
+    if (closed || !checkSession()) return
+    accountPending = true
+    flush()
   }
   const publishNotification = (notification: CanvasNotification) => {
     if (
@@ -132,15 +140,12 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     )
       return
     // One notice per subject: the newest state of a pane wins over what it passed through.
-    notificationQueue.set(
-      notificationKey(notification),
-      `event: notification\ndata: ${JSON.stringify(notification)}\n\n`,
-    )
+    notificationQueue.set(notificationKey(notification), sse('notification', notification))
     flush()
   }
   const publishListing = (listing: RuntimeSnapshot) => {
     if (closed || !checkSession()) return
-    listings.set(listing.id, `event: topology\ndata: ${JSON.stringify(listing)}\n\n`)
+    listings.set(listing.id, sse('topology', listing))
     flush()
   }
   const aborted = () => close()
@@ -159,12 +164,12 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
       }
       heartbeat = setInterval(() => {
         if (!closed && checkSession() && (controller.desiredSize ?? 0) > 0)
-          controller.enqueue(encoder.encode(': keepalive\n\n'))
+          enqueue(': keepalive\n\n')
       }, 15_000)
       heartbeat.unref()
       // State and the page key arrive together before any topology replay or live updates.
       if (!checkSession()) return
-      controller.enqueue(encoder.encode(stateEvent() + deviceEvent()))
+      if (!enqueue(stateEvent() + deviceEvent())) return
       listed = watchers.changes.subscribe(publishListing)
       for (const listing of watchers.current()) publishListing(listing)
       if (!closed) viewing = watchers.view()

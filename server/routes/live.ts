@@ -3,7 +3,7 @@
 // credential for the server stays here, and the page its owner visits to claim it is all it sees.
 import { z } from 'zod'
 import { Hono } from 'hono'
-import { validateTerminalParams } from './access.ts'
+import { requireInteractiveSession, validateTerminalParams } from './access.ts'
 import { LiveApiError } from '../live-api.ts'
 import type { AppEnv } from './context.ts'
 
@@ -23,6 +23,7 @@ const actionSchema = z.discriminatedUnion('action', [
 ])
 
 export const liveApi = new Hono<AppEnv>()
+  .use('/api/live/*', requireInteractiveSession)
   .get('/api/live/servers', (c) => {
     const { live } = c.var.app
     return c.json({ servers: live.servers() })

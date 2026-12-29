@@ -86,7 +86,10 @@ const settingsOpen = ref(false)
 const mounted = useMountedTerminal(host, () => data, settings)
 const { status, terminal, connected, closed, kept, elsewhere, touchKeyboard, app, appShowing } =
   mounted
-const { covered, firstFrame, state } = useTerminalCover(mounted, data)
+const discovering = computed(
+  () => !closed.value && !kept.value && !data.runtimeOffline && !scene.workspace.discovered,
+)
+const { covered, firstFrame, state } = useTerminalCover(mounted, data, discovering)
 const paneShown = useRequestedPane(id, mounted)
 const captured = useCapturedApp(data.terminalId, mounted)
 const panels = useTerminalPanels(() => data, mounted)
@@ -235,7 +238,7 @@ function keepKeyboard(event: PointerEvent) {
     :class="[
       {
         'terminal-transition': covered,
-        unavailable: !closed && !kept,
+        unavailable: !closed && !kept && !discovering,
         recorded: canRecord && recording.kind.value !== 'idle',
         'terminal-mobile': data.mobile,
         closed,
@@ -262,7 +265,9 @@ function keepKeyboard(event: PointerEvent) {
     :data-terminal-theme="terminalMode"
     :data-runtime-id="data.runtimeId"
     :data-terminal-id="data.terminalId"
-    :data-connection-status="closed ? 'closed' : kept ? status.status : 'unavailable'"
+    :data-connection-status="
+      closed ? 'closed' : kept ? status.status : discovering ? 'connecting' : 'unavailable'
+    "
     :data-presentation="
       elsewhere || (!data.focus && scene.pip.holds(id))
         ? 'paused'
@@ -275,7 +280,7 @@ function keepKeyboard(event: PointerEvent) {
     :data-content-mode="appShowing ? 'app' : 'terminal'"
     :data-input-focused="inputFocused"
     :style="{ '--program-color': statusColor(frameStatus) }"
-    :aria-label="`${label} · ${data.subtitle}`"
+    :aria-label="data.subtitle ? `${label} · ${data.subtitle}` : label || t('common.loading')"
     @preview-open="openPreview"
     @resize-start="terminal?.setResizing(true)"
     @resize-end="terminal?.setResizing(false)"
@@ -284,14 +289,18 @@ function keepKeyboard(event: PointerEvent) {
       <PaneIndicators
         :panes="data.panes"
         :status="data.status"
-        :available="kept"
-        :connection="closed ? 'closed' : status.status"
+        :available="kept || discovering"
+        :connection="closed ? 'closed' : discovering ? 'connecting' : status.status"
         :error="status.error"
         :read-only="status.readOnly"
         :fresh="data.statusFresh && !data.runtimeOffline"
         :masked="muted"
       />
+      <span v-if="discovering && !data.name" class="terminal-name flex items-center">
+        <USkeleton class="skeleton-raised h-3.5 w-24 max-w-full" />
+      </span>
       <WindowTitle
+        v-else
         class="terminal-name"
         :window="data"
         :pane-id="status.focusedPaneId"

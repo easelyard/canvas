@@ -4,6 +4,7 @@ import { readStateEvents } from './state-stream.ts'
 /** The server sends a keepalive every 15 s: two missed and the stream is taken for stuck. */
 const STATE_STREAM_SILENCE_MS = 35_000
 const STATE_STREAM_RETRY_MS = 2000
+const STATE_STREAM_MAX_RETRY_MS = 30_000
 
 export interface StateEventHandlers {
   /** A stream began; everything is about to be sent again. */
@@ -34,7 +35,9 @@ export interface StateSubscriptionTransport {
   onUnauthorized(): void
   silenceMs?: number
   retryMs?: number
+  maxRetryMs?: number
   now?: () => number
+  random?: () => number
 }
 
 function dispatchStateEvent(
@@ -70,14 +73,24 @@ export function createStateSubscription(
 ): StateSubscription {
   const silenceMs = transport.silenceMs ?? STATE_STREAM_SILENCE_MS
   const retryMs = transport.retryMs ?? STATE_STREAM_RETRY_MS
+  const maxRetryMs = transport.maxRetryMs ?? STATE_STREAM_MAX_RETRY_MS
   const now = transport.now ?? Date.now
+  const random = transport.random ?? Math.random
   let closed = false
   let unauthorized = false
   let phase: 'connecting' | 'live' | 'waiting' | 'closed' = 'waiting'
   let attempt = 0
+  let failures = 0
   let lastEventAt = 0
   let active: AbortController | undefined
   let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+  const nextRetryDelay = () => {
+    const ceiling = Math.min(maxRetryMs, retryMs * 2 ** Math.min(failures, 30))
+    failures++
+    const factor = 0.5 + Math.min(1, Math.max(0, random())) * 0.5
+    return Math.round(ceiling * factor)
+  }
 
   const activeAttempt = (generation: number) =>
     attempt === generation && !closed && !unauthorized && transport.isCurrent()
@@ -111,6 +124,7 @@ export function createStateSubscription(
       }
       if (!response.ok || !response.body) throw new Error('State stream unavailable')
       phase = 'live'
+      failures = 0
       markAlive()
       await receive.connected()
       if (!activeAttempt(generation) || controller.signal.aborted) {
@@ -145,7 +159,7 @@ export function createStateSubscription(
     phase = 'waiting'
     receive.disconnected()
     receive.failed?.(failure ?? new Error('State stream closed'))
-    retryTimer = setTimeout(() => void connect(), retryMs)
+    retryTimer = setTimeout(() => void connect(), nextRetryDelay())
   }
 
   void connect()
@@ -171,6 +185,7 @@ export function createStateSubscription(
       }
       clearTimeout(retryTimer)
       retryTimer = undefined
+      failures = 0
       void connect()
       return false
     },
