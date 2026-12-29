@@ -33,7 +33,6 @@ function layoutGestures(
   selected: Ref<string>,
 ) {
   const { workspace, edits, nodes } = scene
-  const zoom = () => scene.flow.viewport.value.zoom
   /** The canvas a drag or resize is in progress on; shared updates wait for it to end. */
   let gesture = ''
   /** The last pointer event of the drag in progress. */
@@ -86,7 +85,7 @@ function layoutGestures(
       height: Math.max(...rects.map((rect) => rect.y + rect.height)) - y,
     }
     const peers = cards.filter(({ id }) => !moving.has(id)).map(nodeBounds)
-    const snapped = snapCardPosition(group, peers, zoom())
+    const snapped = snapCardPosition(group, peers)
     for (const move of moves)
       move.position = {
         x: move.position!.x + snapped.x - x,
@@ -136,7 +135,6 @@ function layoutGestures(
           origin,
           current,
           nodes.all.value.map(nodeBounds),
-          zoom(),
           minimumCardSize(nodes.find(origin.id)?.type),
         )
       : current)

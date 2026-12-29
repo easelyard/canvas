@@ -67,13 +67,6 @@ export function useAutomationEditToasts() {
     toast.remove(entry.id)
   }
 
-  function expire(entry: Shown) {
-    if (shown.get(entry.key) !== entry) return
-    clearTimeout(entry.timer)
-    shown.delete(entry.key)
-    toast.remove(entry.id)
-  }
-
   async function close(entry: Shown) {
     if (shown.get(entry.key) !== entry) return
     dismissed.set(entry.key, entry.edit.changedAt!)
@@ -84,7 +77,7 @@ export function useAutomationEditToasts() {
   async function undo(entry: Shown) {
     if (entry.busy || shown.get(entry.key) !== entry) return
     if (performance.now() >= entry.deadline) {
-      expire(entry)
+      forget(entry)
       return
     }
     const changedAt = entry.edit.changedAt
@@ -104,7 +97,7 @@ export function useAutomationEditToasts() {
     }
     entry.busy = false
     if (performance.now() < entry.deadline) toast.update(entry.id, options(entry))
-    else expire(entry)
+    else forget(entry)
   }
 
   guardToasts('automation-edit', (item) =>
@@ -138,7 +131,7 @@ export function useAutomationEditToasts() {
             deadline: performance.now() + remaining,
           }
           shown.set(key, created)
-          created.timer = setTimeout(() => expire(created), remaining)
+          created.timer = setTimeout(() => forget(created), remaining)
           toast.add({ ...options(created), id: created.id })
           continue
         }
@@ -152,7 +145,7 @@ export function useAutomationEditToasts() {
           entry.busy = false
           entry.duration = remaining
           entry.deadline = performance.now() + remaining
-          entry.timer = setTimeout(() => expire(entry), remaining)
+          entry.timer = setTimeout(() => forget(entry), remaining)
         }
         toast.update(entry.id, options(entry))
       }

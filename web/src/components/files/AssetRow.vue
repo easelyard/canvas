@@ -37,7 +37,7 @@ const place = computed(() => assets.place(asset))
 const menuOpen = ref(false)
 const menu = computed<DropdownMenuItem[][]>(() => {
   const items = assetMenuItems(asset)
-  const canvases = workspace.canvases.map((canvas) => ({
+  const canvases = workspace.orderedCanvases.map((canvas) => ({
     label: canvas.name,
     // It lands where any card joining a canvas does: below what it holds.
     onSelect: () =>

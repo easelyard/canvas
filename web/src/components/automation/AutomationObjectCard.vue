@@ -6,6 +6,7 @@ import SegmentedControl from '../SegmentedControl.vue'
 import type { AutomationSessionView } from '../../../../shared/automation'
 import type { AutomationObject } from '../../utils/automation/automation-objects'
 import {
+  inheritedLevel,
   levels,
   objectIcons,
   saveLevel,
@@ -48,6 +49,9 @@ const editable = computed(
   () => !session.ended && (!item.terminal || !!scene.workspace.terminalFor(item.id)),
 )
 const level = computed(() => selectedLevel(session, item))
+const inherited = computed(() =>
+  level.value === 'default' ? inheritedLevel(session, item.kind) : undefined,
+)
 const choices = computed(() => [
   ...levels(session, item.kind),
   ...(level.value === 'custom'
@@ -103,6 +107,7 @@ async function change(value: string) {
       <SegmentedControl
         :model-value="level"
         :items="choices"
+        :inherited="inherited"
         :inert="changing || undefined"
         :label="t('automation.terminalAccess')"
         @update:model-value="change"

@@ -8,7 +8,7 @@ import { confirmAction } from '../dialogs.ts'
 import { notify } from '../notify.ts'
 import { retryTerminal } from '../terminal/terminals.ts'
 import { editBackground, editCanvasName } from '../workspace/dialogs.ts'
-import { useDnd } from '../workspace/dnd.ts'
+import { useDoNotDisturb } from '../workspace/do-not-disturb.ts'
 import { useOverviewMenu } from './overview-menu.ts'
 import type { CanvasScene } from './scene/scene.ts'
 
@@ -100,7 +100,7 @@ function headerItems({
 export function useCanvasMenu(scene: CanvasScene) {
   const { workspace, edits, shell, view, route } = scene
   const { t } = useI18n()
-  const dnd = useDnd()
+  const doNotDisturb = useDoNotDisturb()
   const arranging = useAutomationEdit('canvas', () => route.canvasId.value)
   const overviewItems = useOverviewMenu()
 
@@ -198,8 +198,11 @@ export function useCanvasMenu(scene: CanvasScene) {
       ],
       [
         // Each canvas keeps its own quiet, system canvases included.
-        toggle(t('app.doNotDisturb'), 'i-lucide-bell-off', dnd.canvasMuted(id), (checked) =>
-          dnd.setCanvas(id, checked),
+        toggle(
+          t('app.doNotDisturb'),
+          'i-lucide-bell-off',
+          doNotDisturb.canvasMuted(id),
+          (checked) => doNotDisturb.setCanvas(id, checked),
         ),
         toggle(t('app.minimap'), 'i-lucide-map', view.minimap, (checked) => {
           view.minimap = checked

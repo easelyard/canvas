@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { terminalMuted } from './dnd.ts'
+import { terminalMuted } from './do-not-disturb.ts'
 
 test('a terminal is quieted by its setting, every canvas showing it, or an agent holding it', () => {
   const muted = (windowMuted: boolean, canvases: string[], quiet: string[], held = false) =>

@@ -56,6 +56,21 @@ test('the database file and its WAL are private to the user', (t) => {
   reopened.close()
 })
 
+test('a fresh database records schema version 1, reopens cleanly, and refuses newer schemas', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'canvas-state-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'canvas.db')
+  const first = new Store(path)
+  assert.equal(first.db.prepare('PRAGMA user_version').get()?.user_version, 1)
+  first.updateSettings({ devices: { historyHours: 10 } })
+  first.close()
+  const reopened = new Store(path)
+  assert.equal(reopened.settings().devices.historyHours, 10)
+  reopened.db.exec('PRAGMA user_version = 9999')
+  reopened.close()
+  assert.throws(() => new Store(path), /schema 9999/u)
+})
+
 test('a second store on the same database refuses to start', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-state-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

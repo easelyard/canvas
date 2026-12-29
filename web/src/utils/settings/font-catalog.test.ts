@@ -35,7 +35,7 @@ test('Maple slices declare their ranges and the Normal entry selects its design 
   for (const face of maple.faces) assert(css.includes(`unicode-range:${face.unicodeRange};`))
   assert.deepEqual(
     maple.faces.map((face) => face.onDemand ?? false),
-    maple.faces.map((_, index) => index % 3 !== 0),
+    maple.faces.map((face) => !face.file.endsWith('-text.woff2')),
     'only the text slice of each style is loaded before content renders',
   )
   assert.equal(

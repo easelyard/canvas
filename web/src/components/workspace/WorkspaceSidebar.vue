@@ -10,7 +10,7 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import AccountMenu from '../instances/AccountMenu.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
 import type { Canvas, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
-import { useDnd } from '../../composables/workspace/dnd'
+import { useDoNotDisturb } from '../../composables/workspace/do-not-disturb'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
 import { runtimeIndicator } from '../../utils/workspace/canvas-status'
 import { connectionAddress, runtimeKind } from '../../utils/connections/connection-display'
@@ -74,19 +74,20 @@ const pages = computed(() => {
 const { workspaceInert } = scene.focus
 
 /** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */
-const dnd = useDnd()
+const doNotDisturb = useDoNotDisturb()
 function agentsOf(canvas?: Canvas, topology = workspace.topology) {
   return canvasAgents(
     canvas,
     topology,
     view.order,
-    (terminalId) => workspace.muted(terminalId) || (!!canvas && dnd.canvasMuted(canvas.id)),
+    (terminalId) =>
+      workspace.muted(terminalId) || (!!canvas && doNotDisturb.canvasMuted(canvas.id)),
   )
 }
 /** The working set's own quiet hides its agents' statuses; the terminals' cards stay real. */
 function workingSetAgents() {
   const entries = workspace.workingSetEntries
-  return dnd.canvasMuted('working-set')
+  return doNotDisturb.canvasMuted('working-set')
     ? entries.map((agent) => ({ ...agent, status: 'unknown' as const }))
     : entries
 }

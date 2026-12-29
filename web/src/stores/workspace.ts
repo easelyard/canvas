@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toRaw, type Ref, type ShallowRef } from 'vue'
+import { computed, ref, shallowRef, toRaw } from 'vue'
 import { dequal } from 'dequal/lite'
 import { defineStore } from 'pinia'
 import {
@@ -16,7 +16,7 @@ import { runtimeIdentity } from '../../../shared/connection-endpoint.ts'
 import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
 import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status.ts'
-import { terminalMuted } from '../utils/workspace/dnd.ts'
+import { terminalMuted } from '../utils/workspace/do-not-disturb.ts'
 import {
   mergeLiveTopology,
   newerListings,
@@ -25,7 +25,7 @@ import {
 import { RetryDelay } from '../utils/workspace/retry-delay.ts'
 import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order.ts'
 import { workingSet } from '../utils/workspace/working-set.ts'
-import { useDnd } from '../composables/workspace/dnd.ts'
+import { useDoNotDisturb } from '../composables/workspace/do-not-disturb.ts'
 import { retainBackgrounds } from '../composables/workspace/backgrounds.ts'
 import { applyComposers } from '../composables/terminal/composers.ts'
 import { liveTerminalMetadata } from '../composables/terminal/terminal-metadata.ts'
@@ -48,7 +48,7 @@ import { useEditsStore } from './edits.ts'
 import { useSessionStore } from './session.ts'
 import { useViewStore } from './view.ts'
 
-function workspaceCore() {
+function workspaceCore(onReorderSync: () => Promise<void>) {
   /** The latest complete server snapshot; undefined until the first one arrives. */
   const state = shallowRef<SharedState>()
   const devices = shallowRef<DeviceSummary[]>([])
@@ -81,7 +81,6 @@ function workspaceCore() {
   }))
 
   const listedTopology = ref<RuntimeSnapshot[]>([])
-  const hook = { sync: async (): Promise<void> => {} }
   const { order: sidebarOrder, remember: rememberSidebarOrder } = useSidebarOrder(
     () => state.value?.navigationOrder,
     apiRevision,
@@ -92,7 +91,7 @@ function workspaceCore() {
         { method: 'PATCH', body: JSON.stringify({ ids }) },
         context,
       )
-      if (isCurrentApi(context)) await hook.sync()
+      if (isCurrentApi(context)) await onReorderSync()
     },
     notify.error,
   )
@@ -128,7 +127,6 @@ function workspaceCore() {
     refreshing,
     pageVisible,
     freshStatuses,
-    hook,
   }
 }
 type WorkspaceCore = ReturnType<typeof workspaceCore>
@@ -258,9 +256,7 @@ function workspaceReading(core: WorkspaceCore) {
     pending,
     discovered,
     allWindows,
-    canvasesByWindow,
     placedWindows,
-    terminals,
     terminalFor,
     windowSize,
     canvasName,
@@ -273,16 +269,16 @@ function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
   const { state, canvases } = core
   const { topology, discovered } = reading
   /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
-  const dnd = useDnd()
+  const doNotDisturb = useDoNotDisturb()
   const held = computed(
     () => new Set((state.value?.automation.takeovers ?? []).map((item) => item.terminalId)),
   )
   /** One rule everywhere: manual Do not disturb, canvas Do not disturb, or an agent holding it. */
   const muted = (terminalId: string) =>
     terminalMuted({
-      windowMuted: dnd.windowMuted(terminalId),
+      windowMuted: doNotDisturb.windowMuted(terminalId),
       canvases: reading.windowCanvases(terminalId).map((canvas) => canvas.id),
-      canvasMuted: dnd.canvasMuted,
+      canvasMuted: doNotDisturb.canvasMuted,
       held: held.value.has(terminalId),
     })
   const indicators = computed(() => {
@@ -292,7 +288,7 @@ function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
       canvases.value,
       topology.value,
       (node) => assets || node.type !== 'asset',
-      { window: muted, canvas: dnd.canvasMuted },
+      { window: muted, canvas: doNotDisturb.canvasMuted },
     )
   })
   // Recent settled windows age out of the working set without any other change.
@@ -312,13 +308,11 @@ function workspaceLive(core: WorkspaceCore, reading: WorkspaceReading) {
     return previous?.size === ids.size && dequal([...previous], [...ids]) ? previous : ids
   })
   const workingSetIndicator = computed(() =>
-    agentIndicator(workingSetEntries.value, dnd.canvasMuted('working-set')),
+    agentIndicator(workingSetEntries.value, doNotDisturb.canvasMuted('working-set')),
   )
   return {
-    dnd,
     muted,
     indicators,
-    windowReads,
     workingSetEntries,
     workingSetIds,
     workingSetIndicator,
@@ -420,16 +414,11 @@ function createListingRetry(refresh: (silent?: boolean) => Promise<void>) {
   }
 }
 
-function createTopologyReader(deps: {
-  state: ShallowRef<SharedState | undefined>
-  configuration: { readonly value: Pick<SharedState, 'connections' | 'runtimes'> }
-  topologyLoaded: Ref<boolean>
-  topologyFresh: Ref<boolean>
-  loadFailure: ShallowRef<unknown>
-  refreshing: Ref<boolean>
-  list: (incoming: readonly RuntimeSnapshot[]) => void
-  undiscovered: () => unknown[]
-}) {
+function createTopologyReader(
+  core: WorkspaceCore,
+  reading: WorkspaceReading,
+  list: (incoming: readonly RuntimeSnapshot[]) => void,
+) {
   let request: Promise<void> | undefined
   let readAgain = false
   const { retryListing, settleListing } = createListingRetry((silent) => refresh(silent))
@@ -440,24 +429,24 @@ function createTopologyReader(deps: {
   ) {
     try {
       const body = await api<{ runtimes: RuntimeSnapshot[] }>('/api/topology')
-      if (requested !== deps.configuration.value) return
-      deps.topologyLoaded.value = true
-      deps.loadFailure.value = undefined
+      if (requested !== core.configuration.value) return
+      core.topologyLoaded.value = true
+      core.loadFailure.value = undefined
       settleListing()
-      deps.list(body.runtimes)
+      list(body.runtimes)
     } catch (reason) {
       if (isCurrentApi(context)) {
-        deps.topologyFresh.value = false
+        core.topologyFresh.value = false
         retryListing()
-        if (!deps.topologyLoaded.value || deps.undiscovered().length)
-          deps.loadFailure.value = reason
+        if (!core.topologyLoaded.value || reading.undiscoveredRuntimes.value.length)
+          core.loadFailure.value = reason
         else if (!silent) notify.error(reason)
       }
     } finally {
       if (isCurrentApi(context)) {
-        deps.refreshing.value = false
+        core.refreshing.value = false
         request = undefined
-        const again = readAgain || requested !== deps.configuration.value
+        const again = readAgain || requested !== core.configuration.value
         readAgain = false
         if (again) void refresh(true)
       }
@@ -472,9 +461,9 @@ function createTopologyReader(deps: {
       await request
       return refresh()
     }
-    if (!deps.state.value) return
-    deps.refreshing.value = !silent
-    request = read(silent, apiContext(), deps.configuration.value)
+    if (!core.state.value) return
+    core.refreshing.value = !silent
+    request = read(silent, apiContext(), core.configuration.value)
     return request
   }
   function cancel() {
@@ -485,18 +474,16 @@ function createTopologyReader(deps: {
   return { refresh, cancel }
 }
 
-function subscribeWorkspace(deps: {
-  session: ReturnType<typeof useSessionStore>
-  resetDevices: () => void
-  listedTopology: Ref<RuntimeSnapshot[]>
-  devices: ShallowRef<DeviceSummary[]>
-  pageKey: Ref<string>
-  topologyFresh: Ref<boolean>
-  apply: (snapshot: SharedState) => void
-  list: (incoming: readonly RuntimeSnapshot[]) => void
-  notified: { trigger: (value: unknown) => void }
-}) {
-  deps.resetDevices()
+function subscribeWorkspace(
+  core: WorkspaceCore,
+  handlers: {
+    apply: (snapshot: SharedState) => void
+    list: (incoming: readonly RuntimeSnapshot[]) => void
+    notified: { trigger: (value: unknown) => void }
+  },
+) {
+  const session = useSessionStore()
+  core.resetDevices()
   // Activation or sign-in has just checked the session; only a reconnected stream checks again.
   let checked = true
   return subscribeState({
@@ -504,31 +491,31 @@ function subscribeWorkspace(deps: {
     // may also be another version, which decides whether the workspace stays.
     async connected() {
       if (checked) checked = false
-      else await deps.session.verifySession()
-      deps.listedTopology.value = deps.listedTopology.value.map((listing) => ({
+      else await session.verifySession()
+      core.listedTopology.value = core.listedTopology.value.map((listing) => ({
         ...listing,
         readAt: 0,
       }))
     },
     disconnected() {
       checked = false
-      deps.pageKey.value = ''
-      deps.topologyFresh.value = false
+      core.pageKey.value = ''
+      core.topologyFresh.value = false
     },
     devices(event) {
       // A stream repeats a bitmap only when it changes.
-      const avatars = new Map(deps.devices.value.map(({ id, avatar }) => [id, avatar]))
-      deps.devices.value = event.devices.map((item) =>
+      const avatars = new Map(core.devices.value.map(({ id, avatar }) => [id, avatar]))
+      core.devices.value = event.devices.map((item) =>
         item.avatar ? item : { ...item, avatar: avatars.get(item.id) ?? '' },
       )
-      deps.pageKey.value = event.pageKey
+      core.pageKey.value = event.pageKey
     },
-    state: (snapshot) => deps.apply(snapshot as SharedState),
-    topology: (listing) => deps.list([listing as RuntimeSnapshot]),
+    state: (snapshot) => handlers.apply(snapshot as SharedState),
+    topology: (listing) => handlers.list([listing as RuntimeSnapshot]),
     account(name) {
-      deps.session.username = name
+      session.username = name
     },
-    notification: (event) => void deps.notified.trigger(event),
+    notification: (event) => void handlers.notified.trigger(event),
   })
 }
 
@@ -555,9 +542,6 @@ function watchPageReturn(refresh: (silent?: boolean) => Promise<void>) {
 function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
   const {
     state,
-    devices,
-    pageKey,
-    resetDevices,
     configuration,
     connections,
     runtimes,
@@ -568,8 +552,6 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
     topologyFresh,
     topologyLoaded,
     loadFailure,
-    refreshing,
-    hook,
   } = core
   const { undiscoveredRuntimes } = reading
 
@@ -625,7 +607,6 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
     if (state.value !== previous && state.value?.instanceId !== snapshot.instanceId) return
     apply(snapshot)
   }
-  hook.sync = sync
 
   /** Takes what the server listed, pushed or asked for, unless a later read of it is here. */
   function list(incoming: readonly RuntimeSnapshot[]) {
@@ -646,16 +627,7 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
     }
   }
 
-  const topology = createTopologyReader({
-    state,
-    configuration,
-    topologyLoaded,
-    topologyFresh,
-    loadFailure,
-    refreshing,
-    list,
-    undiscovered: () => undiscoveredRuntimes.value,
-  })
+  const topology = createTopologyReader(core, reading, list)
   const refresh = topology.refresh
   /** After a change the server made on request: take its snapshot, then rediscover windows. */
   async function reload() {
@@ -664,17 +636,7 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
   }
   function listen() {
     stateEvents?.close()
-    stateEvents = subscribeWorkspace({
-      session: useSessionStore(),
-      resetDevices,
-      listedTopology,
-      devices,
-      pageKey,
-      topologyFresh,
-      apply,
-      list,
-      notified,
-    })
+    stateEvents = subscribeWorkspace(core, { apply, list, notified })
   }
   async function load() {
     const context = apiContext()
@@ -702,69 +664,16 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
     topology.cancel()
     clearWorkspace(core)
   }
-  return {
-    onNotification: notified.on,
-    apply,
-    sync,
-    refresh,
-    reload,
-    listen,
-    load,
-    reset,
-  }
+  return { onNotification: notified.on, apply, sync, refresh, reload, load, reset }
 }
 
 /** The signed-in instance's shared state and the native windows discovered behind it. */
 export const useWorkspaceStore = defineStore('workspace', () => {
-  const core = workspaceCore()
+  const core = workspaceCore(() => actions.sync())
   const reading = workspaceReading(core)
   const live = workspaceLive(core, reading)
   const actions = workspaceActions(core, reading)
-  return {
-    state: core.state,
-    devices: core.devices,
-    pageKey: core.pageKey,
-    connections: core.connections,
-    runtimes: core.runtimes,
-    canvases: core.canvases,
-    notes: reading.notes,
-    noteById: reading.noteById,
-    windowSizes: core.windowSizes,
-    settings: core.settings,
-    allowedTransports: core.allowedTransports,
-    transportAllowed: core.transportAllowed,
-    systemBackgrounds: core.systemBackgrounds,
-    listedTopology: core.listedTopology,
-    topology: reading.topology,
-    orderedConnections: reading.orderedConnections,
-    orderedCanvases: reading.orderedCanvases,
-    rememberSidebarOrder: core.rememberSidebarOrder,
-    topologyLoaded: core.topologyLoaded,
-    loadFailure: core.loadFailure,
-    refreshing: core.refreshing,
-    pageVisible: core.pageVisible,
-    freshStatuses: core.freshStatuses,
-    undiscoveredRuntimes: reading.undiscoveredRuntimes,
-    pending: reading.pending,
-    discovered: reading.discovered,
-    allWindows: reading.allWindows,
-    placedWindows: reading.placedWindows,
-    connectionGroups: reading.connectionGroups,
-    muted: live.muted,
-    indicators: live.indicators,
-    workingSetEntries: live.workingSetEntries,
-    workingSetIds: live.workingSetIds,
-    workingSetIndicator: live.workingSetIndicator,
-    windowSize: reading.windowSize,
-    terminalFor: reading.terminalFor,
-    windowCanvases: reading.windowCanvases,
-    canvasName: reading.canvasName,
-    onNotification: actions.onNotification,
-    apply: actions.apply,
-    sync: actions.sync,
-    refresh: actions.refresh,
-    reload: actions.reload,
-    load: actions.load,
-    reset: actions.reset,
-  }
+  const { resetDevices, configuration, unplacedNotes, sidebarOrder, topologyFresh, ...publicCore } =
+    core
+  return { ...publicCore, ...reading, ...live, ...actions }
 })

@@ -32,6 +32,12 @@ import type { CanvasScene } from './scene.ts'
 
 type FrameArea = { width: number; height: number }
 
+interface CameraState {
+  pending?: { animate: boolean; waiting: boolean }
+  frame?: CanvasFrame
+  resizeFrame: number
+}
+
 /** Two viewports that would put the camera in the same place, within a hundredth of a pixel. */
 function sameView(a: Viewport, b: Viewport) {
   return (
@@ -39,6 +45,14 @@ function sameView(a: Viewport, b: Viewport) {
   )
 }
 
+/**
+ * Where the canvas is looking: restoring a view, following the user, and fitting cards.
+ *
+ * The interface scale enlarges everything, the canvas with it: a canvas at 100 % shows its cards at
+ * the size the rest of the interface has. The camera and every address therefore count in interface
+ * pixels, while Vue Flow draws and reports pointers in screen pixels. The two meet in `view` and
+ * `setView` alone.
+ */
 function cameraCore(scene: CanvasScene) {
   const { workspace, flow } = scene
   const { setViewport, getViewport } = flow
@@ -121,6 +135,7 @@ function cameraCore(scene: CanvasScene) {
     centre,
   }
 }
+type CameraCore = ReturnType<typeof cameraCore>
 
 function useFitControl(scene: CanvasScene) {
   const { find } = scene.nodes
@@ -182,224 +197,121 @@ function useFitControl(scene: CanvasScene) {
   })
   return { toolbar, fittedCard, navigationFit, fitTarget, fitsCard, clearFit, preserveFitTarget }
 }
+type FitControl = ReturnType<typeof useFitControl>
 
-async function moveCameraOn(
-  scene: CanvasScene,
-  camera: {
-    centre: (node: GraphNode, animate?: boolean) => Promise<boolean>
-    panTo: (viewport: Viewport, animate?: boolean) => Promise<boolean>
-    navigationFit: { value: string | undefined }
-  },
-  target: CanvasTarget,
-  node: GraphNode | undefined,
-  area: FrameArea,
-  animate: boolean,
-): Promise<boolean> {
-  const { centre, panTo, navigationFit } = camera
-  if (target.page && node) {
-    scene.paging.showWindow(node)
-    return (await scene.paging.fit(animate, false)) ?? false
+function useCameraPersistence(scene: CanvasScene, core: CameraCore, onResume: () => void) {
+  const { workspace, shell, session, flow } = scene
+  const state: CameraState = { resizeFrame: 0 }
+
+  function location(): CanvasLocation {
+    const instance = activeInstance.value.id,
+      canvas = scene.route.canvasId.value
+    // An empty canvas has no framing to restore when its first cards arrive.
+    if (scene.custom.value && !scene.canvas.value?.nodes.length) return { instance, canvas }
+    const area = scene.paging.frame(),
+      page = scene.paging.current.value
+    const viewport =
+      area && scene.paging.active.value && page ? pageViewport(page, area) : core.view()
+    // A maximized card hides the canvas; the address keeps the camera it had.
+    const camera =
+      area && !scene.focus.maximized.value
+        ? cameraFromViewport(viewport, area)
+        : scene.route.current()?.camera
+    return {
+      instance,
+      canvas,
+      ...(camera ? { camera } : {}),
+      ...(scene.kind.value === 'overview' && scene.paging.active.value
+        ? { view: 'paged' as const }
+        : {}),
+      ...(scene.paging.active.value && page ? { page: page.id } : {}),
+    }
   }
-  if (node) {
-    if (scene.paging.active.value) scene.paging.reset()
-    if (!(await centre(node, animate))) return false
-    navigationFit.value = node.id
-    return true
+
+  function save(remember?: boolean) {
+    if (state.pending || core.animating() || !session.authenticated || !workspace.topologyLoaded)
+      return
+    if (scene.focus.maximized.value) return scene.route.save(location(), remember)
+    const next = canvasFrame(scene.surface.value)
+    // A phone's layout width changed (rotation, keyboard): re-centre before saving.
+    if (
+      shell.mobile &&
+      (!next || (state.frame && Math.abs(state.frame.layoutWidth - next.layoutWidth) >= 1))
+    ) {
+      queueResize()
+      return
+    }
+    if (next) state.frame = next
+    return scene.route.save(location(), remember)
   }
-  if (target.region) return panTo(pageViewport(target.region, area, 0), animate)
-  return false
+
+  function settled(request: CanvasRequest | undefined) {
+    state.pending = undefined
+    state.frame = canvasFrame(scene.surface.value)
+    scene.route.restored(request, location())
+  }
+
+  function queueResize() {
+    cancelAnimationFrame(state.resizeFrame)
+    state.resizeFrame = requestAnimationFrame(() => {
+      if (state.pending) return onResume()
+      if (scene.paging.active.value) {
+        void scene.paging.fit()
+        return
+      }
+      if (!shell.mobile || scene.focus.maximized.value) return
+      const next = canvasFrame(scene.surface.value)
+      if (!next) return
+      const previous = state.frame
+      state.frame = next
+      const viewport = flow.getViewport()
+      const centred = preserveCanvasCenter(viewport, previous, next)
+      if (centred === viewport) return
+      const id = scene.route.canvasId.value
+      void core.setScreenView(centred).then(() => {
+        if (id === scene.route.canvasId.value && !scene.focus.maximized.value) save()
+      })
+    })
+  }
+
+  useResizeObserver(scene.surface, queueResize)
+  useEventListener(window, 'resize', queueResize)
+  useEventListener(window, 'beforeunload', () => save())
+  // The view at the moment the tab is hidden is the one to come back to.
+  useEventListener(document, 'visibilitychange', () => save(document.hidden || undefined))
+  watch(
+    () => shell.viewport,
+    () => void nextTick(queueResize),
+  )
+  // An address means the same view at every interface scale, so it says what to show at a new one.
+  watch(uiZoom, async () => {
+    const camera = scene.route.current()?.camera
+    await nextTick()
+    if (scene.paging.active.value) return queueResize()
+    const area = scene.paging.frame()
+    const viewport = camera && area && viewportFromCamera(camera, area)
+    if (viewport) void core.panTo(viewport, false)
+  })
+  watchDebounced(flow.getViewport, () => save(), { debounce: 160 })
+  watch(
+    () => shell.fullscreen,
+    async () => {
+      shell.sidebarOpen = false
+      await nextTick()
+      state.frame = canvasFrame(scene.surface.value)
+    },
+  )
+
+  return { state, location, save, settled, queueResize, restoring: () => !!state.pending }
 }
+type CameraPersistence = ReturnType<typeof useCameraPersistence>
 
-async function locateOn(
-  scene: CanvasScene,
-  locate: {
-    find: CanvasScene['nodes']['find']
-    t: ReturnType<typeof useI18n>['t']
-    clearFit: () => void
-    resetGesture: () => void
-    moveCamera: (
-      target: CanvasTarget,
-      node: GraphNode | undefined,
-      area: FrameArea,
-      animate: boolean,
-    ) => Promise<boolean>
-    panTo: (viewport: Viewport, animate?: boolean) => Promise<boolean>
-    landed: (id?: string) => void
-    view: () => Viewport
-  },
-  target: CanvasTarget,
-  animate: boolean,
-) {
-  const { find, t, clearFit, resetGesture, moveCamera, landed, view } = locate
-  clearFit()
-  resetGesture()
-  const area = scene.paging.frame()
-  if (!area || scene.focus.maximized.value) return false
-  const id = target.fitNodeId ?? target.page
-  const node = find(id)
-  if (id && !node) {
-    notify.info(t(id.startsWith('runtime:') ? 'app.runtimeNotVisible' : 'app.cardNotVisible'))
-    return false
-  }
-  if (!(await moveCamera(target, node, area, animate))) return false
-  const { x, y, zoom } = view()
-  const seen = {
-    x: -x / zoom,
-    y: -y / zoom,
-    width: area.width / zoom,
-    height: area.height / zoom,
-  }
-  const card = find(target.frameId)
-  const visible = card && scene.flow.isNodeIntersecting(nodeBounds(card), seen) ? card : undefined
-  landed(visible ? visible.id : node && isCard(node) ? node.id : '')
-  if (visible && !scene.shell.mobile)
-    scene.surface.value
-      ?.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(visible.id)}"]`)
-      // Marked as keyboard focus is, however the user asked to follow the device here.
-      ?.focus({ preventScroll: true, focusVisible: true })
-  return true
-}
-
-function locationOf(scene: CanvasScene, view: () => Viewport): CanvasLocation {
-  const instance = activeInstance.value.id,
-    canvas = scene.route.canvasId.value
-  // An empty canvas has no framing to restore when its first cards arrive.
-  if (scene.custom.value && !scene.canvas.value?.nodes.length) return { instance, canvas }
-  const area = scene.paging.frame(),
-    page = scene.paging.current.value
-  const viewport = area && scene.paging.active.value && page ? pageViewport(page, area) : view()
-  // A maximized card hides the canvas; the address keeps the camera it had.
-  const camera =
-    area && !scene.focus.maximized.value
-      ? cameraFromViewport(viewport, area)
-      : scene.route.current()?.camera
-  return {
-    instance,
-    canvas,
-    ...(camera ? { camera } : {}),
-    ...(scene.kind.value === 'overview' && scene.paging.active.value
-      ? { view: 'paged' as const }
-      : {}),
-    ...(scene.paging.active.value && page ? { page: page.id } : {}),
-  }
-}
-
-async function restoreCanvasView(
-  scene: CanvasScene,
-  input: {
-    request: CanvasRequest | undefined
-    instance: string
-    id: string
-    area: FrameArea
-    animate: boolean
-    panTo: (viewport: Viewport, animate?: boolean) => Promise<boolean>
-    fitAll: (animate?: boolean) => Promise<boolean>
-  },
-) {
-  const { request, instance, id, area, animate, panTo, fitAll } = input
-  const own = scene.route.current()
-  const saved = request
-    ? request.location
-    : own && !!own.view === scene.paging.overviewPaged.value
-      ? own
-      : scene.paging.active.value
-        ? recallCanvasLocation(localStorage, instance, id)
-        : recallFreeCanvasLocation(localStorage, instance, id)
-  if (request && saved) scene.paging.overviewPaged.value = saved.view === 'paged'
-  if (scene.paging.active.value) {
-    if (request && saved)
-      scene.paging.select(restoreCanvasPage(saved, scene.paging.pages.value, area))
-    await scene.paging.fit(animate, false)
-  } else {
-    const viewport = saved?.camera && viewportFromCamera(saved.camera, area)
-    if (viewport) await panTo(viewport, animate)
-    else await fitAll(animate)
-  }
-}
-
-async function restoreTargetOn(
-  scene: CanvasScene,
-  input: {
-    find: CanvasScene['nodes']['find']
-    locate: (target: CanvasTarget, animate?: boolean) => Promise<boolean>
-    settled: (request: CanvasRequest | undefined) => void
-    request: CanvasRequest | undefined
-    id: string
-    animate: boolean
-    current: () => boolean
-  },
-): Promise<boolean> {
-  const { find, locate, settled, request, id, animate, current } = input
-  const revealed = scene.reveal.target(id, false)
-  if (request && !!(request.fitNodeId || request.region || request.page)) {
-    await locate(request, animate)
-    if (current()) settled(request)
-    return true
-  }
-  if (revealed && find(revealed.terminalId)) {
-    settled(request)
-    void scene.reveal.show(animate)
-    return true
-  }
-  return false
-}
-
-async function restoreSavedOn(
-  scene: CanvasScene,
-  input: {
-    restoreView: (
-      request: CanvasRequest | undefined,
-      instance: string,
-      id: string,
-      area: FrameArea,
-      animate: boolean,
-    ) => Promise<void>
-    settled: (request: CanvasRequest | undefined) => void
-    animating: () => boolean
-    request: CanvasRequest | undefined
-    instance: string
-    id: string
-    area: FrameArea
-    animate: boolean
-    current: () => boolean
-  },
-) {
-  const { restoreView, settled, animating, request, instance, id, area, animate, current } = input
-  await restoreView(request, instance, id, area, animate)
-  if (!current()) return
-  settled(request)
-  if (animate && !animating()) scene.presence.activity('', true)
-  void scene.reveal.show()
-}
-
-/**
- * Where the canvas is looking: restoring a view, following the user, and fitting cards.
- *
- * The interface scale enlarges everything, the canvas with it: a canvas at 100 % shows its cards at
- * the size the rest of the interface has. The camera and every address therefore count in interface
- * pixels, while Vue Flow draws and reports pointers in screen pixels. The two meet in `view` and
- * `setView` alone.
- */
-interface CameraState {
-  pending?: { animate: boolean; waiting: boolean }
-  frame?: CanvasFrame
-  resizeFrame: number
-}
-
-function watchAgentLayout(
-  scene: CanvasScene,
-  deps: {
-    fitTarget: { readonly value: GraphNode | undefined }
-    view: () => Viewport
-    panTo: (viewport: Viewport, animate?: boolean) => Promise<boolean>
-    centre: (node: GraphNode) => Promise<boolean>
-  },
-) {
-  const { fitTarget, view, panTo, centre } = deps
+function watchCameraTargets(scene: CanvasScene, core: CameraCore, fitControl: FitControl) {
+  const { find } = scene.nodes
   // Keep the focused card under the user's eyes during an agent layout commit.
   watch(
     () => {
-      const target = fitTarget.value
+      const target = fitControl.fitTarget.value
       if (!target || !scene.custom.value || scene.paging.active.value) return
       const id = scene.route.canvasId.value
       if (!scene.workspace.state?.automation.edits?.some((e) => e.kind === 'canvas' && e.id === id))
@@ -407,486 +319,335 @@ function watchAgentLayout(
       return nodeBounds(target)
     },
     (current, prior) => {
-      const target = fitTarget.value
+      const target = fitControl.fitTarget.value
       if (!current || !target || !prior || prior.id !== current.id || scene.layout.gesturing())
         return
       if (current.width !== prior.width || current.height !== prior.height) {
-        void centre(target)
+        void core.centre(target)
       } else if (current.x !== prior.x || current.y !== prior.y) {
-        const { x, y, zoom } = view()
-        void panTo(
-          {
-            x: x + (prior.x - current.x) * zoom,
-            y: y + (prior.y - current.y) * zoom,
-            zoom,
-          },
+        const { x, y, zoom } = core.view()
+        void core.panTo(
+          { x: x + (prior.x - current.x) * zoom, y: y + (prior.y - current.y) * zoom, zoom },
           false,
         )
       }
     },
     { flush: 'post' },
   )
-}
-
-function watchFitted(
-  scene: CanvasScene,
-  deps: {
-    find: CanvasScene['nodes']['find']
-    navigationFit: { value: string | undefined }
-    panTo: (viewport: Viewport, animate?: boolean) => Promise<boolean>
-  },
-) {
-  const { find, navigationFit, panTo } = deps
   // Keep a fitted card aligned when the terminal's first native grid settles.
   watch(
     () => {
-      const node = find(navigationFit.value)
+      const node = find(fitControl.navigationFit.value)
       return node && nodeBounds(node)
     },
     (rect, old) => {
       if (!rect || !old || scene.focus.maximized.value || scene.paging.active.value) return
       if (dequal(rect, old)) return
       const area = scene.paging.frame()
-      if (area) void panTo(pageViewport(rect, area), false)
+      if (area) void core.panTo(pageViewport(rect, area), false)
     },
     { flush: 'post' },
   )
 }
 
-function saveCamera(
+function useCameraActions(
   scene: CanvasScene,
-  state: CameraState,
-  deps: { animating: () => boolean; location: () => CanvasLocation; queueResize: () => void },
-  remember?: boolean,
+  core: CameraCore,
+  fitControl: FitControl,
+  save: (remember?: boolean) => void,
+  resetGesture: () => void,
 ) {
-  const { workspace, shell, session } = scene
-  if (state.pending || deps.animating() || !session.authenticated || !workspace.topologyLoaded)
-    return
-  if (scene.focus.maximized.value) {
-    return scene.route.save(deps.location(), remember)
-  }
-  const next = canvasFrame(scene.surface.value)
-  // A phone's layout width changed (rotation, keyboard): re-centre before saving.
-  if (
-    shell.mobile &&
-    (!next || (state.frame && Math.abs(state.frame.layoutWidth - next.layoutWidth) >= 1))
-  ) {
-    deps.queueResize()
-    return
-  }
-  if (next) state.frame = next
-  return scene.route.save(deps.location(), remember)
-}
-
-function settledCamera(
-  scene: CanvasScene,
-  state: CameraState,
-  location: () => CanvasLocation,
-  request: CanvasRequest | undefined,
-) {
-  state.pending = undefined
-  state.frame = canvasFrame(scene.surface.value)
-  scene.route.restored(request, location())
-}
-
-async function restoreCamera(
-  scene: CanvasScene,
-  state: CameraState,
-  deps: {
-    find: CanvasScene['nodes']['find']
-    ready: { readonly value: boolean }
-    clearFit: () => void
-    settled: (request: CanvasRequest | undefined) => void
-    restoreTarget: (
-      request: CanvasRequest | undefined,
-      id: string,
-      animate: boolean,
-      current: () => boolean,
-    ) => Promise<boolean>
-    restoreSaved: (
-      request: CanvasRequest | undefined,
-      instance: string,
-      id: string,
-      area: FrameArea,
-      animate: boolean,
-      current: () => boolean,
-    ) => Promise<void>
-  },
-  animate: boolean,
-) {
-  const { workspace, session, flow } = scene
-  const { find, ready, clearFit, settled, restoreTarget, restoreSaved } = deps
-  clearFit()
-  const request = scene.route.request.value
-  if (!session.authenticated || !workspace.topologyLoaded) return
-  const id = scene.route.canvasId.value,
-    instance = activeInstance.value.id
-  const attempt = { animate, waiting: false }
-  state.pending = attempt
-  const current = () =>
-    state.pending === attempt &&
-    request === scene.route.request.value &&
-    id === scene.route.canvasId.value &&
-    instance === activeInstance.value.id
-  await nextTick()
-  if (!current()) return
-  const area = scene.paging.frame()
-  const anchor = request?.anchor
-  const anchored = anchor && find(anchor.terminalId)
-  // A shared terminal already has a position. Align it before the first paint.
-  if (anchor && anchored && area && flow.viewportInitialized.value) {
-    await flow.setViewport(anchoredViewport(anchor, anchored.position))
-    if (!current()) return
-  }
-  if (anchor && !anchored) scene.reveal.cancelJump()
-  if (!scene.nodes.all.value.length) return settled(request)
-  if (!area || !ready.value) {
-    attempt.waiting = true
-    return
-  }
-  if (anchored) {
-    settled(request)
-    scene.reveal.finishJump(anchored)
-    return
-  }
-  if (await restoreTarget(request, id, animate, current)) return
-  await restoreSaved(request, instance, id, area, animate, current)
-}
-
-function queueResizeCamera(
-  scene: CanvasScene,
-  state: CameraState,
-  deps: {
-    resume: () => void
-    preserve: typeof preserveCanvasCenter
-    setScreenView: (viewport: Viewport) => Promise<boolean>
-    save: () => void
-  },
-) {
-  const { shell, flow } = scene
-  cancelAnimationFrame(state.resizeFrame)
-  state.resizeFrame = requestAnimationFrame(() => {
-    if (state.pending) return deps.resume()
-    if (scene.paging.active.value) {
-      void scene.paging.fit()
-      return
-    }
-    if (!shell.mobile || scene.focus.maximized.value) return
-    const next = canvasFrame(scene.surface.value)
-    if (!next) return
-    const previous = state.frame
-    state.frame = next
-    const viewport = flow.getViewport()
-    const centred = deps.preserve(viewport, previous, next)
-    if (centred === viewport) return
-    const id = scene.route.canvasId.value
-    void deps.setScreenView(centred).then(() => {
-      if (id === scene.route.canvasId.value && !scene.focus.maximized.value) deps.save()
-    })
-  })
-}
-
-function watchCameraFrame(
-  scene: CanvasScene,
-  deps: {
-    queueResize: () => void
-    save: (remember?: boolean) => void
-    panTo: (viewport: Viewport, animate?: boolean) => Promise<boolean>
-    onFullscreen: (next: CanvasFrame | undefined) => void
-  },
-) {
-  const { shell, flow } = scene
-  useResizeObserver(scene.surface, deps.queueResize)
-  useEventListener(window, 'resize', deps.queueResize)
-  useEventListener(window, 'beforeunload', () => deps.save())
-  // The view at the moment the tab is hidden is the one to come back to.
-  useEventListener(document, 'visibilitychange', () => deps.save(document.hidden || undefined))
-  watch(
-    () => shell.viewport,
-    () => void nextTick(deps.queueResize),
-  )
-  // An address means the same view at every interface scale, so it says what to show at a new one.
-  watch(uiZoom, async () => {
-    const camera = scene.route.current()?.camera
-    await nextTick()
-    if (scene.paging.active.value) return deps.queueResize()
-    const area = scene.paging.frame()
-    const viewport = camera && area && viewportFromCamera(camera, area)
-    if (viewport) void deps.panTo(viewport, false)
-  })
-  watchDebounced(flow.getViewport, () => deps.save(), { debounce: 160 })
-  watch(
-    () => shell.fullscreen,
-    async () => {
-      shell.sidebarOpen = false
-      await nextTick()
-      deps.onFullscreen(canvasFrame(scene.surface.value))
-    },
-  )
-}
-
-function manipulateCamera(scene: CanvasScene, halt: () => void, clearFit: () => void) {
-  halt()
-  clearFit()
-  scene.presence.navigate()
-}
-
-function landedOn(scene: CanvasScene, save: () => void, id: string) {
-  void save()
-  scene.presence.activity(id, true)
-}
-
-async function zoomBy(
-  clearFit: () => void,
-  move: (
-    apply: (options: ViewportHelperFunctionOptions) => Promise<boolean>,
-    ms: number,
-  ) => Promise<boolean>,
-  landed: (id?: string) => void,
-  step: (options: ViewportHelperFunctionOptions) => Promise<boolean>,
-) {
-  clearFit()
-  if (await move(step, 150)) landed()
-}
-
-async function fitCard(
-  scene: CanvasScene,
-  deps: {
-    navigationFit: { value: string | undefined }
-    fitsCard: { readonly value: boolean }
-    fitTarget: { readonly value: GraphNode | undefined }
-    fittedCard: { value: boolean }
-    centre: (node: GraphNode, animate?: boolean) => Promise<boolean>
-    fitAll: (animate?: boolean) => Promise<boolean>
-    landed: (id?: string) => void
-  },
-) {
-  const { navigationFit, fitsCard, fitTarget, fittedCard, centre, fitAll, landed } = deps
-  if (!scene.nodes.all.value.length) return
-  navigationFit.value = undefined
-  const target = fitsCard.value && fitTarget.value
-  fittedCard.value = !!target
-  if (target ? await centre(target, true) : await fitAll()) landed(target ? target.id : '')
-}
-
-async function resetZoom(
-  scene: CanvasScene,
-  deps: {
-    nodes: CanvasScene['nodes']['all']
-    view: () => Viewport
-    clearFit: () => void
-    panTo: (viewport: Viewport, animate?: boolean) => Promise<boolean>
-    landed: (id?: string) => void
-  },
-) {
-  const { nodes, view, clearFit, panTo, landed } = deps
-  if (!nodes.value.length) return
-  clearFit()
-  const area = scene.paging.frame()
-  if (!area) return
-  const viewport = view()
-  const x = (area.width / 2 - viewport.x) / viewport.zoom
-  const y = (area.height / 2 - viewport.y) / viewport.zoom
-  if (await panTo({ x: area.width / 2 - x, y: area.height / 2 - y, zoom: 1 }, true)) landed()
-}
-
-/** Whether the camera already places a card exactly where showing it would: centred at 100 % or at fit zoom, on its page. */
-function cardInPlace(scene: CanvasScene, view: () => Viewport, id: string) {
-  const node = scene.nodes.find(id)
-  if (!node || !isCard(node) || scene.focus.maximized.value) return false
-  const area = scene.paging.frame()
-  if (!area) return false
-  if (scene.paging.active.value) {
-    const page = scene.paging.pages.value.find((candidate) => candidate.id === id)
-    return (
-      !!page && scene.paging.current.value?.id === id && sameView(view(), pageViewport(page, area))
-    )
-  }
-  return sameView(view(), pageViewport(nodeBounds(node), area))
-}
-
-async function showCard(
-  scene: CanvasScene,
-  locate: (target: CanvasTarget, animate?: boolean) => Promise<boolean>,
-  view: () => Viewport,
-  node: GraphNode,
-  animate: boolean,
-) {
-  if (!isCard(node) || scene.focus.maximized.value) return false
-  // Already where showing it would put it: keep the camera and any typing focus.
-  if (cardInPlace(scene, view, node.id)) {
-    scene.windows.cancelReveal()
-    return true
-  }
-  scene.focus.clearContent()
-  scene.windows.cancelReveal()
-  // Blurring can remove a focus-exempt terminal from a filtered overview.
-  const canvas = scene.route.canvasId.value
-  await nextTick()
-  if (canvas !== scene.route.canvasId.value) return false
-  return locate(scene.paging.active.value ? { page: node.id } : { fitNodeId: node.id }, animate)
-}
-
-export function useCanvasCamera(scene: CanvasScene) {
-  const { flow } = scene
   const { t } = useI18n()
-  const { zoomIn, zoomOut } = flow
   const { all: nodes, find } = scene.nodes
-  const state: CameraState = { resizeFrame: 0 }
-  const { view, zoomLimits, ready, halt, move, animating, panTo, setScreenView, fitAll, centre } =
-    cameraCore(scene)
-  onScopeDispose(halt)
-  const { toolbar, fittedCard, navigationFit, fitTarget, fitsCard, clearFit, preserveFitTarget } =
-    useFitControl(scene)
+  const { zoomIn, zoomOut } = scene.flow
 
-  const manipulate = () => manipulateCamera(scene, halt, clearFit)
-  watchAgentLayout(scene, { fitTarget, view, panTo, centre })
-  const location = (): CanvasLocation => locationOf(scene, view)
-  function save(remember?: boolean) {
-    return saveCamera(scene, state, { animating, location, queueResize }, remember)
+  function manipulate() {
+    core.halt()
+    fitControl.clearFit()
+    scene.presence.navigate()
   }
-  function settled(request: CanvasRequest | undefined) {
-    settledCamera(scene, state, location, request)
+  function landed(id = '') {
+    void save()
+    scene.presence.activity(id, true)
   }
-  const landed = (id = '') => landedOn(scene, save, id)
-  function fit() {
-    return fitCard(scene, {
-      navigationFit,
-      fitsCard,
-      fitTarget,
-      fittedCard,
-      centre,
-      fitAll,
-      landed,
-    })
+  async function zoom(step: typeof zoomIn) {
+    fitControl.clearFit()
+    if (await core.move(step, 150)) landed()
+  }
+  async function fit() {
+    if (!nodes.value.length) return
+    fitControl.navigationFit.value = undefined
+    const target = fitControl.fitsCard.value && fitControl.fitTarget.value
+    fitControl.fittedCard.value = !!target
+    if (target ? await core.centre(target, true) : await core.fitAll())
+      landed(target ? target.id : '')
   }
   /** Return to 100 % around the point at the centre of the view. */
-  function actualSize() {
-    return resetZoom(scene, { nodes, view, clearFit, panTo, landed })
+  async function actualSize() {
+    if (!nodes.value.length) return
+    fitControl.clearFit()
+    const area = scene.paging.frame()
+    if (!area) return
+    const viewport = core.view()
+    const x = (area.width / 2 - viewport.x) / viewport.zoom
+    const y = (area.height / 2 - viewport.y) / viewport.zoom
+    if (await core.panTo({ x: area.width / 2 - x, y: area.height / 2 - y, zoom: 1 }, true)) landed()
   }
-  const zoom = (step: typeof zoomIn) => zoomBy(clearFit, move, landed, step)
   // A page targets a terminal, a free camera targets a node or a world-space region.
   // Only an explicit device handoff may focus the frame. Never activate its contents.
-  function moveCamera(
+  async function moveCamera(
     target: CanvasTarget,
     node: GraphNode | undefined,
     area: FrameArea,
     animate: boolean,
-  ) {
-    return moveCameraOn(scene, { centre, panTo, navigationFit }, target, node, area, animate)
+  ): Promise<boolean> {
+    if (target.page && node) {
+      scene.paging.showWindow(node)
+      return (await scene.paging.fit(animate, false)) ?? false
+    }
+    if (node) {
+      if (scene.paging.active.value) scene.paging.reset()
+      if (!(await core.centre(node, animate))) return false
+      fitControl.navigationFit.value = node.id
+      return true
+    }
+    return target.region ? core.panTo(pageViewport(target.region, area, 0), animate) : false
   }
   async function locate(target: CanvasTarget, animate = true) {
-    return locateOn(
-      scene,
-      { find, t, clearFit, resetGesture, moveCamera, panTo, landed, view },
-      target,
-      animate,
-    )
+    fitControl.clearFit()
+    resetGesture()
+    const area = scene.paging.frame()
+    if (!area || scene.focus.maximized.value) return false
+    const id = target.fitNodeId ?? target.page
+    const node = find(id)
+    if (id && !node) {
+      notify.info(t(id.startsWith('runtime:') ? 'app.runtimeNotVisible' : 'app.cardNotVisible'))
+      return false
+    }
+    if (!(await moveCamera(target, node, area, animate))) return false
+    const { x, y, zoom: scale } = core.view()
+    const seen = {
+      x: -x / scale,
+      y: -y / scale,
+      width: area.width / scale,
+      height: area.height / scale,
+    }
+    const card = find(target.frameId)
+    const visible = card && scene.flow.isNodeIntersecting(nodeBounds(card), seen) ? card : undefined
+    landed(visible ? visible.id : node && isCard(node) ? node.id : '')
+    if (visible && !scene.shell.mobile)
+      scene.surface.value
+        ?.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(visible.id)}"]`)
+        // Marked as keyboard focus is, however the user asked to follow the device here.
+        ?.focus({ preventScroll: true, focusVisible: true })
+    return true
   }
-  function show(node: GraphNode, animate = true) {
-    return showCard(scene, locate, view, node, animate)
+  /** Whether the camera already places a card exactly where showing it would: centred at 100 % or at fit zoom, on its page. */
+  function inPlace(id: string) {
+    const node = find(id)
+    if (!node || !isCard(node) || scene.focus.maximized.value) return false
+    const area = scene.paging.frame()
+    if (!area) return false
+    if (scene.paging.active.value) {
+      const page = scene.paging.pages.value.find((candidate) => candidate.id === id)
+      return (
+        !!page &&
+        scene.paging.current.value?.id === id &&
+        sameView(core.view(), pageViewport(page, area))
+      )
+    }
+    return sameView(core.view(), pageViewport(nodeBounds(node), area))
   }
-  const inPlace = (id: string) => cardInPlace(scene, view, id)
-  watchFitted(scene, { find, navigationFit, panTo })
-  const restoreView = (
-    request: CanvasRequest | undefined,
-    instance: string,
-    id: string,
-    area: FrameArea,
-    animate: boolean,
-  ) => restoreCanvasView(scene, { request, instance, id, area, animate, panTo, fitAll })
-  /** Place the camera where the request or the revealed terminal says; false when neither does. */
-  const restoreTarget = (
-    request: CanvasRequest | undefined,
-    id: string,
-    animate: boolean,
-    current: () => boolean,
-  ) => restoreTargetOn(scene, { find, locate, settled, request, id, animate, current })
-  const restoreSaved = (
-    request: CanvasRequest | undefined,
-    instance: string,
-    id: string,
-    area: FrameArea,
-    animate: boolean,
-    current: () => boolean,
-  ) =>
-    restoreSavedOn(scene, {
-      restoreView,
-      settled,
-      animating,
-      request,
-      instance,
-      id,
-      area,
-      animate,
-      current,
-    })
-  /** Apply the open request, or this canvas's remembered view, once it can be drawn. */
-  function restore(animate = false) {
-    return restoreCamera(
-      scene,
-      state,
-      { find, ready, clearFit, settled, restoreTarget, restoreSaved },
-      animate,
-    )
+  async function show(node: GraphNode, animate = true) {
+    if (!isCard(node) || scene.focus.maximized.value) return false
+    // Already where showing it would put it: keep the camera and any typing focus.
+    if (inPlace(node.id)) {
+      scene.windows.cancelReveal()
+      return true
+    }
+    scene.focus.clearContent()
+    scene.windows.cancelReveal()
+    // Blurring can remove a focus-exempt terminal from a filtered overview.
+    const canvas = scene.route.canvasId.value
+    await nextTick()
+    if (canvas !== scene.route.canvasId.value) return false
+    return locate(scene.paging.active.value ? { page: node.id } : { fitNodeId: node.id }, animate)
   }
-  // Both a newly measurable surface and an empty graph can end the wait.
-  function resume() {
-    if (state.pending?.waiting && ready.value) void restore(state.pending.animate)
-  }
-  watch(ready, resume, { flush: 'post' })
-  /** The first card mounts the graph even when the route has not changed. */
-  function mounted() {
-    if (!state.pending) void restore()
-  }
-  function queueResize() {
-    queueResizeCamera(scene, state, { resume, preserve: preserveCanvasCenter, setScreenView, save })
-  }
-  const navigation = useCanvasNavigation(scene)
-  const resetGesture = navigation.resetPagingFeedback
-  watchCameraFrame(scene, {
-    queueResize,
-    save,
-    panTo,
-    onFullscreen: (next) => {
-      state.frame = next
-    },
-  })
 
   return {
-    view,
-    setScreenView,
-    zoomLimits,
-    navigation,
-    toolbar,
-    fitsCard,
-    preserveFitTarget,
-    clearFit,
-    fit,
-    actualSize,
-    fitAll,
-    panTo,
     manipulate,
     landed,
+    fit,
+    actualSize,
     locate,
     zoomIn: () => zoom(zoomIn),
     zoomOut: () => zoom(zoomOut),
     show,
     inPlace,
+  }
+}
+
+function useCameraRestore(
+  scene: CanvasScene,
+  core: CameraCore,
+  fitControl: FitControl,
+  persist: CameraPersistence,
+  locate: (target: CanvasTarget, animate?: boolean) => Promise<boolean>,
+) {
+  const { workspace, session, flow } = scene
+  const { find } = scene.nodes
+  const { state, settled } = persist
+
+  async function restoreView(
+    request: CanvasRequest | undefined,
+    instance: string,
+    id: string,
+    area: FrameArea,
+    animate: boolean,
+  ) {
+    const own = scene.route.current()
+    const saved = request
+      ? request.location
+      : own && !!own.view === scene.paging.overviewPaged.value
+        ? own
+        : scene.paging.active.value
+          ? recallCanvasLocation(localStorage, instance, id)
+          : recallFreeCanvasLocation(localStorage, instance, id)
+    if (request && saved) scene.paging.overviewPaged.value = saved.view === 'paged'
+    if (scene.paging.active.value) {
+      if (request && saved)
+        scene.paging.select(restoreCanvasPage(saved, scene.paging.pages.value, area))
+      await scene.paging.fit(animate, false)
+    } else {
+      const viewport = saved?.camera && viewportFromCamera(saved.camera, area)
+      if (viewport) await core.panTo(viewport, animate)
+      else await core.fitAll(animate)
+    }
+  }
+
+  async function restoreTarget(
+    request: CanvasRequest | undefined,
+    id: string,
+    animate: boolean,
+    current: () => boolean,
+  ) {
+    if (request && !!(request.fitNodeId || request.region || request.page)) {
+      await locate(request, animate)
+      if (current()) settled(request)
+      return true
+    }
+    const revealed = scene.reveal.target(id, false)
+    if (revealed && find(revealed.terminalId)) {
+      settled(request)
+      void scene.reveal.show(animate)
+      return true
+    }
+    return false
+  }
+
+  async function alignAnchor(
+    request: CanvasRequest | undefined,
+    area: FrameArea | undefined,
+    current: () => boolean,
+  ) {
+    const anchor = request?.anchor
+    const anchored = anchor && find(anchor.terminalId)
+    // A shared terminal already has a position. Align it before the first paint.
+    if (anchor && anchored && area && flow.viewportInitialized.value) {
+      await flow.setViewport(anchoredViewport(anchor, anchored.position))
+      if (!current()) return 'aborted' as const
+    }
+    if (anchor && !anchored) scene.reveal.cancelJump()
+    return anchored
+  }
+
+  /** Apply the open request, or this canvas's remembered view, once it can be drawn. */
+  async function restore(animate = false) {
+    fitControl.clearFit()
+    const request = scene.route.request.value
+    if (!session.authenticated || !workspace.topologyLoaded) return
+    const id = scene.route.canvasId.value,
+      instance = activeInstance.value.id
+    const attempt = { animate, waiting: false }
+    state.pending = attempt
+    const current = () =>
+      state.pending === attempt &&
+      request === scene.route.request.value &&
+      id === scene.route.canvasId.value &&
+      instance === activeInstance.value.id
+    await nextTick()
+    if (!current()) return
+    const area = scene.paging.frame()
+    const anchored = await alignAnchor(request, area, current)
+    if (anchored === 'aborted') return
+    if (!scene.nodes.all.value.length) return settled(request)
+    if (!area || !core.ready.value) {
+      attempt.waiting = true
+      return
+    }
+    if (anchored) {
+      settled(request)
+      scene.reveal.finishJump(anchored)
+      return
+    }
+    if (await restoreTarget(request, id, animate, current)) return
+    await restoreView(request, instance, id, area, animate)
+    if (!current()) return
+    settled(request)
+    if (animate && !core.animating()) scene.presence.activity('', true)
+    void scene.reveal.show()
+  }
+
+  // Both a newly measurable surface and an empty graph can end the wait.
+  function resume() {
+    if (state.pending?.waiting && core.ready.value) void restore(state.pending.animate)
+  }
+  watch(core.ready, resume, { flush: 'post' })
+  /** The first card mounts the graph even when the route has not changed. */
+  function mounted() {
+    if (!state.pending) void restore()
+  }
+
+  return { restore, resume, mounted }
+}
+
+export function useCanvasCamera(scene: CanvasScene) {
+  const core = cameraCore(scene)
+  onScopeDispose(core.halt)
+  const fitControl = useFitControl(scene)
+  const navigation = useCanvasNavigation(scene)
+  const resetGesture = navigation.resetPagingFeedback
+  const persist = useCameraPersistence(scene, core, () => restoration.resume())
+  const actions = useCameraActions(scene, core, fitControl, persist.save, resetGesture)
+  watchCameraTargets(scene, core, fitControl)
+  const restoration = useCameraRestore(scene, core, fitControl, persist, actions.locate)
+
+  return {
+    view: core.view,
+    setScreenView: core.setScreenView,
+    zoomLimits: core.zoomLimits,
+    navigation,
+    toolbar: fitControl.toolbar,
+    fitsCard: fitControl.fitsCard,
+    preserveFitTarget: fitControl.preserveFitTarget,
+    clearFit: fitControl.clearFit,
+    fitAll: core.fitAll,
+    panTo: core.panTo,
+    ...actions,
     /** Any user input ends a navigation fit; the camera is theirs again. */
     release() {
-      navigationFit.value = undefined
+      fitControl.navigationFit.value = undefined
     },
     resetGesture,
-    location,
-    save,
-    restore,
-    mounted,
-    queueResize,
+    location: persist.location,
+    save: persist.save,
+    restore: restoration.restore,
+    mounted: restoration.mounted,
+    queueResize: persist.queueResize,
     /** Whether the first camera of this canvas is still being applied. */
-    restoring: () => !!state.pending,
+    restoring: persist.restoring,
     /** Stop a camera animation before its graph is replaced. */
-    halt,
+    halt: core.halt,
   }
 }
 export type CanvasCamera = ReturnType<typeof useCanvasCamera>

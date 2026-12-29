@@ -22,8 +22,8 @@ const membership = useMembership(scene)
 <template>
   <UModal :title="t('app.canvases')" :ui="{ content: '[--dialog-width:28rem]' }">
     <template #body>
-      <ul v-if="workspace.canvases.length" class="membership-list">
-        <li v-for="canvas in workspace.canvases" :key="canvas.id">
+      <ul v-if="workspace.orderedCanvases.length" class="membership-list">
+        <li v-for="canvas in workspace.orderedCanvases" :key="canvas.id">
           <UCheckbox
             :model-value="membership.member(target, canvas)"
             :label="canvas.name"

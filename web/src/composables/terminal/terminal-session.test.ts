@@ -10,20 +10,21 @@ import {
   type Session,
 } from './terminal-session.ts'
 
-const called: string[] = []
-const session = (terminalId: string, runtimeId = 'one') =>
-  ({
+const session = (terminalId: string, runtimeId = 'one', called?: string[]) => {
+  const record = (name: string) => () => called?.push(name)
+  return {
     target: { runtimeId, terminalId },
     lastName: 'shell',
-    surface: { remove: () => called.push('surface') },
-    uploads: { clear: () => called.push('uploads') },
-    touch: { dispose: () => called.push('touch') },
-    touchpad: { dispose: () => called.push('touchpad') },
-    mouse: { dispose: () => called.push('mouse') },
-    reconnect: { pause: () => called.push('reconnect') },
-    clipboard: { dispose: () => called.push('clipboard') },
-    painter: { dispose: () => called.push('painter') },
-  }) as unknown as Session
+    surface: { remove: record('surface') },
+    uploads: { clear: record('uploads') },
+    touch: { dispose: record('touch') },
+    touchpad: { dispose: record('touchpad') },
+    mouse: { dispose: record('mouse') },
+    reconnect: { pause: record('reconnect') },
+    clipboard: { dispose: record('clipboard') },
+    painter: { dispose: record('painter') },
+  } as unknown as Session
+}
 
 test('a closed terminal keeps its name for its card until a new one takes its place', (t) => {
   t.after(() => {
@@ -56,8 +57,8 @@ test('connections that changed or are gone forget the names of closed terminals'
 })
 
 test('disposing a session releases its screen, devices and connection', () => {
-  called.length = 0
-  const one = session('terminal-2')
+  const called: string[] = []
+  const one = session('terminal-2', 'one', called)
   one.fileRead = new AbortController()
   one.host = {} as HTMLElement
   disposeSession(one)

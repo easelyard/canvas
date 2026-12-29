@@ -2,11 +2,11 @@
 // anything. Presentation masks the status; agent-status notifications and the bell are held back
 // while the terminal is quieted. Other notifications are not this setting's.
 
-export interface DndState {
+export interface DoNotDisturbState {
   windows: Record<string, true>
   canvases: Record<string, true>
 }
-export type DndStore = Record<string, DndState>
+export type DoNotDisturbStore = Record<string, DoNotDisturbState>
 
 /**
  * Whether a terminal is quieted: by its own setting, by every canvas showing it being quieted, or

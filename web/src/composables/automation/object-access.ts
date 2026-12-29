@@ -35,6 +35,19 @@ export function decisionFor(session: AutomationSessionView, operation: Permissio
       rules.find((r) => r.operation === operation && !r.scope)?.decision,
   )
 }
+function matchLevel(groups: [string, Permission[]][], decisions: Decision[][]) {
+  for (let i = -1; i < groups.length; i++) {
+    if (decisions.every((ops, index) => ops.every((d) => d === (index <= i ? 'allow' : 'deny'))))
+      return groups[i]?.[0] ?? 'block'
+  }
+}
+
+export function inheritedLevel(session: AutomationSessionView, kind: ObjectKind) {
+  const groups = Object.entries(permissionLevels[kind])
+  const decisions = groups.map(([, ops]) => ops.map((op) => decisionFor(session, op)))
+  return matchLevel(groups, decisions)
+}
+
 export function selectedLevel(session: AutomationSessionView, item: AutomationObject) {
   const { kind, id, terminal } = item
   const groups = Object.entries(permissionLevels[kind])
@@ -47,11 +60,7 @@ export function selectedLevel(session: AutomationSessionView, item: AutomationOb
   }
   if (!rules.some((r) => groups.some(([, ops]) => ops.includes(r.operation)))) return 'default'
   const decisions = groups.map(([, ops]) => ops.map((op) => decisionFor(session, op, id)))
-  for (let i = -1; i < groups.length; i++) {
-    if (decisions.every((ops, index) => ops.every((d) => d === (index <= i ? 'allow' : 'deny'))))
-      return groups[i]?.[0] ?? 'block'
-  }
-  return 'custom'
+  return matchLevel(groups, decisions) ?? 'custom'
 }
 
 export function saveRules(

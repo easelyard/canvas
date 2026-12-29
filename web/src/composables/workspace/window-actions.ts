@@ -9,7 +9,7 @@ import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { keepWindow } from '../automation/actions.ts'
 import { useAutomation } from '../automation/automation.ts'
 import { chooseCanvases } from './dialogs.ts'
-import { useDnd } from './dnd.ts'
+import { useDoNotDisturb } from './do-not-disturb.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 import type { PaneRef } from '../../../../shared/pane-context.ts'
 import { api, apiContext, isCurrentApi, uuid } from '../../api/api.ts'
@@ -64,7 +64,7 @@ export function useWindowActions(
 ): WindowActions {
   const { document } = useCardWindow()
   const automation = useAutomation()
-  const dnd = useDnd()
+  const doNotDisturb = useDoNotDisturb()
   const items = computed<DropdownMenuItem[]>(() => {
     const ref = window()
     const { available, closed, scannable } = state()
@@ -98,10 +98,10 @@ export function useWindowActions(
         type: 'checkbox' as const,
         label: t('app.doNotDisturb'),
         icon: 'i-lucide-bell-off',
-        checked: dnd.windowMuted(ref.terminalId),
+        checked: doNotDisturb.windowMuted(ref.terminalId),
         disabled: closed,
         onSelect: (event: Event) => event.preventDefault(),
-        onUpdateChecked: (checked: boolean) => dnd.setWindow(ref.terminalId, checked),
+        onUpdateChecked: (checked: boolean) => doNotDisturb.setWindow(ref.terminalId, checked),
       },
       {
         label: t('app.renameWindow'),

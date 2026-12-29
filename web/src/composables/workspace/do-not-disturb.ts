@@ -3,13 +3,13 @@
 import { computed } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { activeInstanceId } from '../instances/instances.ts'
-import type { DndState, DndStore } from '../../utils/workspace/dnd.ts'
+import type { DoNotDisturbState, DoNotDisturbStore } from '../../utils/workspace/do-not-disturb.ts'
 
-const empty = (): DndState => ({ windows: {}, canvases: {} })
-const stored = useLocalStorage<DndStore>('canvas:dnd', {}, { deep: true })
-const EMPTY: DndState = empty()
+const empty = (): DoNotDisturbState => ({ windows: {}, canvases: {} })
+const stored = useLocalStorage<DoNotDisturbStore>('canvas:do-not-disturb', {}, { deep: true })
+const EMPTY: DoNotDisturbState = empty()
 
-function stateFor(instance: string, create: boolean): DndState {
+function stateFor(instance: string, create: boolean): DoNotDisturbState {
   const found = stored.value[instance]
   if (found) return found
   if (!create) return EMPTY
@@ -17,7 +17,7 @@ function stateFor(instance: string, create: boolean): DndState {
 }
 
 /** The setting for the active instance. */
-export function useDnd() {
+export function useDoNotDisturb() {
   const state = computed(() => stateFor(activeInstanceId.value, false))
   const windowMuted = (terminalId: string) => !!state.value.windows[terminalId]
   const canvasMuted = (canvasId: string) => !!state.value.canvases[canvasId]
@@ -31,14 +31,10 @@ export function useDnd() {
     if (muted) current.canvases[canvasId] = true
     else delete current.canvases[canvasId]
   }
-  const toggleWindow = (terminalId: string) => setWindow(terminalId, !windowMuted(terminalId))
-  const toggleCanvas = (canvasId: string) => setCanvas(canvasId, !canvasMuted(canvasId))
   return {
     windowMuted,
     canvasMuted,
     setWindow,
     setCanvas,
-    toggleWindow,
-    toggleCanvas,
   }
 }
