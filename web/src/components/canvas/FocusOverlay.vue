@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { contentFontReady } from '../../composables/settings/content-font'
 import ExpandedCard from './ExpandedCard.vue'
 const { focus } = useCanvasScene()
 </script>
 
 <template>
   <div
-    v-if="contentFontReady && focus.maximized.value"
+    v-if="focus.maximized.value"
     :ref="(element) => (focus.overlay.value = element as HTMLElement)"
     class="focus-overlay"
     :class="{ 'card-focus-overlay': focus.card.value }"

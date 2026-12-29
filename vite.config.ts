@@ -7,7 +7,6 @@ import ui from '@nuxt/ui/vite'
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
 import { fileURLToPath } from 'node:url'
 import { readBuildInfo } from './scripts/build-info.ts'
-import { contentFontsPlugin } from './scripts/fonts.ts'
 import { katexStylesheet, woff2Only } from './scripts/katex.ts'
 
 const buildInfo = readBuildInfo()
@@ -91,7 +90,6 @@ export default defineConfig({
         })
       },
     },
-    contentFontsPlugin(),
     VitePWA(pwaOptions),
     vue(),
     VueI18nPlugin({ include: fileURLToPath(new URL('./web/src/locales/**', import.meta.url)) }),

@@ -16,6 +16,7 @@ const items = computed(() => [
   <USelect
     v-model="languagePreference"
     :items="items"
+    icon="i-lucide-languages"
     color="neutral"
     class="w-36 max-w-full"
     :aria-label="t('common.language')"

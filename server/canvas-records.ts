@@ -7,6 +7,7 @@ import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-r
 import { newId } from '../shared/ids.ts'
 import { layoutFields, type LayoutUpdate } from '../shared/layout.ts'
 import { isSystemCanvas, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
+import { defaultTerminalCell } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import {
   canvasSchema,
@@ -392,7 +393,7 @@ export class CanvasRecords {
 
   /** The window's grid as a canvas shows it, with `reserved` pixels above the terminal. */
   normalTerminalSize(id: string, reserved = 0) {
-    return normalTerminalGrid(this.windowSize(id), this.store.settings().terminalCell, reserved)
+    return normalTerminalGrid(this.windowSize(id), defaultTerminalCell(), reserved)
   }
 
   /** Sizes a window; the owning canvas write publishes the combined geometry and layout. */

@@ -2,7 +2,6 @@ import { watch } from 'vue'
 import { useDevicePixelRatio, useEventListener } from '@vueuse/core'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 import { t } from '../../plugins/i18n.ts'
-import { clearFontMeasurements } from '../../utils/terminal/cell-font.ts'
 import { preventFileNavigation } from '../../utils/terminal/file-input.ts'
 import { metadataAfterListing } from '../../utils/workspace/live-topology.ts'
 import { isReachable } from '../../utils/workspace/runtime-status.ts'
@@ -127,12 +126,6 @@ export function useTerminalWindow(view: Window) {
       if (session.host?.ownerDocument === page) session.painter.refreshMetrics()
   })
   useEventListener(page, ['dragover', 'drop'], preventFileNavigation)
-  // A slice loaded on demand changes glyph advances that the fallback had supplied.
-  useEventListener(page.fonts, 'loadingdone', () => {
-    clearFontMeasurements()
-    for (const session of sessions.values())
-      if (session.host?.ownerDocument === page) session.painter.refreshMetrics()
-  })
   useEventListener(page, 'visibilitychange', () => {
     if (!page.hidden) terminalSocketsShown()
     for (const session of sessions.values()) {

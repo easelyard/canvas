@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
 import { useTitle } from '@vueuse/core'
 import { RouterView, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -19,6 +19,7 @@ import { useSessionStore } from './stores/session'
 import { useShellStore } from './stores/shell'
 import { useWorkspaceStore } from './stores/workspace'
 import { developerMode } from './composables/developer-mode'
+import { appResources } from './composables/app-resources'
 import { uiLocale } from './plugins/i18n'
 import NoticeHost from './components/NoticeHost.vue'
 import PwaUpdatePrompt from './components/PwaUpdatePrompt.vue'
@@ -31,6 +32,14 @@ const route = useRoute()
 const session = useSessionStore(),
   shell = useShellStore(),
   workspace = useWorkspaceStore()
+appResources.start()
+// Hold splash reveal briefly so warm-cache visits skip straight to the workspace without flicker.
+const splashDelayed = ref(false)
+const splashTimer = setTimeout(() => {
+  splashDelayed.value = true
+}, 200)
+onBeforeUnmount(() => clearTimeout(splashTimer))
+const splashVisible = computed(() => splashDelayed.value || !!appResources.error.value)
 useScreenWakeLock(computed(() => session.authenticated))
 /** Signed in to the instance the address names, and that address is a canvas. */
 const working = computed(
@@ -74,7 +83,11 @@ const touchTheme = {
         {{ t('common.loading') }}
       </div>
       <!-- A new session or instance starts the workspace afresh, with nothing carried over. -->
-      <RouterView v-else-if="working" :key="apiRevision" />
+      <RouterView v-else-if="working && appResources.ready.value" :key="apiRevision" />
+      <div
+        v-else-if="!appResources.ready.value && (working || session.checking) && !splashVisible"
+        class="h-full bg-muted"
+      />
       <SignInView v-else />
       <TrustedPreviewDialog />
       <InstanceLinkDialog />

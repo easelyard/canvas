@@ -24,11 +24,6 @@ export interface CellFont extends CellGeometry, RowFont {
 }
 
 const fonts = new Map<string, CellFont>()
-
-/** A font slice finished loading: measured advances may now differ from the fallback's. */
-export function clearFontMeasurements() {
-  fonts.clear()
-}
 // Characters of different shapes: a face in which they advance alike is monospace.
 const SAMPLE = 'iW@. '
 

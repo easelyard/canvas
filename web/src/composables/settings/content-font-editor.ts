@@ -6,7 +6,6 @@ import { useWorkspaceStore } from '../../stores/workspace.ts'
 import {
   buildFontPresentation,
   ensureContentFont,
-  measureTerminalCell,
   type FontPresentation,
 } from '../../utils/settings/fonts.ts'
 import { errorMessage, notify } from '../notify.ts'
@@ -94,11 +93,9 @@ export function useContentFontEditor() {
     if (superseded() || dequal(value, stored)) return
     saving.value = true
     try {
-      const terminalCell = await measureTerminalCell(value)
-      if (superseded()) return
       const settings = await api<GlobalSettings>(
         '/api/settings',
-        { method: 'PATCH', body: JSON.stringify({ contentFont: value, terminalCell }) },
+        { method: 'PATCH', body: JSON.stringify({ contentFont: value }) },
         context,
       )
       stored = settings.contentFont

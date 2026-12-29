@@ -10,9 +10,9 @@ import { initializePwa } from './plugins/pwa.ts'
 import { i18n, watchDocumentLocale } from './plugins/i18n.ts'
 import { initializeStatusPulse } from './utils/status-pulse.ts'
 import { initializeUiScale } from './composables/ui-scale.ts'
+import { appResources } from './composables/app-resources.ts'
 import { cardHeaderHeight } from '../../shared/window-size.ts'
 import './assets/css/ui.css'
-import 'virtual:canvas-fonts.css'
 import '@xyflow/vue/base.css'
 import './assets/css/base.css'
 import './assets/css/mica.css'
@@ -24,5 +24,6 @@ initializeUiScale()
 initializePwa((path) => void router.push(path))
 initializeStatusPulse()
 watchDocumentLocale()
+appResources.start()
 const app = createApp(App).use(createPinia()).use(router).use(i18n).use(ui)
 void followInstance().then(() => app.mount('#app'))

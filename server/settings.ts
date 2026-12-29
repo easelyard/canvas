@@ -91,12 +91,6 @@ export const settingsSchema = z
   .object({
     contentFont: contentFontSchema,
     terminalTheme: z.enum(['light', 'dark']),
-    terminalCell: z
-      .object({
-        width: z.number().finite().positive().max(128),
-        height: z.number().finite().positive().max(128),
-      })
-      .strict(),
     assetVersionLimit: z.number().int().min(0).max(1000),
     recording: recordingSchema,
     cli: cliSchema,

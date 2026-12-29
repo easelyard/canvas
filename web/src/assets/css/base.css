@@ -10,7 +10,9 @@
   --ui-safe-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--ui-zoom));
   --ui-safe-left: calc(env(safe-area-inset-left, 0px) / var(--ui-zoom));
   --canvas-viewport-height: 100dvh;
-  --content-font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --content-font-family:
+    'Canvas Maple Mono NF CN', 'Canvas Cascadia Code PL', 'PingFang SC', 'Microsoft YaHei UI',
+    'Noto Sans CJK SC', monospace;
   --content-font-features: 'liga' 0, 'calt' 0;
   /* Asset lists, on the page, in a terminal and on a card, on a desktop and a phone alike, share one
      row geometry: rows pad their content by this, so a list lines its timestamps and its heading up

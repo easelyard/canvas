@@ -1,7 +1,6 @@
-import type { ContentFontSettings, TerminalCell } from '../../../../shared/settings.ts'
-import { fontChain, fontFeatures, quoteFamily } from './font-catalog.ts'
-import { createFontLoader } from './font-loading.ts'
-import { measureCellFont } from '../terminal/cell-font.ts'
+import type { ContentFontSettings } from '../../../../shared/settings.ts'
+import { FONT_CATALOG, fontChain, fontFeatures, quoteFamily } from './font-catalog.ts'
+import { createFontLoader, type FontLoadProgress } from './font-loading.ts'
 import { t } from '../../plugins/i18n.ts'
 
 export interface FontPresentation {
@@ -16,6 +15,16 @@ const fontUrls = import.meta.glob<string>('../../assets/fonts/**/*.woff2', {
 })
 let loader: ReturnType<typeof createFontLoader> | undefined
 
+function fontLoader() {
+  if (typeof document === 'undefined' || !document.fonts) return undefined
+  loader ||= createFontLoader({
+    fonts: document.fonts,
+    url: (file) => fontUrls[`../../assets/fonts/${file}`],
+    timeoutError: () => new Error(t('common.fontTimeout')),
+  })
+  return loader
+}
+
 export function shareContentFonts(target: FontFaceSet) {
   loader?.share(target)
 }
@@ -29,47 +38,34 @@ export function buildFontPresentation(settings: ContentFontSettings): FontPresen
   }
 }
 
-/** Keep native styles consistent; optional families never delay the primary font. */
-export async function ensureContentFont(
-  settings: ContentFontSettings,
-  fallbackReady?: () => void,
+/** The default bundled font preloaded at startup (Maple Mono NF CN, 4 WOFF2 faces). */
+export const DEFAULT_PRELOAD_FONT = FONT_CATALOG[0]!
+
+export async function preloadBundledFont(
+  family: string,
+  onProgress?: (progress: FontLoadProgress) => void,
 ): Promise<void> {
-  if (typeof document === 'undefined' || !document.fonts) return
-  loader ||= createFontLoader({
-    fonts: document.fonts,
-    url: (file) => fontUrls[`../../assets/fonts/${file}`],
-    timeoutError: () => new Error(t('common.fontTimeout')),
-  })
+  const activeLoader = fontLoader()
+  if (!activeLoader) return
+  const resolved = fontChain({ stack: [{ family }], ligatures: false })[0]
+  if (!resolved?.bundled) return
   try {
-    await loader.prepare(fontChain(settings), fallbackReady)
+    await activeLoader.load(resolved, onProgress)
   } catch (error) {
     throw error instanceof Error ? error : new Error(t('common.fontLoadFailed'))
   }
 }
 
-/** Only an explicit shared-font edit records metrics; viewers never recalibrate
- * the shared terminal from their own platform's fallback or device scale. */
-export async function measureTerminalCell(settings: ContentFontSettings): Promise<TerminalCell> {
-  await ensureContentFont(settings)
-  // A missing local family can fall through to a bundled one. Do not record a
-  // temporary fallback while any configured bundled family is still loading.
-  await Promise.all(
-    fontChain(settings)
-      .filter((font) => font.bundled)
-      .map((font) => loader!.load(font)),
-  )
-  const presentation = buildFontPresentation(settings)
-  const font = measureCellFont(
-    {
-      family: presentation.family,
-      features: presentation.features,
-      size: 12,
-      lineHeight: 1,
-      ligatures: settings.ligatures,
-    },
-    window.devicePixelRatio || 1,
-  )
-  if (!(font.width > 0 && font.height > 0)) throw new Error(t('common.fontLoadFailed'))
-  // The font's own advance: how a screen rounds its cells is not shared.
-  return { width: +(font.width - font.spacing).toFixed(3), height: font.height }
+/** Keep native styles consistent; optional families never delay the primary font. */
+export async function ensureContentFont(
+  settings: ContentFontSettings,
+  fallbackReady?: () => void,
+): Promise<void> {
+  const activeLoader = fontLoader()
+  if (!activeLoader) return
+  try {
+    await activeLoader.prepare(fontChain(settings), fallbackReady)
+  } catch (error) {
+    throw error instanceof Error ? error : new Error(t('common.fontLoadFailed'))
+  }
 }

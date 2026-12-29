@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
-import { createFontLoader } from './font-loading.ts'
+import { createFontLoader, type FontLoadProgress } from './font-loading.ts'
 import { fontChain, type ResolvedFont } from './font-catalog.ts'
 
 class Face {
@@ -47,20 +47,23 @@ function oneFace(font: ResolvedFont): ResolvedFont {
 }
 const url = (file: string) => `/assets/${file.replaceAll('/', '-')}-A1b2C3d4.woff2`
 const timeoutError = () => new Error('timeout')
+const instantFetch: typeof fetch = async () => new Response(new Uint8Array([1, 2, 3, 4]))
 
-test('a failed face retries alone at its immutable URL; successful native styles are reused', async () => {
+test('a failed face retries alone; successful faces are reused and added atomically', async () => {
   const primary = chain[0]!
-  // The stylesheet can have an unloaded alias whose shared source remembers a
-  // failure from another family. It must not poison the new application.
-  const poisoned = new Face(primary.family, 'normal', '400', async () => {
-    throw new Error('old CSS source failed')
-  })
-  const fonts = new Set([poisoned]) as unknown as FontFaceSet
+  const fonts = new Set<FontFace>()
   const created: { source: string; face: Face }[] = []
+  const revoked: string[] = []
+  let objectId = 0
   const loader = createFontLoader({
-    fonts,
+    fonts: fonts as unknown as FontFaceSet,
     url,
     timeoutError,
+    fetch: instantFetch,
+    createObjectURL: () => `blob:test-${++objectId}`,
+    revokeObjectURL: (value) => {
+      revoked.push(value)
+    },
     createFace: (family, source, descriptors) => {
       const face = new Face(
         family,
@@ -78,42 +81,99 @@ test('a failed face retries alone at its immutable URL; successful native styles
   })
   await assert.rejects(loader.load(primary), /temporary failure/)
   assert.equal(loader.available(primary), false)
+  // Atomic add: none of the 3 succeeded faces are exposed until all 4 succeed.
+  assert.equal(fonts.size, 0)
   assert.equal(created.length, 4)
-  assert.equal(poisoned.calls, 0)
+  assert.equal(revoked.length, 4)
   await loader.load(primary)
   assert.equal(loader.available(primary), true)
+  assert.equal(fonts.size, 4)
   assert.equal(created.length, 5)
-  const bold = primary.bundled!.faces.filter((face) => !face.onDemand)[1]!
-  assert.equal(created[4]!.source, `url(${JSON.stringify(url(bold.file))}) format("woff2")`)
+  assert.equal(revoked.length, 5)
   assert(created.every(({ face }) => face.calls === 1))
   await loader.load(primary)
   assert.equal(created.length, 5)
 })
 
-test('concurrent calls and a UI timeout retain the in-flight download', async () => {
-  const primary = oneFace(chain[0]!)
-  const pending = Promise.withResolvers<void>()
-  const created: Face[] = []
+test('streams progress, caps concurrency to 2, and deduplicates in-flight downloads by file', async () => {
+  const primary = chain[0]!
+  let active = 0
+  let maxActive = 0
+  const fetchedUrls: string[] = []
+  const progressEvents: FontLoadProgress[] = []
+
   const loader = createFontLoader({
     fonts: new Set() as unknown as FontFaceSet,
     url,
     timeoutError,
-    timeout: 10,
-    createFace: (family, _source, descriptors) => {
-      const face = new Face(family, descriptors.style!, descriptors.weight!, () => pending.promise)
-      created.push(face)
-      return face as unknown as FontFace
+    concurrency: 2,
+    createObjectURL: () => 'blob:mock',
+    revokeObjectURL: () => {},
+    fetch: async (input) => {
+      fetchedUrls.push(String(input))
+      active++
+      maxActive = Math.max(maxActive, active)
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(1000))
+          await setImmediate()
+          controller.enqueue(new Uint8Array(2000))
+          controller.close()
+          active--
+        },
+      })
+      return new Response(stream)
     },
+    createFace: (family, _source, descriptors) =>
+      new Face(family, descriptors.style!, descriptors.weight!) as unknown as FontFace,
+  })
+
+  // Load both primary and an alias with the same files concurrently.
+  const alias: ResolvedFont = { ...primary, family: `${primary.family} @1.02` }
+  await Promise.all([loader.load(primary, (p) => progressEvents.push(p)), loader.load(alias)])
+
+  assert.equal(maxActive, 2)
+  // Deduplicated by source.file while in-flight: at most 4 downloads for the 4 files.
+  assert.equal(fetchedUrls.length, 4)
+  assert.equal(loader.available(primary), true)
+  assert.equal(loader.available(alias), true)
+  assert(progressEvents.length >= 2)
+  const first = progressEvents[0]!
+  const last = progressEvents.at(-1)!
+  assert.equal(first.loadedCount, 0)
+  assert.equal(first.totalCount, 4)
+  assert.equal(
+    first.totalBytes,
+    primary.bundled!.faces.reduce((s, f) => s + f.bytes, 0),
+  )
+  assert.equal(last.loadedCount, 4)
+  assert.equal(last.loadedBytes, last.totalBytes)
+})
+
+test('stalled download aborts after inactivity timeout', async () => {
+  const primary = oneFace(chain[0]!)
+  const loader = createFontLoader({
+    fonts: new Set() as unknown as FontFaceSet,
+    url,
+    timeoutError,
+    stallTimeout: 30,
+    createObjectURL: () => 'blob:mock',
+    revokeObjectURL: () => {},
+    fetch: async (_input, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () => {
+            controller.error(new Error('aborted'))
+          })
+        },
+      })
+      return new Response(stream)
+    },
+    createFace: (family, _source, descriptors) =>
+      new Face(family, descriptors.style!, descriptors.weight!) as unknown as FontFace,
   })
   await assert.rejects(loader.load(primary), /timeout/)
   assert.equal(loader.available(primary), false)
-  const retry = loader.load(primary)
-  const concurrent = loader.load(primary)
-  pending.resolve()
-  await Promise.all([retry, concurrent])
-  assert.equal(created.length, 1)
-  assert.equal(created[0]!.calls, 1)
-  assert.equal(loader.available(primary), true)
 })
 
 test('primary readiness does not wait for optional families; only a complete native family becomes available', async () => {
@@ -124,6 +184,9 @@ test('primary readiness does not wait for optional families; only a complete nat
     fonts: new Set() as unknown as FontFaceSet,
     url,
     timeoutError,
+    fetch: instantFetch,
+    createObjectURL: () => 'blob:mock',
+    revokeObjectURL: () => {},
     createFace: (family, _source, descriptors) => {
       const wait =
         family === chain[1]!.family
@@ -164,6 +227,9 @@ test('an optional failure preserves the usable primary and can recover on the ne
     fonts: new Set() as unknown as FontFaceSet,
     url,
     timeoutError,
+    fetch: instantFetch,
+    createObjectURL: () => 'blob:mock',
+    revokeObjectURL: () => {},
     createFace: (family, _source, descriptors) =>
       new Face(family, descriptors.style!, descriptors.weight!, async () => {
         if (family === chain[1]!.family && fail) throw new Error('optional failed')
@@ -183,27 +249,4 @@ test('an optional failure preserves the usable primary and can recover on the ne
   await setImmediate()
   assert.equal(loader.available(chain[1]!), true)
   assert.equal(ready, 1)
-})
-test('readiness waits only for the text slices; icon and CJK slices load on demand', async () => {
-  const primary = chain[0]!
-  const created: { source: string; descriptors: FontFaceDescriptors }[] = []
-  const loader = createFontLoader({
-    fonts: new Set() as unknown as FontFaceSet,
-    url,
-    timeoutError,
-    createFace: (family, source, descriptors) => {
-      created.push({ source, descriptors })
-      return new Face(family, descriptors.style!, descriptors.weight!) as unknown as FontFace
-    },
-  })
-  await loader.load(primary)
-  assert.equal(loader.available(primary), true)
-  const files = created.map(({ source }) => /assets\/maple-(.+?)-A1b2C3d4\.woff2/.exec(source)![1]!)
-  assert.deepEqual(files.sort(), [
-    'bold-italic-text.woff2',
-    'bold-text.woff2',
-    'italic-text.woff2',
-    'regular-text.woff2',
-  ])
-  assert(created.every(({ descriptors }) => descriptors.unicodeRange === 'U+0000-2E7F'))
 })

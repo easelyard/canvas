@@ -55,7 +55,7 @@ export function useMountedTerminal(
   const view = computed<CardView>(() => ({
     cardGrid: normalTerminalGrid(
       scene.workspace.windowSize(data().terminalId),
-      scene.workspace.settings?.terminalCell ?? defaultTerminalCell(),
+      defaultTerminalCell(),
       app.value ? captureToolbarHeight : 0,
     ),
     settings: settings.value,

@@ -23,7 +23,6 @@ import {
   endFocusSize,
   present,
   schedulePresentation,
-  terminalFont,
   updateFocusSize,
 } from './terminal-presentation.ts'
 import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus.ts'
@@ -84,7 +83,6 @@ function doubtUploads(session: Session) {
 
 /** Ends the connection. The screen stays as it was until another connection's first frame. */
 export function disconnect(session: Session) {
-  firstFrameFontWait.delete(session)
   const connection = session.connection
   session.connection = undefined
   if (connection) log('channel', { w: session.logId, state: 'close' })
@@ -230,80 +228,6 @@ function cells(session: Session, bytes: Uint8Array) {
   refreshReadFocus()
   if (session.resuming) afterPaint(session, () => resumed(session))
 }
-/** Code points above the eagerly loaded text slice (U+0000-2E7F) may need on-demand font slices. */
-const ON_DEMAND_FONT_CODEPOINT = 0x2e7f
-/** Fail-open budget for loading on-demand font slices before revealing the first frame. */
-const FIRST_FRAME_FONT_TIMEOUT_MS = 1500
-const firstFrameFontWait = new WeakMap<Session, number>()
-
-function collectNonAscii(clusters: readonly string[], seen: Set<string>) {
-  for (const cluster of clusters) {
-    for (const ch of cluster) {
-      if ((ch.codePointAt(0) ?? 0) > ON_DEMAND_FONT_CODEPOINT) seen.add(ch)
-    }
-  }
-}
-
-/** Collects unique characters above U+2E7F in the screen, or '' when the frame is ASCII/text-only. */
-export function nonAsciiFontSample(
-  lines: readonly (readonly { text: string | string[] }[])[],
-): string {
-  const seen = new Set<string>()
-  for (const runs of lines) {
-    for (const run of runs) {
-      if (typeof run.text !== 'string') collectNonAscii(run.text, seen)
-    }
-  }
-  return seen.size ? [...seen].join('') : ''
-}
-
-/** Awaits on-demand fonts for `sample`, failing open after `timeoutMs` or on rejection. */
-function waitForFirstFrameFonts(
-  fonts: Pick<FontFaceSet, 'load'>,
-  font: string,
-  sample: string,
-  timeoutMs: number,
-): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let settled = false
-    const finish = () => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve()
-    }
-    const timer = setTimeout(finish, timeoutMs)
-    Promise.resolve(fonts.load(font, sample)).then(finish, finish)
-  })
-}
-
-function revealFirstFrame(session: Session, host: HTMLElement) {
-  const sample = nonAsciiFontSample(session.mirror.lines)
-  const fonts =
-    host.ownerDocument?.fonts ?? (typeof document !== 'undefined' ? document.fonts : undefined)
-  if (!sample || typeof fonts?.load !== 'function') {
-    firstFrameFontWait.delete(session)
-    setState(session, { screenReady: true })
-    return
-  }
-  const connectionRevision = session.connectionRevision
-  if (firstFrameFontWait.get(session) === connectionRevision) return
-  firstFrameFontWait.set(session, connectionRevision)
-  const family = session.painter.element?.style?.fontFamily || terminalFont(session.fontSize).family
-  const font = `${session.fontSize}px ${family}`
-  void waitForFirstFrameFonts(fonts, font, sample, FIRST_FRAME_FONT_TIMEOUT_MS).then(() => {
-    if (firstFrameFontWait.get(session) === connectionRevision) firstFrameFontWait.delete(session)
-    if (
-      session.connectionRevision !== connectionRevision ||
-      session.state.screenReady ||
-      !session.host?.isConnected
-    )
-      return
-    setState(session, { screenReady: true })
-    present(session)
-  })
-}
-
 /** The painter put a revision on screen. */
 export function painted(session: Session, revision: number) {
   const { mirror, painter, host } = session
@@ -330,7 +254,7 @@ export function painted(session: Session, revision: number) {
   const due = session.awaitingPaint.filter((entry) => entry.revision <= revision)
   session.awaitingPaint = session.awaitingPaint.filter((entry) => entry.revision > revision)
   for (const entry of due) entry.run()
-  if (!session.state.screenReady && host?.isConnected) revealFirstFrame(session, host)
+  if (!session.state.screenReady && host?.isConnected) setState(session, { screenReady: true })
   present(session)
   refreshReadFocus()
   if (previous?.width !== next.width || previous.height !== next.height)

@@ -5,7 +5,6 @@ import { useEventListener } from '@vueuse/core'
 import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
 import { cardMenuOpen } from '../card-menu.ts'
 import { useDocumentFocus } from '../../document-focus.ts'
-import { contentFontReady } from '../../settings/content-font.ts'
 import { hideMobileKeyboard } from '../../terminal/mobile-keyboard.ts'
 import {
   prepareTerminalReadFocus,
@@ -124,7 +123,7 @@ export function useCardFocus(scene: CanvasScene) {
   )
   const maximized = computed(() => !!node.value)
   // Maximized notes and files block the underlying workspace once their content can mount.
-  const workspaceInert = computed(() => (contentFontReady.value && !!card.value) || undefined)
+  const workspaceInert = computed(() => !!card.value || undefined)
   /** The terminal chosen in this window by pointer or keyboard; it keeps logical focus between inputs. */
   const selected = shallowRef<TerminalRef>()
   const views = useCardViews()

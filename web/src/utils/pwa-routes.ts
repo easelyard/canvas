@@ -6,7 +6,7 @@ export const shellNavigation = /^\/(?:index\.html)?(?:\?.*)?$/
 /** Runtime caches hold only requested, versioned public resources: no private files or API responses. */
 export const cachedFont = ({ request, url, sameOrigin }: Route) =>
   sameOrigin &&
-  request.destination === 'font' &&
+  (request.destination === 'font' || request.destination === '') &&
   /^\/assets\/[^/]+-[\w-]{8,}\.woff2$/.test(url.pathname)
 export const cachedCodePreview = ({ request, url, sameOrigin }: Route) =>
   sameOrigin &&

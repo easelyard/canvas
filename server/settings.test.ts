@@ -34,7 +34,6 @@ test('global font defaults do not write data; generic chains persist and publish
       ligatures: true,
     },
     terminalTheme: 'light' as const,
-    terminalCell: { width: 8, height: 18 },
     assetVersionLimit: 0,
   }
   store.updateSettings(settings)
@@ -111,7 +110,6 @@ test('settings routes enforce account/origin boundaries and validate family name
       ],
       ligatures: true,
     },
-    terminalCell: { width: 8, height: 18 },
     assetVersionLimit: 0,
   }
   assert.equal((await call(good)).status, 200)
@@ -130,26 +128,13 @@ test('settings routes enforce account/origin boundaries and validate family name
     { stack: [{ family: 'monospace' }], ligatures: 'false' },
     { ...defaultSettings().contentFont, unknown: true },
   ])
-    assert.equal((await call({ contentFont, terminalCell: good.terminalCell })).status, 400)
-  // A patch names only what it changes: leaving terminalCell out keeps it.
+    assert.equal((await call({ contentFont })).status, 400)
   assert.equal((await call({ contentFont: good.contentFont })).status, 200)
-  assert.deepEqual(store.settings().terminalCell, good.terminalCell)
   for (const assetVersionLimit of [-1, 1.5, 1001, '3', null])
     assert.equal((await call({ assetVersionLimit })).status, 400)
   const before = store.settings()
   assert.equal((await call({ assetVersionLimit: 3 })).status, 200)
   assert.deepEqual(store.settings(), { ...before, assetVersionLimit: 3 }, 'other settings are kept')
-  for (const terminalCell of [
-    {},
-    { width: 0, height: 16 },
-    { width: -1, height: 16 },
-    { width: 7.25, height: 129 },
-    { width: '7.25', height: 16 },
-    { width: 7.25, height: 16, browser: 'local' },
-  ]) {
-    assert.equal((await call({ contentFont: good.contentFont, terminalCell })).status, 400)
-    assert.deepEqual(store.settings().terminalCell, good.terminalCell)
-  }
 })
 
 test('invalid stored settings fail explicitly without overwriting their document or substituting defaults', (t) => {

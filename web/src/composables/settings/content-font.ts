@@ -8,8 +8,6 @@ import { buildFontPresentation, ensureContentFont } from '../../utils/settings/f
 /** CSS variables for note, file and terminal text; empty until the first font has loaded. */
 export const contentFontStyle = ref<Record<string, string>>({})
 export const appliedContentFont = ref('')
-/** Cards render only once their font is usable, so text never reflows under the reader. */
-export const contentFontReady = ref(false)
 let signature = ''
 let revision = 0
 
@@ -19,7 +17,6 @@ watch(
   () => {
     revision++
     signature = ''
-    contentFontReady.value = false
   },
   { flush: 'sync' },
 )
@@ -44,13 +41,10 @@ export function applyContentFont(settings: GlobalSettings['contentFont']) {
       ligatures: config.ligatures,
       features: presentation.features,
     })
-    contentFontReady.value = true
   }
+  apply()
   void ensureContentFont(config, apply).then(apply, (reason) => {
     if (current !== revision) return
-    // An initial failure still opens the workspace with the available fallback.
-    // Later font changes keep the already usable presentation until a retry.
-    if (!contentFontReady.value) apply()
     signature = ''
     notify.error(reason)
   })

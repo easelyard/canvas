@@ -194,18 +194,15 @@ test('normal native geometry derives from the latest shared dimensions and atomi
   const settings = {
     ...defaultSettings(),
     contentFont: { stack: [{ family: 'Fixture Mono' }], ligatures: false },
-    terminalCell: { width: 8, height: 18 },
     assetVersionLimit: 0,
   }
   store.updateSettings(settings)
-  assert.deepEqual(snapshots, [{ settings, grid: { cols: 100, rows: 30 } }])
-  // A font change uses current dimensions rather than a browser's stale map.
+  assert.deepEqual(snapshots, [{ settings, grid: { cols: 111, rows: 33 } }])
   store.canvases.setWindowSize('window', { width: 962 })
-  store.updateSettings({ ...settings, terminalCell: { width: 9.6, height: 18 } })
-  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 100, rows: 30 })
+  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 133, rows: 33 })
   store.close()
   store = new Store(path)
-  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 100, rows: 30 })
+  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 133, rows: 33 })
   assert.deepEqual(store.canvases.windowSize('window'), { width: 962, height: 578 })
   store.updateSettings(defaultSettings())
   assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 133, rows: 33 })
@@ -274,13 +271,6 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   store.canvases.applyLayout(id, [{ id: terminalId, width: 1154 }])
   assert.deepEqual(flags, [true])
   assert.deepEqual(grids, [{ cols: 160, rows: 40 }], 'listeners see committed shared dimensions')
-  store.updateSettings({ ...store.settings(), terminalCell: { width: 8, height: 16 } })
-  assert.deepEqual(
-    flags,
-    [true, true],
-    'the same font with changed canonical metrics recomputes normal geometry',
-  )
-  assert.deepEqual(grids[1], { cols: 144, rows: 40 })
   const before = store.snapshot()
   assert.throws(() =>
     store.canvases.applyLayout(id, [
@@ -288,7 +278,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     ]),
   )
   assert.deepEqual(store.snapshot(), before)
-  assert.deepEqual(flags, [true, true], 'rolled-back layout edits emit no geometry event')
+  assert.deepEqual(flags, [true], 'rolled-back layout edits emit no geometry event')
 })
 
 test('a held terminal keeps its size in a layout batch while other cards are saved', async (t) => {

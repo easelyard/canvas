@@ -4,10 +4,8 @@ export interface ContentFontFace {
   file: string
   weight: string
   style: 'normal' | 'italic'
-  /** The characters this face draws; absent for a font that is one file. */
-  unicodeRange?: string
-  /** A slice fetched only when rendered text needs it. */
-  onDemand?: true
+  /** Exact file size in bytes so download totals are known immediately. */
+  bytes: number
 }
 export interface ContentFontCatalogEntry {
   family: string
@@ -19,45 +17,17 @@ export interface ContentFontCatalogEntry {
   features?: string
 }
 
-export interface ContentFontSlice {
-  suffix: string
-  unicodeRange: string
-  onDemand?: true
-}
-
 /** The four static styles every Maple family ships. */
-export const MAPLE_STYLES = [
-  { name: 'regular', weight: '400', style: 'normal' },
-  { name: 'bold', weight: '700', style: 'normal' },
-  { name: 'italic', weight: '400', style: 'italic' },
-  { name: 'bold-italic', weight: '700', style: 'italic' },
-] as const
-
-/**
- * Maple's text, icon and CJK glyphs in separate WOFF2 slices: the text slice loads before content
- * renders, and the other two load only when rendered text falls in their range.
- */
-export const MAPLE_SLICES: readonly ContentFontSlice[] = [
-  { suffix: 'text', unicodeRange: 'U+0000-2E7F' },
-  { suffix: 'icons', unicodeRange: 'U+E000-F8FF, U+1F000-1FFFF, U+F0000-10FFFF', onDemand: true },
-  { suffix: 'cjk', unicodeRange: 'U+2E80-D7FF, U+F900-FFFF', onDemand: true },
+const MAPLE_FACES: readonly ContentFontFace[] = [
+  { file: 'maple/regular.woff2', weight: '400', style: 'normal', bytes: 6_253_768 },
+  { file: 'maple/bold.woff2', weight: '700', style: 'normal', bytes: 6_369_300 },
+  { file: 'maple/italic.woff2', weight: '400', style: 'italic', bytes: 6_747_752 },
+  { file: 'maple/bold-italic.woff2', weight: '700', style: 'italic', bytes: 6_818_444 },
 ]
 
 /** Character variants that turn Maple's base forms into the Normal design. */
 const MAPLE_NORMAL_FEATURES =
   '"cv01" 1, "cv02" 1, "cv61" 1, "cv62" 1, "cv33" 1, "cv34" 1, "cv35" 1, "cv36" 1'
-
-function slicedFaces(directory: string): ContentFontFace[] {
-  return MAPLE_STYLES.flatMap(({ name, weight, style }) =>
-    MAPLE_SLICES.map((slice) => ({
-      file: `${directory}/${name}-${slice.suffix}.woff2`,
-      weight,
-      style,
-      unicodeRange: slice.unicodeRange,
-      ...(slice.onDemand ? { onDemand: true as const } : {}),
-    })),
-  )
-}
 
 /** CSS font-feature-settings: the ligature switch, followed by the family's own features. */
 export function fontFeatures(ligatures: boolean, features?: string): string {
@@ -71,13 +41,13 @@ export const FONT_CATALOG: readonly ContentFontCatalogEntry[] = [
     family: 'Maple Mono NF CN',
     cssFamily: 'Canvas Maple Mono NF CN',
     latinAdvance: 600 / 1000,
-    faces: slicedFaces('maple'),
+    faces: MAPLE_FACES,
   },
   {
     family: 'Maple Mono Normal NF CN',
-    cssFamily: 'Canvas Maple Mono Normal NF CN',
+    cssFamily: 'Canvas Maple Mono NF CN',
     latinAdvance: 600 / 1000,
-    faces: slicedFaces('maple'),
+    faces: MAPLE_FACES,
     features: MAPLE_NORMAL_FEATURES,
   },
   {
@@ -85,8 +55,8 @@ export const FONT_CATALOG: readonly ContentFontCatalogEntry[] = [
     cssFamily: 'Canvas Cascadia Code PL',
     latinAdvance: 1200 / 2048,
     faces: [
-      { file: 'cascadia/regular.woff2', weight: '200 700', style: 'normal' },
-      { file: 'cascadia/italic.woff2', weight: '200 700', style: 'italic' },
+      { file: 'cascadia/regular.woff2', weight: '200 700', style: 'normal', bytes: 230_784 },
+      { file: 'cascadia/italic.woff2', weight: '200 700', style: 'italic', bytes: 171_768 },
     ],
   },
 ]
@@ -146,18 +116,4 @@ export function fontChain(settings: ContentFontSettings): ResolvedFont[] {
     seen.add(identity)
     return [font]
   })
-}
-
-/** Declarations are passive: neither unused families nor aliases are preloaded. */
-export function contentFontCss(assetUrl: (file: string) => string): string {
-  const advances = [...new Set(FONT_CATALOG.map((font) => font.latinAdvance))]
-  return FONT_CATALOG.flatMap((font) =>
-    advances.flatMap((advance) => {
-      const resolved = resolveFont(font, advance)
-      return font.faces.map(
-        (face) =>
-          `@font-face{font-family:${quoteFamily(resolved.family)};src:url(${JSON.stringify(assetUrl(face.file))}) format("woff2");font-weight:${face.weight};font-style:${face.style};font-display:swap;${face.unicodeRange ? `unicode-range:${face.unicodeRange};` : ''}${resolved.sizeAdjust ? `size-adjust:${resolved.sizeAdjust};` : ''}}`,
-      )
-    }),
-  ).join('\n')
 }

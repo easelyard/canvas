@@ -13,6 +13,8 @@ export default {
   delete: 'Delete',
   upload: 'Upload',
   loading: 'Loading…',
+  loadingResources: 'Loading resources ({loaded}/{total})',
+  resourceLoadFailed: 'Could not load resources. Try again',
   retry: 'Retry',
   done: 'Done',
   open: 'Open',

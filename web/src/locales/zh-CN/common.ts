@@ -13,6 +13,8 @@ export default {
   delete: '删除',
   upload: '上传',
   loading: '加载中…',
+  loadingResources: '加载资源中 ({loaded}/{total})',
+  resourceLoadFailed: '资源加载失败，请重试',
   retry: '重试',
   done: '完成',
   open: '打开',

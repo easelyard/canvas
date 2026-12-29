@@ -25,6 +25,8 @@ test('API, private-document and capture URLs never get the shell fallback or a r
   ])
     assert(!shellNavigation.test(path), path)
   assert(cachedFont(route('/assets/regular-A1b2C3d4.woff2', 'font')))
+  assert(cachedFont(route('/assets/regular-A1b2C3d4.woff2', '')))
+  assert(!cachedFont(route('/assets/regular-A1b2C3d4.woff2', 'script')))
   for (const destination of ['script', 'worker'] as const)
     assert(cachedCodePreview(route('/assets/code-preview/html-A1b2C3d4.js', destination)))
   assert(cachedCodePreview(route('/assets/office-preview/lib-A1b2C3d4.js', 'script')))

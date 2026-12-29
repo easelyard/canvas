@@ -308,7 +308,7 @@ export class Store extends EventEmitter {
     transaction.commit()
     if (settings.terminalTheme !== previous.terminalTheme)
       this.emit('terminal-theme', settings.terminalTheme)
-    this.publish(!isDeepStrictEqual(settings.terminalCell, previous.terminalCell))
+    this.publish()
     return settings
   }
 

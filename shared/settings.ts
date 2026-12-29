@@ -67,7 +67,6 @@ export interface DeviceSettings {
 export interface GlobalSettings {
   contentFont: ContentFontSettings
   terminalTheme: TerminalMode
-  terminalCell: TerminalCell
   /** Versions each Asset file keeps, its current one included; 0 keeps every version. */
   assetVersionLimit: number
   /** Where a recording stops and what a dashcam keeps. */
@@ -92,13 +91,19 @@ export const defaultRecordingLimits = (): RecordingLimits => ({
 /** The cap a browser offers when version limiting is switched on. */
 export const DEFAULT_ASSET_VERSION_LIMIT = 10
 export const defaultContentFont = (): ContentFontSettings => ({
-  stack: [{ family: 'Maple Mono NF CN' }, { family: 'Cascadia Code PL' }, { family: 'monospace' }],
+  stack: [
+    { family: 'Maple Mono NF CN' },
+    { family: 'Cascadia Code PL' },
+    { family: 'PingFang SC' },
+    { family: 'Microsoft YaHei UI' },
+    { family: 'Noto Sans CJK SC' },
+    { family: 'monospace' },
+  ],
   ligatures: false,
 })
 export const defaultSettings = (): GlobalSettings => ({
   contentFont: defaultContentFont(),
   terminalTheme: 'dark',
-  terminalCell: defaultTerminalCell(),
   assetVersionLimit: 0,
   recording: defaultRecordingLimits(),
   cli: defaultCliSettings(),

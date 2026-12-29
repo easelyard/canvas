@@ -9,7 +9,6 @@ import AutomationBanner from '../automation/AutomationBanner.vue'
 import { useAutomationEdit } from '../../composables/automation/automation'
 import AssetNode from '../files/AssetNode.vue'
 import NoteNode from '../notes/NoteNode.vue'
-import { contentFontReady } from '../../composables/settings/content-font'
 import TerminalNode from '../terminal/TerminalNode.vue'
 import { editConnection } from '../../composables/connections/dialogs'
 import CanvasFileDrop from './CanvasFileDrop.vue'
@@ -32,9 +31,7 @@ const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value
 const { image: background, url: backgroundUrl } = scene.background
 
 const status = computed(() =>
-  workspace.pending ||
-  (!contentFontReady.value && (nodes.value.length || focus.maximized.value)) ||
-  (!nodes.value.length && workspace.undiscoveredRuntimes.length)
+  workspace.pending || (!nodes.value.length && workspace.undiscoveredRuntimes.length)
     ? workspace.loadFailure
       ? 'failed'
       : 'loading'
@@ -153,7 +150,7 @@ const empty = computed(() => {
     <div class="canvas-layout-layer absolute inset-0">
       <!-- A maximized card takes the terminal views with it, so the graph steps aside. -->
       <VueFlow
-        v-if="contentFontReady && nodes.length && !focus.maximized.value"
+        v-if="nodes.length && !focus.maximized.value"
         :nodes="nodes"
         :style="{ '--card-resize-hit': `${8 / Math.min(camera.view().zoom, 1)}px` }"
         :min-zoom="camera.zoomLimits.value.min"
