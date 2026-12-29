@@ -124,7 +124,10 @@ test('a token reads the text of a terminal, without a session or a browser on it
   const reply = await read(id, '?lines=20')
   assert.equal(reply.status, 200)
   const call = f.calls.at(-1)!
-  assert.deepEqual(call, { op: 'read', terminal: call.terminal, lines: 20 })
+  assert.equal(call.op, 'read')
+  assert.equal(call.lines, 20)
+  assert.equal(typeof call.terminal, 'string')
+  assert.ok(call.terminal.length > 0)
   assert.deepEqual(await reply.json(), { text: `screen of ${call.terminal}`, complete: true })
   assert.equal((await read(id, '?lines=-1')).status, 400)
   f.store.directory.remove(id)

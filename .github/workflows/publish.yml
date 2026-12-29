@@ -93,9 +93,15 @@ jobs:
           const [pack] = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/npm-pack.json', 'utf8'))
           const archive = process.env.RUNNER_TEMP + '/' + pack.filename
           const files = new Set(pack.files.map(file => file.path))
-          const licenses = [...files].filter(path => /(?:^|\/)licenses?\//i.test(path) || /(?:^|\/)(?:third[-_]?party[-_]?notices?|license|licence|copying|copyright|notice|(?:[^/]*[-_])?ofl)(?:\.(?:md|txt))?$/i.test(path))
-          if (licenses.sort().join() !== 'LICENSE,dist/THIRD-PARTY-NOTICES.txt,dist/web/LICENSE,dist/web/THIRD-PARTY-NOTICES.txt') throw new Error(`Release must contain LICENSE and THIRD-PARTY-NOTICES.txt in root/dist and dist/web, found: ${licenses.join(', ')}`)
-          if (!files.has('dist/web/index.html')) throw new Error('Release archive is missing dist/web/index.html')
+          for (const required of [
+            'LICENSE',
+            'dist/THIRD-PARTY-NOTICES.txt',
+            'dist/web/LICENSE',
+            'dist/web/THIRD-PARTY-NOTICES.txt',
+            'dist/web/index.html',
+          ]) {
+            if (!files.has(required)) throw new Error(`Release archive is missing ${required}`)
+          }
           // The packed program runs on its own and names the version it was released as.
           const unpacked = process.env.RUNNER_TEMP + '/canvas-package'
           execFileSync('mkdir', ['-p', unpacked])

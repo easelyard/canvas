@@ -77,10 +77,10 @@ test('openStream tears down cleanly when the target socket refuses connection', 
     wss.on('connection', (ws) => {
       dialled = ws
       let frames = 0
-      ws.on('message', (data: Buffer, binary: boolean) => {
+      ws.on('message', (data: Buffer) => {
         frames++
         if (frames <= 2) return
-        if (binary || frames > 2) received.push(Buffer.from(data))
+        received.push(Buffer.from(data))
       })
       ws.once('close', () => resolve())
     })
