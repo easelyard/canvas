@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useTemplateRef } from 'vue'
-import { useTimeoutFn } from '@vueuse/core'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTheme from '@nuxt/ui/components/Theme.vue'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { usePanZoom } from '../../composables/files/pan-zoom'
+import { usePreviewControls } from '../../composables/files/preview-controls'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { maximumScale, type Size } from '../../utils/files/image-zoom'
 import ActualSizeIcon from '../ActualSizeIcon.vue'
@@ -14,6 +14,7 @@ const { readOnly } = defineProps<{ src: string; alt: string; readOnly?: boolean 
 const emit = defineEmits<{ loaded: [width: number, height: number]; failed: [] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
+const viewer = useTemplateRef<HTMLElement>('viewer')
 const viewport = useTemplateRef<HTMLElement>('viewport')
 const natural = shallowRef<Size>()
 const { ready, presets, scale, minimumScale, fitted, canPan, dragging, pan, style, show, zoomBy } =
@@ -45,23 +46,11 @@ const presetIcons = {
   actual: ActualSizeIcon,
 }
 const nextLabel = computed(() => t(`panels.image.${nextPreset.value ?? 'fit'}`))
-
-/** Whether the controls show: with the pointer over the picture, and a while after it leaves,
- *  so it can be reached; on a touch screen, until a tap outside them. As a video's own controls. */
-const controlsShown = ref(true)
-/** A short rest before the bar goes, as a player waits before hiding its controls. */
-const hideControls = useTimeoutFn(() => (controlsShown.value = false), 1500, { immediate: false })
-function showControls() {
-  hideControls.stop()
-  controlsShown.value = true
-}
-function hideControlsSoon() {
-  if (!touch.value) hideControls.start()
-}
+const { visible: controlsVisible } = usePreviewControls(viewer, { alwaysShown: touch, ready })
 </script>
 
 <template>
-  <div class="image-preview-viewer" :class="{ 'image-preview-touch': touch }">
+  <div ref="viewer" class="image-preview-viewer" :class="{ 'image-preview-touch': touch }">
     <div
       ref="viewport"
       class="image-preview-viewport"
@@ -70,8 +59,6 @@ function hideControlsSoon() {
       :data-fit="fitted"
       :data-pan-x="pan.x"
       :data-pan-y="pan.y"
-      @pointerenter="showControls"
-      @pointerleave="hideControlsSoon"
       @dragstart.prevent
       @contextmenu.stop
     >
@@ -89,13 +76,10 @@ function hideControlsSoon() {
       v-if="ready && !readOnly"
       v-card-control
       class="image-preview-tools"
-      :class="{ hidden: !controlsShown }"
+      :class="{ hidden: !controlsVisible }"
       role="toolbar"
       :aria-label="t('panels.image.zoom')"
       @mousedown.prevent
-      @pointerenter="showControls"
-      @pointerleave="hideControlsSoon"
-      @focusin="showControls"
     >
       <UTheme
         :props="{

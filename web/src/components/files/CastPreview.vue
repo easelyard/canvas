@@ -8,6 +8,8 @@ import { create, type Player } from 'asciinema-player'
 import 'asciinema-player/dist/bundle/asciinema-player.css'
 import { apiFetch } from '../../api/api'
 import { cssColour, terminalThemes } from '../../../../shared/terminal-theme'
+import { usePreviewControls } from '../../composables/files/preview-controls'
+import { useMobileLayout } from '../../composables/mobile-layout'
 import { formatBytes } from '../../utils/files/bytes'
 import {
   castControlBar,
@@ -35,6 +37,8 @@ const emit = defineEmits<{
   failed: []
 }>()
 const { t, n } = useI18n()
+const touch = useMobileLayout()
+const preview = useTemplateRef<HTMLElement>('preview')
 const host = useTemplateRef<HTMLElement>('host')
 /** Waiting to be played (`idle`), being read, playable, or not a recording this player can play. */
 const status = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
@@ -64,6 +68,11 @@ const speedItems = computed(() => [
 const { open: speedOpen, surface: speedSurface } = useCardSurface({
   trigger: useTemplateRef('speedTrigger'),
   items: () => speedItems.value,
+})
+const { visible: controlsVisible } = usePreviewControls(preview, {
+  alwaysShown: touch,
+  pinned: speedOpen,
+  ready: () => status.value === 'ready',
 })
 
 /**
@@ -172,7 +181,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="cast-preview" :style="theme" role="group" :aria-label="title">
+  <div
+    ref="preview"
+    class="cast-preview"
+    :class="{ 'controls-hidden': !controlsVisible }"
+    :style="theme"
+    role="group"
+    :aria-label="title"
+  >
     <div ref="host" class="cast-player" />
     <!-- How fast it plays, where the recording is: the player has no control of its own for it. -->
     <UDropdownMenu v-if="!readOnly && status === 'ready'" v-bind="speedSurface" :items="speedItems">
@@ -212,12 +228,17 @@ onBeforeUnmount(() => {
 /* The rate control sits over the recording's top right corner, the picture under it as ever. */
 .cast-speed {
   position: absolute;
-  z-index: 2;
+  z-index: 31;
   top: 0.5rem;
   inset-inline-end: 0.5rem;
   background: color-mix(in oklab, var(--ui-bg) 90%, transparent);
   backdrop-filter: blur(8px);
   font-variant-numeric: tabular-nums;
+  transition: opacity var(--duration) ease;
+}
+.cast-preview.controls-hidden .cast-speed {
+  opacity: 0;
+  pointer-events: none;
 }
 /* The player sits in the terminal's own surface, edge to edge, as a terminal card's grid does. */
 .cast-preview {
@@ -269,18 +290,33 @@ onBeforeUnmount(() => {
   --term-color-14: var(--cast-14);
   --term-color-15: var(--cast-15);
   border-radius: 0;
-  /* Keep the fitted terminal centered above the controls, even when the recording resizes. */
+  /* Keep the fitted terminal centered while the control bar overlays its bottom edge. */
   min-width: 100%;
   min-height: 100%;
-  display: grid;
-  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .cast-player :deep(.ap-control-bar) {
-  position: relative;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: color-mix(in oklab, var(--cast-background) 88%, transparent);
+  backdrop-filter: blur(8px);
   font-family: var(--font-sans);
   font-size: var(--text-xs);
-  transition-duration: var(--duration);
+  transition: opacity var(--duration) ease;
+}
+.cast-preview.controls-hidden .cast-player :deep(.ap-control-bar) {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cast-speed,
+  .cast-player :deep(.ap-control-bar) {
+    transition: none;
+  }
 }
 .cast-player :deep(.ap-control-bar .ap-timer),
 .cast-player :deep(.ap-control-bar .ap-timer span) {
