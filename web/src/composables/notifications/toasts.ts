@@ -5,6 +5,7 @@ import { apiRevision } from '../../api/api.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 import { canvasHref } from '../../utils/canvas/canvas-location.ts'
 import {
+  doneToastDuration,
   isAgentStatus,
   isNotice,
   notificationCurrent,
@@ -16,6 +17,7 @@ import { activeInstance } from '../instances/instances.ts'
 import { toastAction } from '../notify.ts'
 import { guardToasts } from '../toast-guard.ts'
 import { deliverNotificationEffects } from './effects.ts'
+import { notificationDoneToast } from './notification-settings.ts'
 import type { Notice } from './queue.ts'
 
 const colors: Partial<Record<CanvasNotification['kind'], Toast['color']>> = {
@@ -78,13 +80,13 @@ export function useNotificationToasts(serverInstanceId: string) {
     ]
   }
 
-  function toastOptions({ event, readAt }: Notice): Partial<Toast> {
+  function toastOptions({ event, readAt }: Notice, foreground: boolean): Partial<Toast> {
     const duration = readAt
       ? 3000
       : event.kind === 'attention'
         ? Infinity
         : event.kind === 'done'
-          ? 15000
+          ? (doneToastDuration(notificationDoneToast.value, foreground) ?? 0)
           : 3500
     return {
       title: title(event),
@@ -118,8 +120,10 @@ export function useNotificationToasts(serverInstanceId: string) {
 
   function show(notice: Notice, valid: () => boolean) {
     const { event, readAt, attended } = notice
-    if (!attended && document.hasFocus() && !document.hidden) {
-      const options = toastOptions(notice)
+    const foreground = document.hasFocus() && !document.hidden
+    const shown = event.kind !== 'done' || notificationDoneToast.value !== 'off'
+    if (!attended && foreground && shown) {
+      const options = toastOptions(notice, foreground)
       if (event.kind === 'asset') showAsset(event.connectionId, options)
       else toast.add({ ...options, id: toastId(event) })
     }

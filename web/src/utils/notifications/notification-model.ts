@@ -4,6 +4,22 @@ import { aggregateStatus } from '../../../../shared/status.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 import { isReachable } from '../workspace/runtime-status.ts'
 
+/** How a completion toast is timed: automatically with the page in front, always long, or off. */
+export type DoneToastPreference = 'auto' | 'long' | 'off'
+
+export const DONE_TOAST_SHORT_MS = 5_000
+export const DONE_TOAST_LONG_MS = 15_000
+
+/** How long a completion toast stays, or undefined when it is not shown. */
+export function doneToastDuration(
+  preference: DoneToastPreference,
+  foreground: boolean,
+): number | undefined {
+  if (preference === 'off') return undefined
+  if (preference === 'long') return DONE_TOAST_LONG_MS
+  return foreground ? DONE_TOAST_SHORT_MS : DONE_TOAST_LONG_MS
+}
+
 export function isCanvasNotification(value: unknown): value is CanvasNotification {
   if (!value || typeof value !== 'object') return false
   const event = value as CanvasNotification

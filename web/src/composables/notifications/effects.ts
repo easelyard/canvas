@@ -158,10 +158,11 @@ async function deliverSystem(
   event: CanvasNotification,
   options: { title: string; body: string; url: string; suppressSystem?: boolean; valid(): boolean },
   registration: ServiceWorkerRegistration | undefined,
-  focused: boolean,
+  foreground: boolean,
   backend: string,
 ) {
-  if (record.quiet || record.system || options.suppressSystem || focused || !options.valid()) return
+  if (record.quiet || record.system || options.suppressSystem || foreground || !options.valid())
+    return
   if (
     !notificationSystemEnabled.value ||
     typeof Notification === 'undefined' ||
@@ -231,7 +232,8 @@ export async function deliverNotificationEffects(
     const focused = attended(focus, event)
     if (options.quiet || (focused && event.kind !== 'done')) record.quiet = true
     deliverSound(record, event, sounds, serverInstanceId, now)
-    await deliverSystem(record, event, options, registration, focused, serverInstanceId)
+    // A Canvas page in front already shows the toast; only a page put away needs the system.
+    await deliverSystem(record, event, options, registration, !!focus, serverInstanceId)
     localStorage.setItem(
       effectsKey,
       JSON.stringify({ events: recent, sounds: Object.fromEntries(sounds) }),

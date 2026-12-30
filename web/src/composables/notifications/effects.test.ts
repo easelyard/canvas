@@ -211,16 +211,34 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
         owner: 'new',
       })
       await deliver('backend-a', 'no-pane')
-      assert.equal(shown.length, 2)
+      assert.equal(shown.length, 1)
       await effects.syncNotificationFocus('backend-a', 'new', {
         terminalId: 'window',
         paneId: 'pane',
       })
       await deliver('backend-a', 'attended')
-      assert.equal(shown.length, 2)
+      assert.equal(shown.length, 1)
       alive.delete('new')
       await deliver('backend-a', 'dead-owner')
-      assert.equal(shown.length, 3)
+      assert.equal(shown.length, 2)
+    },
+  )
+  await t.test(
+    'a completion elsewhere stays out of system notifications while its Canvas page is in front',
+    async () => {
+      reset()
+      alive.add('front')
+      await effects.syncNotificationFocus('backend-a', 'front', {
+        terminalId: 'other',
+        paneId: 'other-pane',
+      })
+      await deliver('backend-a', 'while-here')
+      assert.equal(shown.length, 0)
+      assert.equal(sounds, 1, 'sound still follows its own setting')
+      foreground = false
+      await effects.syncNotificationFocus('backend-a', 'front')
+      await deliver('backend-a', 'away')
+      assert.equal(shown.length, 1)
     },
   )
   await t.test(

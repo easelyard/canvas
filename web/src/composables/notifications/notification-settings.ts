@@ -1,8 +1,14 @@
 import { useLocalStorage } from '@vueuse/core'
+import type { DoneToastPreference } from '../../utils/notifications/notification-model.ts'
 import { computed, ref, watch } from 'vue'
 
 export const notificationSoundEnabled = useLocalStorage('canvas:notifications:sound', false)
 export const notificationSystemEnabled = useLocalStorage('canvas:notifications:system', false)
+export const notificationDoneToast = useLocalStorage<DoneToastPreference>(
+  'canvas:notifications:done-toast',
+  'auto',
+)
+
 export const notificationSoundSupported = computed(() => typeof AudioContext !== 'undefined')
 export const systemNotificationSupported = computed(
   () =>

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   attentionCount,
+  doneToastDuration,
   faviconStatus,
   isCanvasNotification,
   isNotice,
@@ -180,4 +181,11 @@ test('quieted terminals stay out of the badge and the favicon', () => {
   const masked = (terminalId: string) => terminalId === 'window'
   assert.equal(attentionCount(topology, masked), 1)
   assert.equal(faviconStatus(topology, masked), 'done')
+})
+
+test('a completion toast shortens in front and can be lengthened or turned off', () => {
+  assert.equal(doneToastDuration('auto', true), 5000)
+  assert.equal(doneToastDuration('auto', false), 15000)
+  assert.equal(doneToastDuration('long', true), 15000)
+  assert.equal(doneToastDuration('off', true), undefined)
 })

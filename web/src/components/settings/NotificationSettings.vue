@@ -3,7 +3,9 @@ import { computed, onScopeDispose, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
+import SegmentedControl from '../SegmentedControl.vue'
 import {
+  notificationDoneToast,
   notificationSettingsError,
   notificationSoundEnabled,
   notificationSoundSupported,
@@ -41,6 +43,11 @@ const systemStatus = computed(() => {
   return undefined
 })
 
+const doneOptions = computed(() => [
+  { value: 'auto' as const, label: t('settings.notificationDoneAuto') },
+  { value: 'long' as const, label: t('settings.notificationDoneLong') },
+  { value: 'off' as const, label: t('settings.off') },
+])
 const testing = ref<'sound' | 'system'>()
 const busy = computed(() => !!testing.value || systemNotificationRequesting.value)
 let left = false
@@ -121,5 +128,12 @@ async function testSystem() {
         @update:model-value="setSystemNotifications"
       />
     </div>
+  </SettingRow>
+  <SettingRow class="notification-setting-row" :label="t('settings.notificationDoneToasts')">
+    <SegmentedControl
+      v-model="notificationDoneToast"
+      :items="doneOptions"
+      :label="t('settings.notificationDoneToasts')"
+    />
   </SettingRow>
 </template>
