@@ -136,7 +136,7 @@ export const useEditsStore = defineStore('edits', () => {
   function dropLayout(canvasId: string) {
     clearTimeout(layoutTimers.get(canvasId))
     layoutTimers.delete(canvasId)
-    pendingLayouts.delete(canvasId)
+    layoutSaves.discard(canvasId)
     pendingWrites.discard(layoutOwner(canvasId))
   }
   /** Forget a deleted canvas's or removed card's unsaved work. */
@@ -254,9 +254,9 @@ export const useEditsStore = defineStore('edits', () => {
 
   /** Leaving the instance keeps unsaved work in this tab's storage for its return. */
   function suspend() {
+    suspendEdits(checkpoint, layoutTimers, layoutSaves, noteSaves)
     draftBase = ''
     restored = false
-    suspendEdits(checkpoint, layoutTimers, layoutSaves, noteSaves)
   }
 
   guardPageExit(pendingWrites)

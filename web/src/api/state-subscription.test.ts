@@ -288,3 +288,46 @@ test('reconnect backoff applies jitter in [0.5x, 1.0x] of the exponential ceilin
     assert.equal(opens, index + 2)
   }
 })
+
+test('HTTP 401 cancels response body, invokes onUnauthorized and stops retrying', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let cancelled = false
+  let unauthorized = 0
+  let opens = 0
+  const sub = createStateSubscription(
+    {
+      connected: () => {},
+      disconnected: () => {},
+      state: () => {},
+      topology: () => {},
+      devices: () => {},
+      account: () => {},
+      notification: () => {},
+    },
+    {
+      open: async () => {
+        opens++
+        return new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled = true
+            },
+          }),
+          { status: 401 },
+        )
+      },
+      isCurrent: () => true,
+      onUnauthorized: () => {
+        unauthorized++
+      },
+    },
+  )
+  t.after(() => sub.close())
+  await setImmediate()
+  assert.equal(cancelled, true)
+  assert.equal(unauthorized, 1)
+  assert.equal(sub.ensureLive(), false)
+  t.mock.timers.tick(10_000)
+  await setImmediate()
+  assert.equal(opens, 1)
+})

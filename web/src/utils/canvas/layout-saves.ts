@@ -37,7 +37,7 @@ export function createLayoutSaves() {
       return existing
     }
     const revision = generation
-    const task = (async () => {
+    async function drain() {
       while (generation === revision) {
         const nodes = pending.get(canvasId)
         if (!nodes?.size) {
@@ -49,14 +49,15 @@ export function createLayoutSaves() {
         copies.forget(canvasId)
         if (keepalive) copies.claim(canvasId, carried(batch))
         await write(batch)
-        if (generation !== revision) return
+        if (generation !== revision || running.get(canvasId) !== task) return
         if (pending.get(canvasId) === nodes) {
           for (const [id, patch] of batch) if (nodes.get(id) === patch) nodes.delete(id)
           if (!nodes.size) pending.delete(canvasId)
         }
         acknowledged?.()
       }
-    })().finally(() => {
+    }
+    const task = drain().finally(() => {
       if (running.get(canvasId) !== task) return
       running.delete(canvasId)
       copies.forget(canvasId)
@@ -65,10 +66,17 @@ export function createLayoutSaves() {
     return task
   }
 
+  function discard(canvasId: string) {
+    pending.delete(canvasId)
+    running.delete(canvasId)
+    copies.forget(canvasId)
+  }
+
   return {
     pending,
     set,
     flush,
+    discard,
     get saving() {
       return running.size > 0
     },

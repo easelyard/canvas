@@ -111,15 +111,18 @@ export function createWorkspaceTopology<Context>(deps: WorkspaceTopologyDeps<Con
   function listen() {
     stateEvents?.close()
     deps.resetDevices()
+    const context = deps.context()
     // Activation or sign-in has just checked the session; only a reconnected stream checks again.
     let checked = true
     stateEvents = deps.subscribe({
       // All of it is sent again, perhaps by a restarted server with a clock of its own. That server
       // may also be another version, which decides whether the workspace stays.
       async connected() {
+        if (!deps.isCurrent(context)) return
         refs.loadFailure.value = undefined
         if (checked) checked = false
         else await deps.verifySession()
+        if (!deps.isCurrent(context)) return
         refs.listedTopology.value = refs.listedTopology.value.map((listing) => ({
           ...listing,
           readAt: 0,

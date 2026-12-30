@@ -280,3 +280,18 @@ test('refresh tracks refreshing state and routes errors to loadFailure or notify
   assert.equal(h.loadFailure.value, undefined)
   assert.equal(h.errors.length, 1)
 })
+
+test('instance switch during reconnect verifySession does not zero readAt on the new instance', async () => {
+  const h = createHarness(makeState([runtime('r1')]))
+  await h.topology.load()
+  h.handlers().topology(listing('r1', 42))
+  assert.equal(h.listedTopology.value[0]?.readAt, 42)
+  // Initial connected clears checked; next connected awaits verifySession.
+  await h.handlers().connected()
+  h.handlers().topology(listing('r1', 50))
+  assert.equal(h.listedTopology.value[0]?.readAt, 50)
+  // Switch away while reconnect connected() runs.
+  h.setCurrent(false)
+  await h.handlers().connected()
+  assert.equal(h.listedTopology.value[0]?.readAt, 50)
+})

@@ -118,8 +118,10 @@ export function createStateSubscription(
         return
       }
       if (response.status === 401) {
+        void response.body?.cancel().catch(() => {})
         unauthorized = true
         phase = 'closed'
+        transport.onUnauthorized()
         return
       }
       if (!response.ok || !response.body) throw new Error('State stream unavailable')

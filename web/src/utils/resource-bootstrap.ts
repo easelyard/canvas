@@ -76,7 +76,7 @@ export function createResourceBootstrapper(
           )
           warm.value = checks.every(Boolean)
         }
-        await Promise.all(
+        const results = await Promise.allSettled(
           resources.map(async (resource) => {
             if (completed.has(resource.id)) return
             await resource.load((progress) => {
@@ -91,6 +91,10 @@ export function createResourceBootstrapper(
             }
           }),
         )
+        const rejected = results.find(
+          (result): result is PromiseRejectedResult => result.status === 'rejected',
+        )
+        if (rejected) throw rejected.reason
         ready.value = true
       } catch (reason) {
         warm.value = false

@@ -162,6 +162,24 @@ async function requestSessionCheck(
   }
 }
 
+function createLeaveGuards(authenticated: Ref<boolean>) {
+  const guards = new Set<LeaveGuard>()
+  return {
+    /** Views with unsaved, undecided work (a layout draft) may keep the user on the instance. */
+    onBeforeLeave(guard: LeaveGuard) {
+      guards.add(guard)
+      return () => guards.delete(guard)
+    },
+    /** Everything the user did is stored, or they chose to stay. */
+    async canLeave() {
+      for (const guard of guards) if (!(await guard())) return false
+      return (
+        !authenticated.value || ((await useEditsStore().flushAll()) && (await flushComposers()))
+      )
+    },
+  }
+}
+
 /** Who is signed in to the active instance, and the checks that decide it. */
 export const useSessionStore = defineStore('session', () => {
   const workspace = useWorkspaceStore()
@@ -189,22 +207,12 @@ export const useSessionStore = defineStore('session', () => {
   const loginError = computed(() => loginFailure(failure.value))
   let activation = 0
   let sessionCheck: Promise<void> | undefined
-  const leaveGuards = new Set<LeaveGuard>()
+  const { onBeforeLeave, canLeave } = createLeaveGuards(authenticated)
 
   watch([authenticated, username], ([signedIn, name]) => rememberName(signedIn, name))
 
-  /** Views with unsaved, undecided work (a layout draft) may keep the user on the instance. */
-  function onBeforeLeave(guard: LeaveGuard) {
-    leaveGuards.add(guard)
-    return () => leaveGuards.delete(guard)
-  }
-  /** Everything the user did is stored, or they chose to stay. */
-  async function canLeave() {
-    for (const guard of leaveGuards) if (!(await guard())) return false
-    return !authenticated.value || ((await useEditsStore().flushAll()) && (await flushComposers()))
-  }
-
   function reset() {
+    sessionCheck = undefined
     workspace.reset()
     resetApiRequests()
     authenticated.value = false
@@ -252,6 +260,7 @@ export const useSessionStore = defineStore('session', () => {
     if (!checking.value) void activate()
   }
   async function login(password: string) {
+    if (signingIn.value) return false
     const context = apiContext()
     signingIn.value = true
     failure.value = undefined
@@ -292,16 +301,17 @@ export const useSessionStore = defineStore('session', () => {
   function verifySession() {
     const context = apiContext()
     if (!context.token || sessionCheck) return sessionCheck
-    sessionCheck = (async () => {
+    const run = (async () => {
       const result = await requestSessionCheck(context, (build) =>
         acceptServerBuild(context, build, warned),
       )
       if (result === 'signout') signOut()
       else if (result === 'reset') reset()
     })().finally(() => {
-      sessionCheck = undefined
+      if (sessionCheck === run) sessionCheck = undefined
     })
-    return sessionCheck
+    sessionCheck = run
+    return run
   }
   useEventListener(window, 'canvas:unauthorized', () => void verifySession())
   // Another tab signed this instance in or out.

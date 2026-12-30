@@ -246,3 +246,28 @@ test('a patch restored after a newer batch went out is copied again', async () =
   second.resolve()
   await result
 })
+
+test('discard detaches an in-flight canvas save so saving clears and late completions are ignored', async () => {
+  const saves = createLayoutSaves()
+  const held = gate()
+  let acknowledged = 0
+  saves.set('canvas', 'card', { x: 10 })
+  const inflight = saves.flush(
+    'canvas',
+    async () => {
+      await held.promise
+    },
+    () => {
+      acknowledged++
+    },
+  )
+  assert.equal(saves.saving, true)
+  saves.discard('canvas')
+  assert.equal(saves.saving, false)
+  assert.equal(saves.pending.has('canvas'), false)
+  saves.set('canvas', 'card', { x: 99 })
+  held.resolve()
+  await inflight
+  assert.equal(acknowledged, 0)
+  assert.equal(saves.pending.get('canvas')?.get('card')?.x, 99)
+})

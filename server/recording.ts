@@ -76,6 +76,8 @@ export class RecordingService {
   private readonly recorders = new Map<string, Recorder>()
   /** Saves under way, which the server waits for before it stops. */
   private readonly saving = new Set<Promise<unknown>>()
+  /** In-flight dashcam clip saves per recorder, awaited before deleting its directory. */
+  private readonly clips = new Map<Recorder, Set<Promise<unknown>>>()
   private stopping = false
   private readonly options
 
@@ -170,6 +172,11 @@ export class RecordingService {
     return save
   }
 
+  private async drainClips(recorder: Recorder) {
+    const pending = this.clips.get(recorder)
+    if (pending?.size) await Promise.allSettled([...pending])
+  }
+
   /**
    * Stops a recording: saved as an Asset of its window, or discarded if asked. One that recorded
    * nothing at all is discarded either way.
@@ -183,6 +190,7 @@ export class RecordingService {
         await recorder.close()
         this.publish(terminalId)
         const asset = save ? await this.save(recorder) : undefined
+        await this.drainClips(recorder)
         await rm(recorder.directory, { recursive: true, force: true })
         return asset ? { ok: true, asset } : { ok: true, discarded: true }
       })(),
@@ -192,8 +200,20 @@ export class RecordingService {
   async clip(terminalId: string): Promise<RecordingStop> {
     const recorder = this.recorders.get(terminalId)
     if (recorder?.meta.mode !== 'dashcam') return { ok: false, reason: 'refused' }
-    await recorder.flush()
-    const asset = await this.track(this.save(recorder))
+    const run = (async () => {
+      await recorder.flush()
+      return this.save(recorder)
+    })()
+    const active = this.clips.get(recorder) ?? new Set<Promise<unknown>>()
+    active.add(run)
+    this.clips.set(recorder, active)
+    void run
+      .finally(() => {
+        active.delete(run)
+        if (!active.size && this.clips.get(recorder) === active) this.clips.delete(recorder)
+      })
+      .catch(() => {})
+    const asset = await this.track(run)
     return asset ? { ok: true, asset } : { ok: false, reason: 'refused' }
   }
   /** A dashcam goes on as a normal recording, its latest stretch the recording's beginning. */
@@ -241,6 +261,7 @@ export class RecordingService {
         await recorder.close()
         this.publish(recorder.meta.terminalId)
         if (recorder.meta.mode === 'normal') await this.save(recorder)
+        await this.drainClips(recorder)
         await rm(recorder.directory, { recursive: true, force: true })
       })().catch(() =>
         // A save that failed leaves the recording on disk: the next start saves it.

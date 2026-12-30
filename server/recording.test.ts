@@ -572,3 +572,17 @@ test('a recording of nothing, or one stopped without saving, leaves nothing', as
   assert.equal(f.store.assets.views().length, 0)
   assert.deepEqual(await directories(f.root), [])
 })
+
+test('stopping a dashcam while a clip is in flight waits for the clip before removing segments', async (t) => {
+  const f = await fixture(t)
+  await f.request({ action: 'start', mode: 'dashcam', input: false })
+  f.window().show('concurrent clip')
+  await wait(40)
+  const clipping = f.recordings.clip(f.terminalId)
+  const stopping = f.recordings.stop(f.terminalId, false)
+  const [clipResult, stopResult] = await Promise.all([clipping, stopping])
+  assert.equal(clipResult.ok, true)
+  assert.deepEqual(stopResult, { ok: true, discarded: true })
+  assert.equal(f.store.assets.views().length, 1)
+  assert.deepEqual(await directories(f.root), [])
+})

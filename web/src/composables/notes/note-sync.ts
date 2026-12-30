@@ -79,7 +79,7 @@ export function useNoteSync(
     /** ProseMirror ends a composition shortly after the event. */
     compositionEnded() {
       clearTimeout(compositionTimer)
-      setTimeout(reconcile, 30)
+      compositionTimer = setTimeout(reconcile, 30)
     },
     /**
      * The composer has sent this section, and its removal arrives like a peer's edit; only that

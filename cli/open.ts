@@ -178,6 +178,7 @@ async function transferFile(
   })
   socket.on('drain', () => wake?.())
   socket.on('end', () => fail(new CanvasError('copy connection closed')))
+  socket.on('close', () => fail(new CanvasError('copy connection closed')))
   socket.on('error', () => fail(new CanvasError('copy connection closed')))
   const sleep = async () => {
     const { promise, resolve } = Promise.withResolvers<void>()

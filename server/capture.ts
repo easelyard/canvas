@@ -532,7 +532,10 @@ export function serveCaptureRequest(
         if (socket.destroyed) lease.close()
         else send({ ok: true, state: 'ready' })
       })
-      .catch((error) => reject(error instanceof CaptureError ? error.reason : 'capture-failed'))
+      .catch((error) => {
+        lease.close()
+        reject(error instanceof CaptureError ? error.reason : 'capture-failed')
+      })
   })
   send({ ok: true, state: 'prepared', id: lease.id, publicUrl: lease.publicUrl })
   socket.resume()

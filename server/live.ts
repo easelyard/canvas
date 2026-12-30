@@ -82,6 +82,7 @@ export interface LiveSocket {
   readonly bufferedAmount: number
   send(data: string): void
   close(code?: number, reason?: string): void
+  terminate?(): void
   on(event: 'open' | 'close' | 'error', listener: (...args: unknown[]) => void): void
 }
 
@@ -158,7 +159,9 @@ class ProducerSocket {
 
   /** Ends the stream: the server takes the run as finished, not interrupted. */
   close() {
-    this.socket.close(1000, 'ended')
+    if (this.socket.readyState === WebSocket.CONNECTING && this.socket.terminate)
+      this.socket.terminate()
+    else this.socket.close(1000, 'ended')
   }
 }
 

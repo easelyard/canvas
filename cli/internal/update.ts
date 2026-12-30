@@ -11,12 +11,33 @@ import { CanvasError } from '../errors.ts'
 import { install, payloadRoot } from './install.ts'
 import { dialStream, type Frames } from './socket.ts'
 
+const OPEN_TIMEOUT_MS = 30_000
+const BUNDLE_IDLE_TIMEOUT_MS = 30_000
+const BUNDLE_TOTAL_TIMEOUT_MS = 120_000
+
 /** The server streams its CLI to a machine that runs another build; the machine becomes that build. */
 async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Build, frames: Frames) {
   const opened = new Promise<OpenFrame>((resolve, reject) => {
-    socket.once('close', () => reject(new CanvasError('Canvas connection closed')))
+    let settled = false
+    const settle = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      socket.off('close', onClose)
+      socket.off('error', onError)
+      fn()
+    }
+    const onClose = () => settle(() => reject(new CanvasError('Canvas connection closed')))
+    const onError = () => settle(() => reject(new CanvasError('Canvas connection closed')))
+    const timer = setTimeout(
+      () => settle(() => reject(new CanvasError('Timed out waiting for Canvas CLI update'))),
+      OPEN_TIMEOUT_MS,
+    )
+    timer.unref()
+    socket.once('close', onClose)
+    socket.once('error', onError)
     frames.consume((frame) => {
-      if (frame.type === 'open') resolve(frame)
+      if (frame.type === 'open') settle(() => resolve(frame))
     })
   })
   const { id, stream } = await opened
@@ -43,18 +64,50 @@ function collectBundle(socket: WebSocket) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = []
     let total = 0
+    let settled = false
+    let idleTimer: ReturnType<typeof setTimeout> | undefined
+    const cleanup = () => {
+      clearTimeout(idleTimer)
+      clearTimeout(totalTimer)
+    }
+    const fail = (message: string) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      socket.terminate()
+      reject(new CanvasError(message))
+    }
+    const armIdle = () => {
+      clearTimeout(idleTimer)
+      idleTimer = setTimeout(
+        () => fail('Timed out receiving Canvas CLI update'),
+        BUNDLE_IDLE_TIMEOUT_MS,
+      )
+      idleTimer.unref()
+    }
+    const totalTimer = setTimeout(
+      () => fail('Timed out receiving Canvas CLI update'),
+      BUNDLE_TOTAL_TIMEOUT_MS,
+    )
+    totalTimer.unref()
+    armIdle()
     socket.on('message', (data: Buffer, binary: boolean) => {
-      if (!binary) return
+      if (!binary || settled) return
+      armIdle()
       total += data.length
       if (total > 64 * 1024 * 1024) {
-        socket.terminate()
-        reject(new CanvasError('Canvas sent an oversized CLI'))
+        fail('Canvas sent an oversized CLI')
         return
       }
       chunks.push(data)
     })
-    socket.once('close', () => resolve(Buffer.concat(chunks)))
-    socket.once('error', () => reject(new CanvasError('Canvas connection closed')))
+    socket.once('close', () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(Buffer.concat(chunks))
+    })
+    socket.once('error', () => fail('Canvas connection closed'))
   })
 }
 

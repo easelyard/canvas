@@ -693,7 +693,11 @@ export class LiveTerminal {
           this.pump(ws)
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (view.pendingFence !== generation) return
+        view.pendingFence = undefined
+        if (!this.closed && this.clients.has(ws) && this.canRender(ws)) this.pump(ws)
+      })
   }
   /** The browser showed a completion in the focused pane, in the frame it was last sent. */
   private completionRead(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
@@ -756,6 +760,10 @@ export class LiveTerminal {
   }
   /** Keeps the window open with no browser on it until disposed; `closed` hears when it closes. */
   hold(closed: (removed: boolean) => void): Disposable {
+    if (this.closed) {
+      closed(false)
+      return { [Symbol.dispose]() {} }
+    }
     this.holders.add(closed)
     clearTimeout(this.idle)
     return {

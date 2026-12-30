@@ -190,6 +190,8 @@ interface InFlight {
 export class AutomationService implements Disposable {
   private readonly inFlight = new Set<InFlight>()
   private shown = new Map<string, AutomationWindowState>()
+  private reconciling = false
+  private reconcilePending = false
   private readonly sweeper: ReturnType<typeof setInterval>
   private readonly records: AutomationRecords
   private readonly store: Store
@@ -334,57 +336,71 @@ export class AutomationService implements Disposable {
    * is told whether it may type.
    */
   private readonly reconcile = () => {
-    const defaults = this.store.settings().cli
-    const connections = new Map(
-      this.store.list<Connection>('connection').map((connection) => [connection.id, connection]),
-    )
-    const sessions = new Map(this.records.sessions().map((session) => [session.id, session]))
-    const disabled = new Set(
-      [...sessions.values()]
-        .filter((session) => {
-          const connection = connections.get(session.connectionId)
-          return !connection || !resolveCli(connection.cli, defaults).automation
-        })
-        .map((session) => session.id),
-    )
-    // Ending or releasing publishes a change, which runs this again with them gone.
-    if (disabled.size) {
-      this.records.end((session) => disabled.has(session.id), 'disabled')
+    if (this.reconciling) {
+      this.reconcilePending = true
       return
     }
-    // What grants power fails closed: a takeover the session's rights no longer cover goes,
-    // unless a person allowed that one take.
-    this.edits.reconcile(sessions)
-    const takeovers = this.records.takeovers()
-    const uncovered = takeovers.filter((item) => {
-      const session = sessions.get(item.sessionId)
-      if (!session) return false
-      if (sessions.values().some((origin) => origin.terminalId === item.terminalId)) return true
-      const decision = this.records.decision(session, 'terminals.take', item.terminalId)
-      return item.once ? decision === 'deny' : decision !== 'allow'
-    })
-    if (this.records.releaseAll(uncovered, 'rights')) return
-    this.prompts.settleWhere((prompt, target) => {
-      const session = sessions.get(prompt.sessionId)
-      return (
-        !session ||
-        (!!target && !this.store.directory.find(target.terminalId)) ||
-        (prompt.operation
-          ? this.records.decision(session, prompt.operation, prompt.scope)
-          : this.records.decision(
-              session,
-              prompt.access === 'read' ? 'terminals.read' : 'terminals.take',
-              prompt.terminalId,
-            )) === 'deny'
-      )
-    }, 'deny')
-    // Why takeovers ended since the last change: a window closed, a session let it go or went
-    // idle or ended, or a person took it back. Input waiting for one, and its recording, say so.
-    const released = this.records.releasedSince()
-    for (const request of this.inFlight)
-      this.reconcileRequest(request, sessions.get(request.sessionId), released)
-    this.show(takeovers, released)
-    this.follow()
+    this.reconciling = true
+    try {
+      do {
+        this.reconcilePending = false
+        const defaults = this.store.settings().cli
+        const connections = new Map(
+          this.store
+            .list<Connection>('connection')
+            .map((connection) => [connection.id, connection]),
+        )
+        const sessions = new Map(this.records.sessions().map((session) => [session.id, session]))
+        const disabled = new Set(
+          [...sessions.values()]
+            .filter((session) => {
+              const connection = connections.get(session.connectionId)
+              return !connection || !resolveCli(connection.cli, defaults).automation
+            })
+            .map((session) => session.id),
+        )
+        // Ending or releasing publishes a change, which schedules another pass with them gone.
+        if (disabled.size) {
+          this.records.end((session) => disabled.has(session.id), 'disabled')
+          continue
+        }
+        // What grants power fails closed: a takeover the session's rights no longer cover goes,
+        // unless a person allowed that one take.
+        this.edits.reconcile(sessions)
+        const takeovers = this.records.takeovers()
+        const uncovered = takeovers.filter((item) => {
+          const session = sessions.get(item.sessionId)
+          if (!session) return false
+          if (sessions.values().some((origin) => origin.terminalId === item.terminalId)) return true
+          const decision = this.records.decision(session, 'terminals.take', item.terminalId)
+          return item.once ? decision === 'deny' : decision !== 'allow'
+        })
+        if (this.records.releaseAll(uncovered, 'rights')) continue
+        this.prompts.settleWhere((prompt, target) => {
+          const session = sessions.get(prompt.sessionId)
+          return (
+            !session ||
+            (!!target && !this.store.directory.find(target.terminalId)) ||
+            (prompt.operation
+              ? this.records.decision(session, prompt.operation, prompt.scope)
+              : this.records.decision(
+                  session,
+                  prompt.access === 'read' ? 'terminals.read' : 'terminals.take',
+                  prompt.terminalId,
+                )) === 'deny'
+          )
+        }, 'deny')
+        // Why takeovers ended since the last change: a window closed, a session let it go or went
+        // idle or ended, or a person took it back. Input waiting for one, and its recording, say so.
+        const released = this.records.releasedSince()
+        for (const request of this.inFlight)
+          this.reconcileRequest(request, sessions.get(request.sessionId), released)
+        this.show(takeovers, released)
+        this.follow()
+      } while (this.reconcilePending)
+    } finally {
+      this.reconciling = false
+    }
   }
 
   private reconcileRequest(
@@ -392,6 +408,7 @@ export class AutomationService implements Disposable {
     session: AutomationSession | undefined,
     released: ReadonlyMap<string, AutomationReleaseReason>,
   ) {
+    if (request.why) return
     if (!session) request.why = 'ended'
     else if (request.input && !request.sent && !this.holds(session, request.input)) {
       request.why = 'released'

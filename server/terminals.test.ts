@@ -1759,3 +1759,79 @@ test('a socket that cannot drain is owed only the latest clipboard copy', async 
   assert.deepEqual(copies(slow), ['b25l', 'dGhyZWU='])
   await f.terminal.close()
 })
+
+test('a failed completion fence clears pendingFence so subsequent completion frames still publish', async () => {
+  const { channels, proc } = fakeTransport()
+  let failFence = true
+  proc.completionFence = async () => {
+    if (failFence) throw new Error('fence failed')
+    return {
+      id: 'window',
+      name: 'Window',
+      status: 'done',
+      layout: 'after',
+      panes: [
+        {
+          id: 'pane',
+          name: '1',
+          active: true,
+          status: 'done',
+          completion: { bootId: 'b', sequence: 1 },
+        },
+      ],
+    }
+  }
+  const terminal = new LiveTerminal({
+    connection: {
+      id: 'r_fake',
+      connectionId: 'fake',
+      connectionName: 'Fake',
+      name: 'herdr',
+      runtime: 'herdr',
+      transport: 'local',
+    },
+    terminalId: 'cvt_111111111111',
+    nativeTabId: 'window',
+    handle: { cleanup: async () => {} } as never,
+    proc,
+    size: { cols: 8, rows: 2 },
+    reads: new CompletionReads(new Store(':memory:')),
+    onClose() {},
+  })
+  const client = new Client()
+  channels.screen.set({ grid: textGrid('ready', 8, 2), mouse: [] })
+  terminal.join(client.socket)
+  client.command({ type: 'completion-fence', generation: 1 })
+  await tick()
+  failFence = false
+  channels.painted.set({
+    id: 'window',
+    name: 'Window',
+    status: 'done',
+    layout: 'after',
+    panes: [
+      {
+        id: 'pane',
+        name: '1',
+        active: true,
+        status: 'done',
+        completion: { bootId: 'b', sequence: 1 },
+      },
+    ],
+  })
+  await tick()
+  assert.ok(
+    messages(client).some((m) => m.type === 'completion-frame' && m.generation === 1),
+    'completion frame published after failed fence cleared pendingFence',
+  )
+  await terminal.close()
+})
+
+test('holding an already-closed LiveTerminal notifies closed(false) immediately', async () => {
+  const f = fakeWindow()
+  await f.terminal.close()
+  const calls: boolean[] = []
+  const hold = f.terminal.hold((removed) => calls.push(removed))
+  assert.deepEqual(calls, [false])
+  hold[Symbol.dispose]()
+})

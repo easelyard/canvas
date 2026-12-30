@@ -87,3 +87,46 @@ test('marks startup resources warm when all probes hit cache and never enters do
   assert.equal(bootstrap.warm.value, true)
   assert.equal(bootstrap.downloading.value, false)
 })
+
+test('waits for all sibling loads to settle before exposing retry after a partial failure', async () => {
+  const slow = Promise.withResolvers<void>()
+  let slowCalls = 0
+  let failFast = true
+  const bootstrap = createResourceBootstrapper([
+    {
+      id: 'slow',
+      totalCount: 1,
+      totalBytes: 100,
+      load: async () => {
+        slowCalls++
+        await slow.promise
+      },
+    },
+    {
+      id: 'fast',
+      totalCount: 1,
+      totalBytes: 100,
+      load: async () => {
+        if (failFast) throw new Error('fast failed')
+      },
+    },
+  ])
+
+  bootstrap.start()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  // Still waiting for sibling slow resource, so calling retry does not start a second slow load.
+  assert.equal(bootstrap.loading.value, true)
+  bootstrap.retry()
+  assert.equal(slowCalls, 1)
+
+  slow.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(bootstrap.loading.value, false)
+  assert.equal(bootstrap.error.value, 'fast failed')
+
+  failFast = false
+  bootstrap.retry()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(bootstrap.ready.value, true)
+  assert.equal(slowCalls, 1, 'completed slow sibling is not reloaded on retry')
+})
