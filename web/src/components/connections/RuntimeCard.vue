@@ -13,7 +13,7 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import { connectionAddress, runtimeKind } from '../../utils/connections/connection-display'
 import { statusLabel } from '../../utils/status'
 import { needsAttention } from '../../utils/workspace/canvas-status'
-import { canStartRuntime, isReachable } from '../../utils/workspace/runtime-status'
+import { canStartRuntime, isReachable, runtimeStatus } from '../../utils/workspace/runtime-status'
 import FeatureFailure from '../feature/FeatureFailure.vue'
 import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
@@ -108,15 +108,25 @@ const shownStatus = (status: ProgramStatus, terminalId: string) =>
           :message="t('app.loadFailed')"
           @retry="workspace.refreshRuntime(runtime.id)"
         />
-        <p v-else-if="listing.status === 'disconnected'" class="runtime-error text-xs text-muted">
+        <p
+          v-else-if="runtimeStatus(listing) === 'disconnected'"
+          class="runtime-error text-xs text-muted"
+        >
           {{ t('app.connectionDisconnected') }}
         </p>
+        <div
+          v-else-if="runtimeStatus(listing) === 'starting' || workspace.startingRuntime(runtime.id)"
+          class="runtime-starting flex items-center gap-1.5 text-xs text-muted"
+        >
+          <UIcon name="i-lucide-loader-circle" class="size-3.5 shrink-0 motion-safe:animate-spin" />
+          <span>{{ t('app.startingRuntime') }}</span>
+        </div>
         <div v-else-if="canStartRuntime(listing)" class="runtime-offline flex flex-col gap-2">
-          <p v-if="listing.error" class="runtime-error text-xs text-error wrap-anywhere">
-            {{ listing.error }}
-          </p>
-          <p v-else class="runtime-error text-xs text-muted">
+          <p class="runtime-error text-xs text-muted">
             {{ t('app.runtimeOffline') }}
+          </p>
+          <p v-if="listing.error" class="text-xs text-dimmed wrap-anywhere">
+            {{ listing.error }}
           </p>
           <UButton
             class="runtime-start self-start"

@@ -17,6 +17,10 @@ import type { CanvasNotification } from '../shared/notification.ts'
 
 export class TerminalManager {
   entries = new Map<string, Promise<LiveTerminal>>()
+  private readonly creating = new Map<
+    string,
+    { runtimeId: string; connectionId: string; controller: AbortController }
+  >()
   private readonly live = new Set<LiveTerminal>()
   private stopped = false
   /** The Connections and Runtimes whose windows are closing. */
@@ -138,9 +142,28 @@ export class TerminalManager {
     if (!this.entries.has(terminalId)) {
       if (this.entries.size >= 100)
         throw new RequestError(400, 'At most 100 active terminal windows are supported')
-      const creating = this.create(terminalId, connection, nativeSpaceId, nativeTabId)
+      const controller = new AbortController()
+      this.creating.set(terminalId, {
+        runtimeId: connection.id,
+        connectionId: connection.connectionId,
+        controller,
+      })
+      const creating = this.create(
+        terminalId,
+        connection,
+        nativeSpaceId,
+        nativeTabId,
+        controller.signal,
+      )
       this.entries.set(terminalId, creating)
-      creating.catch(() => this.entries.delete(terminalId))
+      creating
+        .catch(() => {
+          if (this.entries.get(terminalId) === creating) this.entries.delete(terminalId)
+        })
+        .finally(() => {
+          if (this.creating.get(terminalId)?.controller === controller)
+            this.creating.delete(terminalId)
+        })
     }
     const terminal = await this.entries.get(terminalId)!
     this.assertOpenable(connection)
@@ -156,19 +179,22 @@ export class TerminalManager {
     connection: RuntimeConnection,
     nativeSpaceId: string,
     nativeTabId: string,
+    signal: AbortSignal,
   ) {
     const handle = await openTerminal(connection, nativeSpaceId, nativeTabId).catch(
       async (error) => {
         // A recorder may be the only viewer. Confirm a missing tab even without an active watch.
-        if (!this.stopped && this.store.directory.find(terminalId))
+        if (!signal.aborted && !this.stopped && this.store.directory.find(terminalId))
           topology(this.store, connection, await snapshot(connection))
         throw error
       },
     )
     let transport: WindowTransport | undefined
     try {
+      if (signal.aborted) throw new RequestError(503, 'Runtime is unavailable')
       const { cols, rows } = this.normalSize(terminalId)
       transport = await handle.connect(cols, rows)
+      if (signal.aborted) throw new RequestError(503, 'Runtime is unavailable')
       this.assertOpenable(connection)
       this.store.directory.require(terminalId)
       const terminal = new LiveTerminal({
@@ -257,9 +283,20 @@ export class TerminalManager {
   async captureFilePaste(terminalId: string, ws: TerminalChannel) {
     return (await this.entry(terminalId))?.captureFilePaste(ws)
   }
+  /** Aborts any in-flight terminal opens for a runtime that went offline or disconnected. */
+  abortRuntime(runtimeId: string) {
+    for (const entry of this.creating.values())
+      if (entry.runtimeId === runtimeId) entry.controller.abort()
+  }
+  /** Aborts any in-flight terminal opens for a connection whose host link dropped. */
+  abortConnection(connectionId: string) {
+    for (const entry of this.creating.values())
+      if (entry.connectionId === connectionId) entry.controller.abort()
+  }
   /** Closes a Runtime's windows, and opens none of them until `afterClose` is done. */
   async closeRuntime(runtimeId: string, afterClose?: () => void | Promise<void>) {
     if (this.closing.has(runtimeId)) throw new RequestError(409, 'Runtime is already changing')
+    this.abortRuntime(runtimeId)
     this.intake.forgetRuntime(runtimeId)
     await this.retire(runtimeId, (terminal) => terminal.runtimeId === runtimeId, afterClose)
   }
@@ -267,6 +304,7 @@ export class TerminalManager {
   async closeConnection(connectionId: string, afterClose?: () => void | Promise<void>) {
     if (this.closing.has(connectionId))
       throw new RequestError(409, 'Connection is already changing')
+    this.abortConnection(connectionId)
     this.intake.forget(connectionId)
     await this.retire(
       connectionId,
@@ -297,6 +335,7 @@ export class TerminalManager {
   }
   async closeAll() {
     this.stopped = true
+    for (const entry of this.creating.values()) entry.controller.abort()
     this.intake[Symbol.dispose]()
     await this.closeWindows(() => true)
   }

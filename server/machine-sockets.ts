@@ -98,7 +98,17 @@ export class MachineSockets {
     )
     // Taken over in the same turn: nothing the machine now says can come before its reader.
     if (frame.role === 'foreground') connect.register(id, ws)
-    else commands.serve(connection, createWebSocketStream(ws, { autoDestroy: true }))
+    else {
+      const stream = createWebSocketStream(ws, { autoDestroy: true })
+      stream.once('end', () => {
+        if (!stream.destroyed) stream.destroy()
+      })
+      // CommandSockets pauses the stream while waiting for approvals; destroy on peer close when drained.
+      ws.once('close', () => {
+        if (!stream.destroyed && stream.readableLength === 0) stream.destroy()
+      })
+      commands.serve(connection, stream)
+    }
   }
 
   /** A connection is gone: so is every link its machine made, those still signing in included. */

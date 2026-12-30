@@ -54,6 +54,7 @@ export function subscribeHerdrEvents(
     }
     if (done) return socket.destroy()
     socket.on('error', (error) => end(`Herdr API connection failed: ${error.message}`))
+    socket.once('end', () => end('Herdr ended the event subscription'))
     socket.once('close', () => end('Herdr ended the event subscription'))
     socket.on('data', (chunk: Buffer) => {
       let complete: Buffer[]
@@ -75,7 +76,10 @@ export function subscribeHerdrEvents(
         if (message?.id === id) {
           // After the start this is how herdr says that events were lost.
           if (started || message.error || message.result?.type !== 'subscription_started') {
-            end(`Herdr ended the event subscription: ${message.error?.code || 'refused'}`, started)
+            end(
+              `Herdr ended the event subscription: ${message.error?.code || 'refused'}`,
+              started && message.error?.code === 'events_lost',
+            )
             return
           }
           started = true

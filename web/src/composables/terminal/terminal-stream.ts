@@ -16,6 +16,7 @@ import { openTerminalConnection, terminalAccess } from './terminal-connection.ts
 import {
   liveTerminalMetadata,
   metadataPublishedAt,
+  offlineRuntimes,
   sawServerTime,
   updateMetadata,
 } from './terminal-metadata.ts'
@@ -121,6 +122,11 @@ export function connectionFailed(
   retry = true,
 ) {
   disconnect(session)
+  if (retry && offlineRuntimes.has(session.target.runtimeId)) {
+    session.reconnect.resetBudget()
+    setState(session, { status: 'disconnected', error: undefined, retryAttempt: undefined })
+    return
+  }
   session.connectionError = error
   session.reconnect.failed(retry)
 }

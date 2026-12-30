@@ -152,7 +152,7 @@ test('status order ranks each agent, keeps native order for ties and leaves its 
 })
 
 test('offline agents sort by their displayed unknown state without disappearing', () => {
-  const offline = { ...otherRuntime('offline'), status: 'offline' }
+  const offline = { ...otherRuntime('offline'), status: 'offline' as const }
   const result = canvasAgents(undefined, [offline, ...topology], 'status')
   assert.deepEqual(
     result.map((agent) => `${agent.runtimeId}/${agent.pane.id}`),

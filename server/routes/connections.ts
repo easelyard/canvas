@@ -112,19 +112,23 @@ export const connectionsApi = new Hono<AppEnv>()
     return c.json({ runtimes: found })
   })
   .post('/api/runtimes/:id/start', async (c) => {
-    const { store } = c.var.app
+    const { store, watchers } = c.var.app
     const { runtime } = store.requireRuntime(c.req.param('id'))
+    let listing
     try {
-      await runtimes.startRuntime(runtime, c.req.raw.signal)
+      listing = await watchers.start(
+        runtime,
+        (target, signal) => runtimes.startRuntime(target, signal),
+        (target) => snapshotRuntimeTopology(c.var.app, target),
+      )
     } catch (error) {
-      if (c.req.raw.signal.aborted || error instanceof RequestError) throw error
+      if (error instanceof RequestError) throw error
       if (error instanceof ConnectionOffline) throw new RequestError(409, error.message)
       throw new RequestError(
         502,
         error instanceof Error ? error.message : 'Failed to start runtime',
       )
     }
-    const listing = await snapshotRuntimeTopology(c.var.app, runtime)
     if (!listing) throw new RequestError(409, 'Runtime changed while starting')
     return c.json(listing)
   })

@@ -144,3 +144,23 @@ test('repeated streams on one foreground do not accumulate close listeners', asy
   }
   service.close()
 })
+
+test('statusChanges reports foreground register and disconnect transitions', () => {
+  const service = new ConnectService()
+  const changes: Array<{ connectionId: string; online: boolean }> = []
+  const sub = service.statusChanges.subscribe((event) => changes.push(event))
+  const first = socket()
+  service.register('cvr_1', first)
+  service.disconnect('cvr_1')
+  const second = socket()
+  service.register('cvr_1', second)
+  second.close()
+  assert.deepEqual(changes, [
+    { connectionId: 'cvr_1', online: true },
+    { connectionId: 'cvr_1', online: false },
+    { connectionId: 'cvr_1', online: true },
+    { connectionId: 'cvr_1', online: false },
+  ])
+  sub[Symbol.dispose]()
+  service.close()
+})

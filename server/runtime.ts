@@ -4,7 +4,7 @@ import type { RuntimeConnection } from './model.ts'
 import type { StartWatch } from './runtime-follow.ts'
 import type { WindowTransport } from './transport.ts'
 import type { CompletionToken } from '../shared/completion.ts'
-import type { ProgramStatus } from '../shared/status.ts'
+import type { ProgramStatus, RuntimeStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 
 export interface PaneSnapshot {
@@ -35,7 +35,7 @@ export interface RuntimeSnapshot {
   id: string
   runtime: 'herdr' | 'hc'
   name: string
-  status: 'online' | 'offline' | 'disconnected'
+  status: RuntimeStatus
   error?: string
   serverVersion?: string
   /** When the read of it began, on the server's clock. */

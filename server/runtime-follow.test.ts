@@ -1,8 +1,16 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { ConnectionOffline } from './connect.ts'
 import { releaseConnection } from './lifecycle.ts'
-import { followRuntime, refreshRuntime, wakeRuntime, type StartWatch } from './runtime-follow.ts'
+import {
+  disconnectConnection,
+  followRuntime,
+  refreshRuntime,
+  wakeConnection,
+  wakeRuntime,
+  type StartWatch,
+} from './runtime-follow.ts'
 import type { ReadMark } from './sequence.ts'
 import type { RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
@@ -140,4 +148,37 @@ test("releasing a connection's connections closes its watch for good, and says s
   await sleep(300)
   assert.deepEqual(seen, [])
   assert.equal(f.watches.length, 1)
+})
+
+test('disconnectConnection fails active watches immediately and wakeConnection wakes out of backoff', async (t) => {
+  const f = fixture(t)
+  const errors: Error[] = []
+  followRuntime(
+    f.connection,
+    async (_runtime, handlers) => {
+      f.state.starts++
+      if (f.state.refuse) throw new ConnectionOffline()
+      const watch = { ...handlers, refreshed: 0, closed: false }
+      f.watches.push(watch)
+      return { refresh: () => watch.refreshed++, close: () => (watch.closed = true) }
+    },
+    {
+      snapshot: () => {},
+      failed: (error) => errors.push(error),
+    },
+  )
+  await sleep(10)
+  assert.equal(f.watches.length, 1)
+  f.state.refuse = true
+  disconnectConnection(f.connection.connectionId)
+  assert.equal(f.watches[0]!.closed, true)
+  assert.ok(errors.at(-1) instanceof ConnectionOffline)
+  // Enter backoff after immediate retry fails, then wake immediately on host reconnect.
+  await sleep(300)
+  const startsBeforeWake = f.state.starts
+  f.state.refuse = false
+  wakeConnection(f.connection.connectionId)
+  await sleep(40)
+  assert.equal(f.state.starts, startsBeforeWake + 1)
+  assert.equal(f.watches.length, 2)
 })

@@ -13,7 +13,7 @@ type Answer = Pick<RuntimeSnapshot, 'id' | 'status' | 'serverVersion' | 'readAt'
 
 /** What a runtime last answered: its version, or why there is none. */
 export interface RuntimeHealth {
-  state: 'connecting' | 'disconnected' | 'failed' | 'online'
+  state: 'connecting' | 'starting' | 'disconnected' | 'failed' | 'online'
   text: string
   title?: string
 }
@@ -41,6 +41,7 @@ export function useConnectionProbe(connection: Connection | undefined, unchanged
     const answer = pending.value ? undefined : result.value?.find((item) => item.id === id)
     const current = !answer || (listing && listing.readAt > answer.readAt) ? listing : answer
     if (!current) return { state: 'connecting', text: t('app.checkingConnection') }
+    if (current.status === 'starting') return { state: 'starting', text: t('app.startingRuntime') }
     if (current.status === 'disconnected')
       return { state: 'disconnected', text: t('app.connectionDisconnected') }
     if (!isReachable(current))
@@ -65,6 +66,8 @@ export function useConnectionProbe(connection: Connection | undefined, unchanged
     if (answered === states.length) return undefined
     if (answered)
       return { text: t('app.connectionProbePartial', { answered, total: states.length }) }
+    if (states.some((state) => state === 'starting' || state === 'connecting'))
+      return { text: t('app.checkingConnection'), pending: true }
     if (states.every((state) => state === 'disconnected'))
       return { text: t('app.connectionDisconnected'), retry: true }
     return { text: t('app.connectionProbeFailed'), failed: true, retry: true }

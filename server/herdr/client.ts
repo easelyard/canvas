@@ -240,7 +240,9 @@ class HerdrClient implements WindowTransport {
         this.reader.end()
       } catch (error) {
         this.fail(error)
+        return
       }
+      this.finish({ exitCode: this.initialized ? 0 : 1 })
     })
     this.socket.once('close', () => this.finish({ exitCode: this.initialized ? 0 : 1 }))
   }

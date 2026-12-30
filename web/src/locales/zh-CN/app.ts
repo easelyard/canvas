@@ -97,6 +97,7 @@ export default {
   connectionDisconnected: '已断开',
   connectionFailed: '失败',
   runtimeOffline: '运行时离线',
+  startingRuntime: '正在启动运行时…',
   startRuntime: '启动运行时',
   connectionActions: '连接操作',
   addRuntimeMenu: '添加运行时…',

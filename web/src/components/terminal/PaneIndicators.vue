@@ -15,10 +15,11 @@ import type { PaneSnapshot, ProgramStatus } from '../../api/types'
 
 const { t } = useI18n()
 const { document } = useCardWindow()
-const { connection, available, status, fresh, masked } = defineProps<{
+const { connection, available, unavailableReason, status, fresh, masked } = defineProps<{
   panes: PaneSnapshot[]
   status: ProgramStatus
   available: boolean
+  unavailableReason?: 'disconnected' | 'offline' | 'starting' | 'missing'
   connection: 'connecting' | 'connected' | 'disconnected' | 'closed'
   error?: string
   readOnly?: boolean
@@ -37,7 +38,13 @@ const summary = computed(() =>
   connection === 'closed'
     ? t('terminal.closed')
     : !available
-      ? t('terminal.unavailable')
+      ? unavailableReason === 'starting'
+        ? t('app.startingRuntime')
+        : unavailableReason === 'disconnected'
+          ? t('terminal.connectionDisconnected')
+          : unavailableReason === 'offline'
+            ? t('app.runtimeOffline')
+            : t('terminal.unavailable')
       : connection === 'connecting'
         ? t('terminal.connection.connecting')
         : connection === 'disconnected'

@@ -7,7 +7,7 @@ import {
   type RuntimeSnapshot,
   type TerminalSnapshot,
 } from '../../api/types.ts'
-import { isReachable } from './runtime-status.ts'
+import { isReachable, runtimeStatus } from './runtime-status.ts'
 
 export interface WindowVisualState {
   status: ProgramStatus
@@ -16,6 +16,10 @@ export interface WindowVisualState {
 export interface CanvasIndicator {
   count: number
   status: ProgramStatus | null
+}
+export interface RuntimeUnavailable {
+  state: 'connecting' | 'starting' | 'offline' | 'disconnected'
+  text: string
 }
 export const needsAttention = (status: ProgramStatus) => status === 'attention' || status === 'done'
 
@@ -78,17 +82,22 @@ export function canvasIndicators(
   return result
 }
 
-/** An online runtime summarizes its terminals; otherwise only its failure, or the connecting label, remains. */
+/** An online runtime summarizes its terminals; otherwise its explicit non-online state remains. */
 export function runtimeIndicator(
   runtime: RuntimeSnapshot | undefined,
   connecting: string,
   mask?: (terminalId: string) => boolean,
-): { indicator: CanvasIndicator } | { unavailable: string } {
-  if (runtime?.status === 'disconnected') return { unavailable: t('app.connectionDisconnected') }
-  if (!runtime || !isReachable(runtime)) return { unavailable: runtime?.error || connecting }
+): { indicator: CanvasIndicator } | { unavailable: RuntimeUnavailable } {
+  const state = runtimeStatus(runtime)
+  if (state === 'connecting') return { unavailable: { state, text: connecting } }
+  if (state === 'starting') return { unavailable: { state, text: t('app.startingRuntime') } }
+  if (state === 'disconnected')
+    return { unavailable: { state, text: t('app.connectionDisconnected') } }
+  if (state === 'offline')
+    return { unavailable: { state, text: runtime?.error || t('app.runtimeOffline') } }
   return {
     indicator: indicator(
-      runtime.spaces.flatMap((space) =>
+      runtime!.spaces.flatMap((space) =>
         space.terminals.map(
           (window) => windowVisualState(runtime, window, true, mask?.(window.id)).status,
         ),

@@ -1,4 +1,5 @@
 export type ProgramStatus = 'attention' | 'done' | 'working' | 'idle' | 'unknown'
+export type RuntimeStatus = 'online' | 'offline' | 'disconnected' | 'starting'
 
 export const statusPriority: Readonly<Record<ProgramStatus, number>> = {
   attention: 4,

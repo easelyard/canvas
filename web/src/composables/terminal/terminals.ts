@@ -12,6 +12,7 @@ import {
   liveTerminalMetadata,
   metadataPublishedAt,
   metadataRuntimes,
+  offlineRuntimes,
   sawServerTime,
 } from './terminal-metadata.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
@@ -67,6 +68,9 @@ export function retainTerminalMetadata(
 ) {
   metadataRuntimes.clear()
   for (const runtimeId of runtimeIds) metadataRuntimes.add(runtimeId)
+  for (const runtimeId of [...offlineRuntimes])
+    if (!metadataRuntimes.has(runtimeId) || changedRuntimes.includes(runtimeId))
+      offlineRuntimes.delete(runtimeId)
   forgetClosedViews(metadataRuntimes, changedRuntimes)
   const next = new Map(liveTerminalMetadata.value)
   for (const session of sessions.values()) {
@@ -104,16 +108,29 @@ export function acknowledgeTerminalMetadata(
     for (const key of current.keys()) if (!next.has(key)) metadataPublishedAt.delete(key)
     liveTerminalMetadata.value = next
   }
+  const byRuntime = new Map(topology.map((connection) => [connection.id, connection]))
+  for (const connection of topology) {
+    if (isReachable(connection)) offlineRuntimes.delete(connection.id)
+    else offlineRuntimes.add(connection.id)
+  }
   for (const session of sessions.values()) {
-    const runtime = online.get(session.target.runtimeId)
-    if (!runtime) continue
+    const listed = byRuntime.get(session.target.runtimeId)
+    if (!listed) continue
+    if (!isReachable(listed)) {
+      if (session.state.status !== 'connected' && session.state.status !== 'closed') {
+        disconnect(session)
+        session.reconnect.resetBudget()
+        setState(session, { status: 'disconnected', error: undefined, retryAttempt: undefined })
+      }
+      continue
+    }
     const key = session.target.terminalId
-    const present = runtime.spaces.some((space) =>
+    const present = listed.spaces.some((space) =>
       space.terminals.some((window) => window.id === session.target.terminalId),
     )
     if (present) {
-      if (recovered.has(runtime.id)) session.reconnect.recovered()
-    } else if (!next.has(key)) windowRemoved(session, runtime.readAt)
+      if (recovered.has(listed.id)) session.reconnect.recovered()
+    } else if (!next.has(key)) windowRemoved(session, listed.readAt)
   }
 }
 
@@ -149,6 +166,7 @@ function clearTerminals() {
   liveTerminalMetadata.value = new Map()
   metadataPublishedAt.clear()
   metadataRuntimes.clear()
+  offlineRuntimes.clear()
   clearDownloads()
   clearDirectories()
   clearUrls()

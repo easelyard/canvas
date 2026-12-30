@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toRaw } from 'vue'
+import { computed, ref, shallowRef, toRaw, type Ref } from 'vue'
 import { dequal } from 'dequal/lite'
 import { defineStore } from 'pinia'
 import {
@@ -415,9 +415,14 @@ function clearWorkspace(core: WorkspaceCore) {
   core.refreshing.value = false
 }
 
-function createRuntimeStarter(list: (incoming: readonly RuntimeSnapshot[]) => void) {
+function createRuntimeStarter(
+  listedTopology: Readonly<Ref<RuntimeSnapshot[]>>,
+  list: (incoming: readonly RuntimeSnapshot[]) => void,
+) {
   const startingRuntimes = ref<ReadonlySet<string>>(new Set())
-  const startingRuntime = (runtimeId: string) => startingRuntimes.value.has(runtimeId)
+  const startingRuntime = (runtimeId: string) =>
+    startingRuntimes.value.has(runtimeId) ||
+    listedTopology.value.some((item) => item.id === runtimeId && item.status === 'starting')
   async function startRuntime(runtimeId: string): Promise<boolean> {
     if (startingRuntimes.value.has(runtimeId)) return false
     const context = apiContext()
@@ -574,7 +579,7 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
     verifySession: () => useSessionStore().verifySession(),
     notifyError: notify.error,
   })
-  const starter = createRuntimeStarter(list)
+  const starter = createRuntimeStarter(listedTopology, list)
   useEventListener(document, 'visibilitychange', () => {
     if (document.visibilityState === 'visible') topology.onPageReturn()
   })

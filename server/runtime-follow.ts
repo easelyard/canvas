@@ -1,6 +1,7 @@
 // One watch of each runtime, shared by whoever follows it.
 import { setTimeout as sleep } from 'node:timers/promises'
 import { logIdentifier } from '../shared/log-line.ts'
+import { ConnectionOffline } from './connect.ts'
 import { log } from './log.ts'
 import { onRelease } from './lifecycle.ts'
 import type { RuntimeConnection } from './model.ts'
@@ -52,6 +53,7 @@ class Follower<T> {
   readonly listeners = new Set<FollowListener<T>>()
   private readonly stopping = new AbortController()
   private retry?: AbortController
+  private cancelWatch?: (error: Error) => void
   private woke = false
   private delay = FIRST_RETRY_MS
   /** The open watch. */
@@ -100,11 +102,14 @@ class Follower<T> {
     const end = (error?: Error) => {
       if (done.signal.aborted) return
       done.abort()
+      if (this.cancelWatch === cancel) this.cancelWatch = undefined
       this.watch?.close()
       this.watch = undefined
       if (error && !signal.aborted) this.failed(error)
       ended.resolve()
     }
+    const cancel = (error: Error) => end(error)
+    this.cancelWatch = cancel
     signal.addEventListener('abort', () => end(), { signal: done.signal })
     const handlers = {
       snapshot: (value: T, read: ReadMark) => {
@@ -112,7 +117,7 @@ class Follower<T> {
       },
       ended: end,
     }
-    start(this.connection, handlers, signal).then(
+    start(this.connection, handlers, AbortSignal.any([signal, done.signal])).then(
       (watch) => {
         if (done.signal.aborted) return watch.close()
         this.woke = false
@@ -152,6 +157,11 @@ class Follower<T> {
     this.woke = true
     this.delay = FIRST_RETRY_MS
     this.retry?.abort()
+  }
+  disconnect() {
+    if (this.closed) return
+    if (this.cancelWatch) this.cancelWatch(new ConnectionOffline())
+    else if (!(this.failure instanceof ConnectionOffline)) this.failed(new ConnectionOffline())
   }
   get closed() {
     return this.stopping.signal.aborted
@@ -211,4 +221,16 @@ export function refreshRuntime(connection: RuntimeConnection) {
 /** Wakes a runtime's watch immediately after the runtime was explicitly started. */
 export function wakeRuntime(connection: RuntimeConnection) {
   followers.get(connectionKey(connection))?.wake()
+}
+
+/** Wakes every watched runtime on a connection that just came back online. */
+export function wakeConnection(connectionId: string) {
+  for (const follower of followers.values())
+    if (follower.connection.connectionId === connectionId) follower.wake()
+}
+
+/** Marks every watched runtime on a dropped connection disconnected immediately. */
+export function disconnectConnection(connectionId: string) {
+  for (const follower of followers.values())
+    if (follower.connection.connectionId === connectionId) follower.disconnect()
 }

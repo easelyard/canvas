@@ -23,6 +23,10 @@ const idle: Parts = {
     view: () => ({ [Symbol.dispose]() {} }),
     sync() {},
     refreshAll() {},
+    async start(runtime, run, read) {
+      await run(runtime, new AbortController().signal)
+      return read(runtime)
+    },
   },
   closeConnection() {},
 }

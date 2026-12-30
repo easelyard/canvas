@@ -1,7 +1,9 @@
 // Push runtime changes to browsers. Only the directory persists between subscriptions.
 import { hash } from 'node:crypto'
+import type { RuntimeStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 import { Events } from './channels.ts'
+import { ConnectionOffline } from './connect.ts'
 import type { RuntimeListing, RuntimeSnapshot } from './runtime.ts'
 import { topology, publicTopology, withProgress, runtimeFailureStatus } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
@@ -26,9 +28,17 @@ interface Watched {
   sent?: string
 }
 
+interface StartingRuntime {
+  connectionId: string
+  key: string
+  controller: AbortController
+  promise: Promise<RuntimeSnapshot | undefined>
+}
+
 export class ConnectionWatchers implements Disposable {
   readonly changes = new Events<RuntimeSnapshot>()
   private readonly watched = new Map<string, Watched>()
+  private readonly starting = new Map<string, StartingRuntime>()
   private viewers = 0
   private running = false
   private closed = false
@@ -72,6 +82,89 @@ export class ConnectionWatchers implements Disposable {
       if (entry.last && !entry.following.closed) listings.push(entry.last)
     return listings
   }
+  /** The last known status of an actively watched runtime, or undefined when unwatched. */
+  statusOf(runtimeId: string): RuntimeStatus | undefined {
+    const entry = this.watched.get(runtimeId)
+    if (!entry || entry.following.closed) return undefined
+    return entry.last?.status
+  }
+  /** Aborts any in-flight runtime start on a connection whose host link dropped. */
+  connectionOffline(connectionId: string) {
+    for (const [id, active] of this.starting)
+      if (active.connectionId === connectionId) {
+        this.starting.delete(id)
+        active.controller.abort(new ConnectionOffline())
+      }
+  }
+  /**
+   * Coalesces concurrent start requests for the same runtime, broadcasts `starting` across all
+   * tabs, suppresses transient offline watcher noise while starting, and settles cleanly on exit.
+   */
+  start(
+    runtime: RuntimeConnection,
+    run: (runtime: RuntimeConnection, signal: AbortSignal) => Promise<void>,
+    read: (runtime: RuntimeConnection) => Promise<RuntimeSnapshot | undefined>,
+  ): Promise<RuntimeSnapshot | undefined> {
+    if (this.closed) return Promise.resolve(undefined)
+    const key = connectionKey(runtime)
+    const existing = this.starting.get(runtime.id)
+    if (existing?.key === key) return existing.promise
+    existing?.controller.abort()
+    const controller = new AbortController()
+    const active: StartingRuntime = {
+      connectionId: runtime.connectionId,
+      key,
+      controller,
+      promise: Promise.resolve(undefined),
+    }
+    this.starting.set(runtime.id, active)
+    const lease = this.view()
+    const promise = (async () => {
+      const entry = this.watched.get(runtime.id)
+      if (entry?.key === key) {
+        const mark = readMark()
+        this.publish(entry, {
+          status: 'starting',
+          readAt: mark.at,
+          readSequence: mark.sequence,
+          spaces: [],
+        })
+      }
+      try {
+        await run(runtime, controller.signal)
+        if (controller.signal.aborted) {
+          if (controller.signal.reason instanceof ConnectionOffline) throw controller.signal.reason
+          return undefined
+        }
+        return await read(runtime)
+      } catch (error) {
+        if (this.starting.get(runtime.id)?.controller === controller)
+          this.starting.delete(runtime.id)
+        if (!controller.signal.aborted) {
+          const current = this.watched.get(runtime.id)
+          if (current?.key === key) {
+            const mark = readMark()
+            this.publish(current, {
+              status: runtimeFailureStatus(error),
+              error: error instanceof Error ? error.message : 'Failed to start runtime',
+              readAt: mark.at,
+              readSequence: mark.sequence,
+              spaces: [],
+            })
+          }
+        }
+        if (controller.signal.aborted && controller.signal.reason instanceof ConnectionOffline)
+          throw controller.signal.reason
+        throw error
+      } finally {
+        if (this.starting.get(runtime.id)?.controller === controller)
+          this.starting.delete(runtime.id)
+        lease[Symbol.dispose]()
+      }
+    })()
+    active.promise = promise
+    return promise
+  }
   /** The connections were edited. */
   sync() {
     if (!this.running) return
@@ -90,6 +183,7 @@ export class ConnectionWatchers implements Disposable {
     for (const [id, entry] of this.watched)
       if (!present.has(id)) {
         this.watched.delete(id)
+        this.cancelStart(id)
         entry.following[Symbol.dispose]()
       }
     for (const { connection, runtime, key } of runtimes) {
@@ -103,6 +197,7 @@ export class ConnectionWatchers implements Disposable {
         if (renamed) known.following.refresh()
         continue
       }
+      if (known && known.key !== key) this.cancelStart(runtime.id)
       known?.following[Symbol.dispose]()
       this.watch(connection, runtime, key)
     }
@@ -120,6 +215,15 @@ export class ConnectionWatchers implements Disposable {
         }),
       failed: (error) => {
         if (this.watched.get(runtime.id) !== entry) return
+        const activeStart = this.starting.get(runtime.id)
+        if (activeStart?.key === entry.key) {
+          if (error instanceof ConnectionOffline) {
+            this.starting.delete(runtime.id)
+            activeStart.controller.abort(error)
+          } else {
+            return
+          }
+        }
         const read = readMark()
         this.publish(entry, {
           status: runtimeFailureStatus(error),
@@ -175,8 +279,16 @@ export class ConnectionWatchers implements Disposable {
     entry.sent = digest
     this.changes.emit(projected)
   }
+  private cancelStart(runtimeId: string) {
+    const active = this.starting.get(runtimeId)
+    if (!active) return
+    this.starting.delete(runtimeId)
+    active.controller.abort()
+  }
   private stop() {
     this.running = false
+    for (const active of this.starting.values()) active.controller.abort()
+    this.starting.clear()
     const ending = [...this.watched.values()]
     this.watched.clear()
     for (const entry of ending) entry.following[Symbol.dispose]()

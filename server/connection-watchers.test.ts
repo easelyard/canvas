@@ -254,3 +254,68 @@ test('a released runtime watch is opened again', (t) => {
   f.watchers.sync()
   assert.equal(f.follows.length, 3, 'a live watch is kept')
 })
+
+test('start coalesces concurrent calls, broadcasts starting, suppresses offline noise and exposes statusOf', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  assert.equal(f.watchers.statusOf(resolved.id), undefined, 'unwatched runtime has no status')
+  const viewer = f.watchers.view()
+  const follow = f.follows[0]!
+  follow.listener.failed(new Error('not running'))
+  assert.equal(f.watchers.statusOf(resolved.id), 'offline')
+
+  const gate = Promise.withResolvers<void>()
+  let runCalls = 0
+  const run = async (_target: RuntimeConnection, signal: AbortSignal) => {
+    runCalls++
+    await gate.promise
+    signal.throwIfAborted()
+  }
+  const read = async (): Promise<RuntimeSnapshot> => {
+    const mark = readMark()
+    const view: RuntimeSnapshot = {
+      id: resolved.id,
+      name: resolved.name,
+      runtime: resolved.runtime,
+      status: 'online',
+      readAt: mark.at,
+      readSequence: mark.sequence,
+      spaces: [],
+    }
+    f.watchers.answered(view)
+    return view
+  }
+
+  const first = f.watchers.start(resolved, run, read)
+  const second = f.watchers.start(resolved, run, read)
+  assert.equal(runCalls, 1, 'concurrent starts coalesce into one run')
+  assert.equal(f.watchers.statusOf(resolved.id), 'starting')
+  assert.equal(f.pushed.at(-1)!.status, 'starting')
+
+  // Background offline watcher errors are suppressed while starting.
+  follow.listener.failed(new Error('still starting'))
+  assert.equal(f.watchers.statusOf(resolved.id), 'starting')
+
+  gate.resolve()
+  const [a, b] = await Promise.all([first, second])
+  assert.equal(a?.status, 'online')
+  assert.equal(b?.status, 'online')
+  assert.equal(f.watchers.statusOf(resolved.id), 'online')
+
+  // Dropping the host connection aborts an in-flight start with ConnectionOffline.
+  const secondGate = Promise.withResolvers<void>()
+  const failing = f.watchers.start(
+    resolved,
+    async (_target, signal) => {
+      await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        void secondGate.promise
+      })
+    },
+    read,
+  )
+  assert.equal(f.watchers.statusOf(resolved.id), 'starting')
+  f.watchers.connectionOffline(resolved.connectionId)
+  await assert.rejects(failing, ConnectionOffline)
+  viewer[Symbol.dispose]()
+})

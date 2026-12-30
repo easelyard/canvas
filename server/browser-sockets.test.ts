@@ -30,7 +30,14 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-async function fixture(t: TestContext) {
+async function fixture(
+  t: TestContext,
+  options: {
+    runtimeStatus?: (
+      runtimeId: string,
+    ) => 'online' | 'offline' | 'disconnected' | 'starting' | undefined
+  } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-browser-sockets-'))
   const store = new Store(join(root, 'canvas.db'))
   t.after(async () => {
@@ -66,6 +73,7 @@ async function fixture(t: TestContext) {
       received: (kind: string, id: string, _channel: unknown, session: string) =>
         ended.push(`${kind} ${id} ${session}`),
     } as never,
+    runtimeStatus: options.runtimeStatus,
   })
   /** A browser that has signed in at an address, and may have opened a window. */
   const browser = (url = '/api/terminal', opens?: string) => {
@@ -117,4 +125,23 @@ test('a window opens files in the browser in control of it, until that browser s
   assert.deepEqual(ws.closed, [1008, 'Session expired'])
   assert.equal(recipient.isCurrent(), false)
   assert.equal(ended.at(-1), 'uploads')
+})
+
+test('open short-circuits immediately when the active watcher reports a non-online runtime', async (t) => {
+  let status: 'online' | 'offline' | 'disconnected' | 'starting' | undefined = 'offline'
+  const { terminalId, browser } = await fixture(t, { runtimeStatus: () => status })
+  for (const [value, expectedError] of [
+    ['offline', 'Runtime offline'],
+    ['disconnected', 'Connection offline'],
+    ['starting', 'Runtime is starting'],
+  ] as const) {
+    status = value
+    const [, reply, close] = browser(undefined, terminalId).sent
+    assert.equal(reply!.status, 'error')
+    assert.equal(reply!.error, expectedError)
+    assert.equal(close!.type, 'close')
+  }
+  status = undefined
+  const [, connecting] = browser(undefined, terminalId).sent
+  assert.equal(connecting!.status, 'connecting', 'unwatched runtimes still connect normally')
 })

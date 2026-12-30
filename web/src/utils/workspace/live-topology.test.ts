@@ -121,7 +121,7 @@ test('confirmed window removal wins over earlier and offline listings until a la
     [],
     'an older listing resurrected the closed window',
   )
-  const offline = { ...connection(), status: 'offline', error: 'Connection lost' }
+  const offline = { ...connection(), status: 'offline' as const, error: 'Connection lost' }
   const hidden = metadataAfterListing(removed, at, [])
   assert.deepEqual(
     mergeLiveTopology([offline], hidden)[0]!.spaces[0]!.terminals,
@@ -143,7 +143,7 @@ test('confirmed window removal wins over earlier and offline listings until a la
 
 test('a runtime counts as recovered only when its listing returns online', () => {
   const online = connection(),
-    offline = { ...connection(), status: 'offline', error: 'Connection lost' },
+    offline = { ...connection(), status: 'offline' as const, error: 'Connection lost' },
     first = { ...connection(), readAt: 0 }
   const recovered = (held: RuntimeSnapshot[], listing: RuntimeSnapshot) => [
     ...recoveredRuntimes(held, [listing]),

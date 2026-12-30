@@ -23,7 +23,6 @@ import { automations, windowAutomation } from '../../composables/terminal/window
 import { lazySurface } from '../../utils/lazy-surface'
 import { statusColor } from '../../utils/status'
 import { terminalHeaderOrder, terminalHeaderTrailing } from '../../utils/terminal/terminal-header'
-import { canStartRuntime } from '../../utils/workspace/runtime-status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import AutomationBanner from '../automation/AutomationBanner.vue'
 import CanvasCard from '../canvas/CanvasCard.vue'
@@ -133,13 +132,18 @@ function takeBack() {
 const muted = computed(() => scene.workspace.muted(data.terminalId))
 const mobilePreview = computed(() => data.mobile && !data.focus && !closed.value)
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
-const runtimeListing = computed(() =>
-  data.runtimeId ? scene.workspace.topology.find((item) => item.id === data.runtimeId) : undefined,
+const canStart = computed(() => !mobilePreview.value && data.runtimeStatus === 'offline')
+const startingRuntime = computed(
+  () =>
+    data.runtimeStatus === 'starting' ||
+    (!!data.runtimeId && scene.workspace.startingRuntime(data.runtimeId)),
 )
-const canStart = computed(() => !mobilePreview.value && canStartRuntime(runtimeListing.value))
-const startingRuntime = computed(() =>
-  data.runtimeId ? scene.workspace.startingRuntime(data.runtimeId) : false,
-)
+const unavailableReason = computed<'disconnected' | 'offline' | 'starting' | 'missing'>(() => {
+  if (startingRuntime.value) return 'starting'
+  if (data.runtimeStatus === 'disconnected') return 'disconnected'
+  if (data.runtimeStatus === 'offline') return 'offline'
+  return 'missing'
+})
 
 const composer = useTemplateRef<InstanceType<typeof TerminalComposer>>('composer')
 const assetsPanel = useTemplateRef<InstanceType<typeof TerminalAssets>>('assetsPanel')
@@ -290,6 +294,7 @@ function keepKeyboard(event: PointerEvent) {
         :panes="data.panes"
         :status="data.status"
         :available="kept || discovering"
+        :unavailable-reason="unavailableReason"
         :connection="closed ? 'closed' : discovering ? 'connecting' : status.status"
         :error="status.error"
         :read-only="status.readOnly"
@@ -482,6 +487,7 @@ function keepKeyboard(event: PointerEvent) {
       />
       <TerminalState
         :state="state"
+        :unavailable-reason="unavailableReason"
         :first-frame="firstFrame"
         :status="status"
         :preview="mobilePreview"

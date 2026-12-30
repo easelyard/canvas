@@ -11,7 +11,11 @@ import { paneName, statusColor, statusLabel } from '../../utils/status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useShellStore } from '../../stores/shell'
-import { needsAttention, type CanvasIndicator } from '../../utils/workspace/canvas-status'
+import {
+  needsAttention,
+  type CanvasIndicator,
+  type RuntimeUnavailable,
+} from '../../utils/workspace/canvas-status'
 import type { CanvasAgent } from '../../utils/workspace/canvas-agents'
 import type { WindowTarget } from '../../utils/workspace/completion-focus'
 
@@ -32,7 +36,7 @@ const {
   indicator?: CanvasIndicator
   /** What the indicator says, when it is not its status. */
   detail?: string
-  unavailable?: string
+  unavailable?: RuntimeUnavailable
   fresh?: boolean
   agents?(): CanvasAgent[]
   actionsAvailable?: boolean
@@ -43,7 +47,7 @@ const emit = defineEmits<{
 }>()
 const { t, n } = useI18n()
 const detail = computed(
-  () => givenDetail ?? (indicator?.status ? statusLabel(indicator.status) : unavailable),
+  () => givenDetail ?? (indicator?.status ? statusLabel(indicator.status) : unavailable?.text),
 )
 const label = computed(() =>
   detail.value ? t('canvasUi.canvasStatus', { name: name, status: detail.value }) : name,
@@ -172,9 +176,19 @@ const content = computed(() => ({
       <span
         v-if="unavailable !== undefined"
         class="canvas-nav-status canvas-nav-unavailable col-start-3 text-dimmed"
-        :title="unavailable"
+        :title="unavailable.text"
       >
-        <UIcon name="i-lucide-circle-dashed" class="size-2.5" />
+        <UIcon
+          v-if="unavailable.state === 'connecting' || unavailable.state === 'starting'"
+          name="i-lucide-loader-circle"
+          class="size-3 motion-safe:animate-spin"
+        />
+        <UIcon
+          v-else-if="unavailable.state === 'disconnected'"
+          name="i-lucide-unplug"
+          class="size-3"
+        />
+        <UIcon v-else name="i-lucide-circle-dashed" class="size-3" />
       </span>
       <span v-else-if="indicator && !currentAgents.length" class="canvas-nav-status col-start-3">
         <StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative />

@@ -93,6 +93,7 @@ function createNodeBuilders(scene: CanvasScene, t: Translate) {
       available,
       closed,
       runtimeOffline: !!found && !available,
+      runtimeStatus: found?.listing?.status,
       panes: found?.window?.panes || [],
       overview: isSystemCanvas(canvasId),
       focus: false,
@@ -193,7 +194,7 @@ function createNodeBuilders(scene: CanvasScene, t: Translate) {
         context: [listing.name, listing.spaces.find((space) => space.id === nativeSpaceId)?.name]
           .filter(Boolean)
           .join(' / '),
-        available: !listing.error && !['offline', 'error', 'disconnected'].includes(listing.status),
+        available: isReachable(listing),
       },
     }
   }

@@ -17,6 +17,8 @@ export function sawServerTime(at: unknown): number {
 }
 /** The connections the workspace has; metadata of any other is not kept. */
 export const metadataRuntimes = new Set<string>()
+/** Runtimes whose latest server listing is confirmed non-online (offline/disconnected/starting). */
+export const offlineRuntimes = new Set<string>()
 
 /** Records a window's metadata from this session's connection, or forgets it without one. */
 export function updateMetadata(session: Session, metadata?: WindowMetadata, at?: unknown) {

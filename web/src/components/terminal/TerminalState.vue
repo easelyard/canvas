@@ -12,6 +12,7 @@ import type { TerminalStatus } from '../../composables/terminal/terminal-session
 // Why a card's terminal is not there to use, with the action that brings it back.
 const { firstFrame } = defineProps<{
   state?: 'closed' | 'unavailable' | 'maximized' | 'loading'
+  unavailableReason?: 'disconnected' | 'offline' | 'starting' | 'missing'
   /** Loading covers the terminal in the material: it has no frame to show yet. */
   firstFrame: boolean
   status: TerminalStatus
@@ -32,20 +33,34 @@ useMicaCover(loadingCover, () => firstFrame)
     {{ t('terminal.closed') }}
   </div>
   <div v-else-if="state === 'unavailable'" class="terminal-unavailable">
-    <UIcon name="i-lucide-terminal" class="size-7" />
-    <strong>{{ t('terminal.unavailable') }}</strong>
-    <UButton
-      v-if="canStartRuntime"
-      v-card-control
-      class="terminal-start-runtime"
-      color="neutral"
-      variant="soft"
-      size="xs"
-      icon="i-lucide-play"
-      :loading="startingRuntime"
-      :label="t('app.startRuntime')"
-      @click.stop="emit('startRuntime')"
-    />
+    <template v-if="unavailableReason === 'starting' || startingRuntime">
+      <UIcon name="i-lucide-loader-circle" class="size-6 motion-safe:animate-spin" />
+      <strong>{{ t('app.startingRuntime') }}</strong>
+    </template>
+    <template v-else-if="unavailableReason === 'disconnected'">
+      <UIcon name="i-lucide-unplug" class="size-7" />
+      <strong>{{ t('terminal.connectionDisconnected') }}</strong>
+    </template>
+    <template v-else-if="unavailableReason === 'offline'">
+      <UIcon name="i-lucide-terminal" class="size-7" />
+      <strong>{{ t('app.runtimeOffline') }}</strong>
+      <UButton
+        v-if="canStartRuntime"
+        v-card-control
+        class="terminal-start-runtime"
+        color="neutral"
+        variant="soft"
+        size="xs"
+        icon="i-lucide-play"
+        :loading="startingRuntime"
+        :label="t('app.startRuntime')"
+        @click.stop="emit('startRuntime')"
+      />
+    </template>
+    <template v-else>
+      <UIcon name="i-lucide-terminal" class="size-7" />
+      <strong>{{ t('terminal.unavailable') }}</strong>
+    </template>
   </div>
   <template v-else>
     <CardElsewhere

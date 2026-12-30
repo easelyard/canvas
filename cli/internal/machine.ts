@@ -102,7 +102,12 @@ export async function openStream(frame: OpenFrame, config: ConnectConfig) {
   const socket = await dialStream(config, frame.id).catch(() => undefined)
   if (!socket) return
   try {
-    await serveStream(createWebSocketStream(socket, { autoDestroy: true }), frame.stream)
+    const stream = createWebSocketStream(socket, { autoDestroy: true })
+    stream.on('error', () => {})
+    stream.once('end', () => {
+      if (!stream.destroyed) stream.destroy()
+    })
+    await serveStream(stream, frame.stream)
   } catch {
     socket.terminate()
   }

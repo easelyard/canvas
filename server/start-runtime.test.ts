@@ -114,6 +114,10 @@ test('POST /api/runtimes/:id/start works uniformly across local, ssh and connect
     watchers: {
       answered: (listing) => answered.push(listing),
       refreshAll: () => void refreshAllCalls++,
+      async start(runtime, run, read) {
+        await run(runtime, new AbortController().signal)
+        return read(runtime)
+      },
     },
   })
 

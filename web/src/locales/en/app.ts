@@ -99,6 +99,7 @@ export default {
   connectionDisconnected: 'Disconnected',
   connectionFailed: 'Failed',
   runtimeOffline: 'Runtime offline',
+  startingRuntime: 'Starting runtime…',
   startRuntime: 'Start runtime',
   connectionActions: 'Connection actions',
   addRuntimeMenu: 'Add runtime…',

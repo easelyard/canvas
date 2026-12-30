@@ -221,6 +221,7 @@ export default {
     copyAll: '复制全部',
   },
   unavailable: '终端不可用',
+  connectionDisconnected: '连接已断开',
   maximized: '正在其他窗口中展示',
   windowStatus: '终端状态',
   statusSummary: '终端状态：{status}',

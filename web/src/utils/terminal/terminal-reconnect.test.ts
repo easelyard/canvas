@@ -374,3 +374,27 @@ test('a recovery during the last handshake waits for its outcome and coalesces s
   assert.equal(f.attempts.length, 6)
   assert.equal(f.exhausted(), 2)
 })
+
+test('resetBudget clears non-refused retry exhaustion without reviving refused or removed links', (t) => {
+  const f = fixture(t)
+  f.control.resume()
+  for (const delay of [500, 1500, 3000]) {
+    f.control.failed()
+    t.mock.timers.tick(delay)
+  }
+  f.control.failed()
+  assert.equal(f.exhausted(), 1)
+  f.control.resetBudget()
+  f.control.resume()
+  assert.equal(f.attempts.length, 5, 'resumes immediately with a fresh attempt 0')
+  assert.equal(f.waiting.at(-1), 0)
+  f.control.failed(false)
+  f.control.resetBudget()
+  f.control.resume()
+  assert.equal(f.attempts.length, 5, 'refused links stay stopped after resetBudget')
+  f.control.restart()
+  f.control.stop()
+  f.control.resetBudget()
+  f.control.resume()
+  assert.equal(f.attempts.length, 6, 'removed links stay stopped after resetBudget')
+})

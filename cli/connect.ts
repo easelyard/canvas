@@ -80,7 +80,11 @@ export async function commandConnection(): Promise<Duplex> {
     )
     process.exit(code)
   }
-  return createWebSocketStream(socket, { autoDestroy: true })
+  const stream = createWebSocketStream(socket, { autoDestroy: true })
+  stream.once('end', () => {
+    if (!stream.destroyed) stream.destroy()
+  })
+  return stream
 }
 
 /** `canvas connect`: keep this machine's connection open until interrupted. */

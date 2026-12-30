@@ -13,7 +13,7 @@ const pane = (id: string, status: PaneSnapshot['status'], agent?: string): PaneS
 const connection = (
   id: string,
   terminals: RuntimeSnapshot['spaces'][number]['terminals'],
-  status = 'online',
+  status: RuntimeSnapshot['status'] = 'online',
 ): RuntimeSnapshot => ({
   id,
   name: id.toUpperCase(),

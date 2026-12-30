@@ -123,6 +123,13 @@ export class TerminalReconnect {
       this.retryTimer = setTimeout(() => this.connect(), retryDelays[this.attempt - 1]!)
   }
 
+  /** Resets a non-refused retry budget when the runtime itself is confirmed offline. */
+  resetBudget() {
+    this.pause()
+    this.attempt = 0
+    if (this.stopped === 'exhausted') this.stopped = undefined
+  }
+
   pause() {
     this.recovery = false
     clearTimeout(this.retryTimer)

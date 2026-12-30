@@ -6,6 +6,7 @@
 import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import WebSocket, { createWebSocketStream } from 'ws'
+import { Events } from './channels.ts'
 import { CONNECTION_REPLACED, HEARTBEAT_MS } from '../shared/connect.ts'
 import type {
   MachineRequest,
@@ -45,6 +46,8 @@ const LIMITS = {
 }
 
 export class ConnectService {
+  /** Emitted when a connection's foreground machine link comes online or drops. */
+  readonly statusChanges = new Events<{ connectionId: string; online: boolean }>()
   private readonly foregrounds = new Map<string, Foreground>()
   private readonly streams = new Map<string, Pending<Duplex>>()
   private readonly runs = new Map<string, Pending<unknown>>()
@@ -83,6 +86,7 @@ export class ConnectService {
     socket.on('pong', () => (foreground.alive = true))
     socket.once('close', () => this.drop(connectionId, foreground))
     socket.once('error', () => this.drop(connectionId, foreground))
+    this.statusChanges.emit({ connectionId, online: true })
   }
 
   online(connectionId: string) {
@@ -134,6 +138,11 @@ export class ConnectService {
     if (!pending || pending.connectionId !== connectionId) return false
     this.streams.delete(id)
     const stream = createWebSocketStream(socket, { autoDestroy: true })
+    // ws hardcodes autoDestroy:false, so a peer-closed WebSocket emits 'end' without 'close'
+    // unless the duplex is explicitly destroyed once readable data drains.
+    stream.once('end', () => {
+      if (!stream.destroyed) stream.destroy()
+    })
     // A link that breaks mid-stream ends it; the consumer still learns through its own listener.
     stream.on('error', () => {})
     const close = () => socket.close(1001, 'Stream closed')
@@ -177,6 +186,7 @@ export class ConnectService {
       foreground.socket.close(1001, 'Server stopping')
     }
     this.foregrounds.clear()
+    this.statusChanges[Symbol.dispose]()
   }
 
   private requireForeground(connectionId: string) {
@@ -190,6 +200,7 @@ export class ConnectService {
     if (this.foregrounds.get(connectionId) !== foreground) return
     this.foregrounds.delete(connectionId)
     this.fail(foreground.socket)
+    this.statusChanges.emit({ connectionId, online: false })
   }
 
   /** The socket is gone or given up: nothing asked on it will be answered, and its streams end. */

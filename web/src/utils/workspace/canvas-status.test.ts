@@ -98,7 +98,7 @@ test('only an online runtime reports a status, and only a fresh view announces i
   assert.deepEqual(windowVisualState(runtime, window, true), { status: 'attention', fresh: true })
   assert.deepEqual(windowVisualState(runtime, window, false), { status: 'attention', fresh: false })
   for (const unavailable of [
-    { ...runtime, status: 'offline' },
+    { ...runtime, status: 'offline' as const },
     { ...runtime, error: 'disconnected' },
     undefined,
   ])
@@ -130,19 +130,25 @@ test('online runtimes count every window across spaces; unavailable ones keep on
   )
   assert.deepEqual(
     runtimeIndicator({ ...source, status: 'offline', error: 'Socket missing' }, 'Connecting'),
-    { unavailable: 'Socket missing' },
+    { unavailable: { state: 'offline', text: 'Socket missing' } },
   )
   assert.deepEqual(
     runtimeIndicator({ ...source, error: 'Discovery failed' }, 'Connecting'),
-    { unavailable: 'Discovery failed' },
+    { unavailable: { state: 'offline', text: 'Discovery failed' } },
     'retained live terminals of a failing runtime are not counted',
   )
   assert.deepEqual(runtimeIndicator({ ...source, status: 'offline' }, 'Connecting'), {
-    unavailable: 'Connecting',
+    unavailable: { state: 'offline', text: 'Runtime offline' },
+  })
+  assert.deepEqual(runtimeIndicator({ ...source, status: 'starting' }, 'Connecting'), {
+    unavailable: { state: 'starting', text: 'Starting runtime…' },
+  })
+  assert.deepEqual(runtimeIndicator({ ...source, status: 'disconnected' }, 'Connecting'), {
+    unavailable: { state: 'disconnected', text: 'Disconnected' },
   })
   assert.deepEqual(
     runtimeIndicator(undefined, 'Connecting'),
-    { unavailable: 'Connecting' },
+    { unavailable: { state: 'connecting', text: 'Connecting' } },
     'an undiscovered runtime is still connecting',
   )
 })
