@@ -14,6 +14,7 @@ export default {
   upload: '上传',
   loading: '加载中…',
   loadingResources: '加载资源中 ({loaded}/{total})',
+  ready: '就绪',
   resourceLoadFailed: '资源加载失败，请重试',
   retry: '重试',
   done: '完成',

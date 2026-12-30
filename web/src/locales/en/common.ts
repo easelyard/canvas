@@ -14,6 +14,7 @@ export default {
   upload: 'Upload',
   loading: 'Loading…',
   loadingResources: 'Loading resources ({loaded}/{total})',
+  ready: 'Ready',
   resourceLoadFailed: 'Could not load resources. Try again',
   retry: 'Retry',
   done: 'Done',

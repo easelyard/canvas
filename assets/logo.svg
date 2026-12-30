@@ -11,7 +11,7 @@
   <path d="M357.8 466.4Q360.0 472.0 366.0 472.0L430.0 472.0Q436.0 472.0 433.6 466.5L297.7 155.5Q295.3 150.0 289.3 150.0L239.3 150.0Q233.3 150.0 235.5 155.6Z" fill="url(#cgr)"/>
   
   <g clip-path="url(#clegs)"><rect x="106" y="50" width="300" height="268" rx="28" fill="#4a1a08" opacity=".35" filter="url(#csoft)" transform="translate(0 6)"/></g>
-  <rect x="106" y="50" width="300" height="268" rx="28" fill="#17191d"/><clipPath id="cio"><rect x="106" y="50" width="300" height="268" rx="28"/></clipPath><g clip-path="url(#cio)"><rect x="106" y="50" width="300" height="268" rx="28" fill="none" stroke="#2c3038" stroke-width="6"/></g><path d="M170 112h172v144H170zM170 155h172M240 155v101" fill="none" stroke="#edac79" stroke-width="24"/>
+  <rect x="106" y="50" width="300" height="268" rx="28" fill="#17191d"/><clipPath id="cio"><rect x="106" y="50" width="300" height="268" rx="28"/></clipPath><g clip-path="url(#cio)"><rect x="106" y="50" width="300" height="268" rx="28" fill="none" stroke="#2c3038" stroke-width="6"/></g><path d="M158 100H354V268H158ZM182 124V143H330V124ZM182 167V244H228V167ZM252 167V244H330V167Z" fill="#edac79" fill-rule="evenodd"/>
   <clipPath id="cunder"><rect y="340" width="512" height="512"/></clipPath>
   <g clip-path="url(#cunder)"><g clip-path="url(#clegs)"><rect x="80" y="304" width="352" height="44" rx="12" fill="#4a1a08" opacity=".4" filter="url(#csoft)"/></g></g>
   <rect x="80" y="298" width="352" height="44" rx="12" fill="url(#cgd)"/>

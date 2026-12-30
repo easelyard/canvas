@@ -1,7 +1,12 @@
 import type { VitePWAOptions } from 'vite-plugin-pwa'
 import { readFileSync } from 'node:fs'
 import { hash } from 'node:crypto'
-import { cachedCodePreview, cachedFont, shellNavigation } from '../web/src/utils/pwa-routes.ts'
+import {
+  FONT_CACHE_NAME,
+  cachedCodePreview,
+  cachedFont,
+  shellNavigation,
+} from '../web/src/utils/pwa-routes.ts'
 
 const notificationSource = readFileSync(
   new URL('../web/notification-worker.js', import.meta.url),
@@ -50,10 +55,11 @@ export const pwaOptions: Partial<VitePWAOptions> = {
         urlPattern: cachedFont,
         handler: 'CacheFirst',
         options: {
-          cacheName: 'canvas-content-fonts',
+          cacheName: FONT_CACHE_NAME,
           cacheableResponse: { statuses: [200] },
           expiration: {
-            maxEntries: 20,
+            // Accommodates KaTeX (19 faces) + bundled content fonts (6 faces) across builds without evicting Maple.
+            maxEntries: 64,
             maxAgeSeconds: 365 * 24 * 60 * 60,
             purgeOnQuotaError: true,
           },

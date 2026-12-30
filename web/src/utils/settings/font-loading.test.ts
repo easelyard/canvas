@@ -95,20 +95,21 @@ test('a failed face retries alone; successful faces are reused and added atomica
   assert.equal(created.length, 5)
 })
 
-test('streams progress, caps concurrency to 2, and deduplicates in-flight downloads by file', async () => {
+test('streams all faces in parallel, notifies onDownload, and deduplicates in-flight downloads by file', async () => {
   const primary = chain[0]!
   let active = 0
   let maxActive = 0
   const fetchedUrls: string[] = []
+  const downloadedUrls: string[] = []
   const progressEvents: FontLoadProgress[] = []
 
   const loader = createFontLoader({
     fonts: new Set() as unknown as FontFaceSet,
     url,
     timeoutError,
-    concurrency: 2,
     createObjectURL: () => 'blob:mock',
     revokeObjectURL: () => {},
+    onDownload: (sourceUrl) => downloadedUrls.push(sourceUrl),
     fetch: async (input) => {
       fetchedUrls.push(String(input))
       active++
@@ -132,9 +133,10 @@ test('streams progress, caps concurrency to 2, and deduplicates in-flight downlo
   const alias: ResolvedFont = { ...primary, family: `${primary.family} @1.02` }
   await Promise.all([loader.load(primary, (p) => progressEvents.push(p)), loader.load(alias)])
 
-  assert.equal(maxActive, 2)
+  assert.equal(maxActive, 4)
   // Deduplicated by source.file while in-flight: at most 4 downloads for the 4 files.
   assert.equal(fetchedUrls.length, 4)
+  assert.equal(downloadedUrls.length, 4)
   assert.equal(loader.available(primary), true)
   assert.equal(loader.available(alias), true)
   assert(progressEvents.length >= 2)
@@ -148,6 +150,61 @@ test('streams progress, caps concurrency to 2, and deduplicates in-flight downlo
   )
   assert.equal(last.loadedCount, 4)
   assert.equal(last.loadedBytes, last.totalBytes)
+})
+
+test('warm-cached faces bypass fetch/Blob and pass real URLs directly to FontFace; eviction falls back to streaming', async () => {
+  const primary = chain[0]!
+  const cached = new Set(primary.bundled!.faces.map((f) => url(f.file)))
+  const fetched: string[] = []
+  const sources: string[] = []
+  const evicted: string[] = []
+  let failOnce = true
+
+  const loader = createFontLoader({
+    fonts: new Set() as unknown as FontFaceSet,
+    url,
+    timeoutError,
+    isCached: async (sourceUrl) => cached.has(sourceUrl),
+    onEvict: (sourceUrl) => {
+      evicted.push(sourceUrl)
+      cached.delete(sourceUrl)
+    },
+    fetch: async (input) => {
+      fetched.push(String(input))
+      return new Response(new Uint8Array([1, 2, 3, 4]))
+    },
+    createObjectURL: () => 'blob:fallback',
+    revokeObjectURL: () => {},
+    createFace: (family, source, descriptors) => {
+      sources.push(source)
+      const shouldFail = failOnce && descriptors.weight === '700' && descriptors.style === 'normal'
+      if (shouldFail) failOnce = false
+      return new Face(
+        family,
+        descriptors.style!,
+        descriptors.weight!,
+        shouldFail
+          ? async () => {
+              throw new Error('stale cache entry')
+            }
+          : undefined,
+      ) as unknown as FontFace
+    },
+  })
+
+  assert.equal(await loader.isWarm(primary), true)
+  await assert.rejects(loader.load(primary), /stale cache entry/)
+  // All 4 initial loads used real URLs (zero fetch calls); only the failed face was evicted.
+  assert.equal(fetched.length, 0)
+  assert.equal(evicted.length, 1)
+  assert(sources.every((source) => !source.includes('blob:')))
+
+  // After eviction, isWarm is false and retrying streams only the evicted face.
+  assert.equal(await loader.isWarm(primary), false)
+  await loader.load(primary)
+  assert.equal(fetched.length, 1)
+  assert.equal(loader.available(primary), true)
+  assert.equal(await loader.isWarm(primary), true)
 })
 
 test('stalled download aborts after inactivity timeout', async () => {

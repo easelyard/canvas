@@ -11,6 +11,8 @@ export interface StartupResource {
   id: string
   totalCount: number
   totalBytes: number
+  /** Returns true when this resource is confirmed warm-cached locally and will skip network download. */
+  isWarm?: () => boolean | Promise<boolean>
   load: (onProgress: (progress: ResourceProgress) => void) => Promise<void>
 }
 
@@ -21,6 +23,8 @@ export function createResourceBootstrapper(
   const ready = ref(resources.length === 0)
   const loading = ref(false)
   const error = ref('')
+  /** `null` while probing local caches, `true` when all startup resources are warm, `false` on cold load. */
+  const warm = ref<boolean | null>(resources.length === 0 ? true : null)
   const progressMap = reactive<Record<string, ResourceProgress>>(
     Object.fromEntries(
       resources.map((resource) => [
@@ -49,6 +53,7 @@ export function createResourceBootstrapper(
   const loadedBytes = computed(() =>
     resources.reduce((sum, resource) => sum + (progressMap[resource.id]?.loadedBytes ?? 0), 0),
   )
+  const downloading = computed(() => !ready.value && warm.value === false)
 
   async function run(): Promise<void> {
     if (ready.value) return
@@ -57,6 +62,20 @@ export function createResourceBootstrapper(
     error.value = ''
     const task = (async () => {
       try {
+        if (warm.value === null) {
+          const checks = await Promise.all(
+            resources.map(async (resource) => {
+              if (completed.has(resource.id)) return true
+              if (!resource.isWarm) return false
+              try {
+                return Boolean(await resource.isWarm())
+              } catch {
+                return false
+              }
+            }),
+          )
+          warm.value = checks.every(Boolean)
+        }
         await Promise.all(
           resources.map(async (resource) => {
             if (completed.has(resource.id)) return
@@ -74,6 +93,7 @@ export function createResourceBootstrapper(
         )
         ready.value = true
       } catch (reason) {
+        warm.value = false
         error.value = reason instanceof Error ? reason.message : fallbackError()
       } finally {
         loading.value = false
@@ -87,6 +107,8 @@ export function createResourceBootstrapper(
   return {
     ready,
     loading,
+    warm,
+    downloading,
     error,
     loadedCount,
     totalCount,

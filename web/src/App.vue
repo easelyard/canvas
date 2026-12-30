@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watchEffect } from 'vue'
 import { useTitle } from '@vueuse/core'
 import { RouterView, useRoute } from 'vue-router'
-import { useI18n } from 'vue-i18n'
 import UApp from '@nuxt/ui/components/App.vue'
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTheme from '@nuxt/ui/components/Theme.vue'
 import { apiRevision } from './api/api'
 import { useScreenWakeLock } from './composables/screen-wake-lock'
@@ -27,25 +25,46 @@ import PwaUpdatePrompt from './components/PwaUpdatePrompt.vue'
 const ViewportDiagnostics = defineAsyncComponent(
   () => import('./components/settings/ViewportDiagnostics.vue'),
 )
-const { t } = useI18n()
 const route = useRoute()
 const session = useSessionStore(),
   shell = useShellStore(),
   workspace = useWorkspaceStore()
-appResources.start()
-// Hold splash reveal briefly so warm-cache visits skip straight to the workspace without flicker.
-const splashDelayed = ref(false)
-const splashTimer = setTimeout(() => {
-  splashDelayed.value = true
-}, 200)
-onBeforeUnmount(() => clearTimeout(splashTimer))
-const splashVisible = computed(() => splashDelayed.value || !!appResources.error.value)
+
 useScreenWakeLock(computed(() => session.authenticated))
 /** Signed in to the instance the address names, and that address is a canvas. */
 const working = computed(
   () =>
     session.authenticated && !session.unknownInstance && !session.mismatch && !!route.params.canvas,
 )
+
+/**
+ * Hold the pre-paint background until startup resolves to its first honest screen:
+ * - Confirmed cold downloads or errors reveal SignInView (with live Splash) at 0ms.
+ * - Confirmed warm reloads skip straight to RouterView (signed in) or SignInView form (signed out)
+ *   without flashing a 0/4 splash or an intermediate sign-in spinner.
+ * - A slow `/api/session` check still reveals SignInView after 200ms so instances can be switched.
+ */
+const bootSettled = ref(false)
+let sessionHoldTimer: ReturnType<typeof setTimeout> | undefined
+watchEffect(() => {
+  if (bootSettled.value) return
+  if (
+    appResources.error.value ||
+    appResources.downloading.value ||
+    (appResources.ready.value && (working.value || !session.checking))
+  ) {
+    clearTimeout(sessionHoldTimer)
+    bootSettled.value = true
+    return
+  }
+  if (appResources.ready.value && session.checking && sessionHoldTimer === undefined) {
+    sessionHoldTimer = setTimeout(() => {
+      bootSettled.value = true
+    }, 200)
+  }
+})
+onBeforeUnmount(() => clearTimeout(sessionHoldTimer))
+
 useTitle(() =>
   working.value && workspace.state
     ? `${workspace.canvasName(String(route.params.canvas))} - Canvas`
@@ -78,16 +97,9 @@ const touchTheme = {
     >
       <NoticeHost />
       <PwaUpdatePrompt />
-      <div v-if="!session.ready" class="flex h-full items-center justify-center gap-3 text-muted">
-        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
-        {{ t('common.loading') }}
-      </div>
       <!-- A new session or instance starts the workspace afresh, with nothing carried over. -->
-      <RouterView v-else-if="working && appResources.ready.value" :key="apiRevision" />
-      <div
-        v-else-if="!appResources.ready.value && (working || session.checking) && !splashVisible"
-        class="h-full bg-muted"
-      />
+      <RouterView v-if="working && appResources.ready.value" :key="apiRevision" />
+      <div v-else-if="!bootSettled" class="h-full bg-muted" />
       <SignInView v-else />
       <TrustedPreviewDialog />
       <InstanceLinkDialog />

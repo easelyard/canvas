@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createResourceBootstrapper, type StartupResource } from './resource-bootstrap.ts'
 
-test('aggregates progress across startup resources and retries only incomplete ones', async () => {
+test('aggregates progress across startup resources, tracks cold download state, and retries only incomplete ones', async () => {
   let secondFails = true
   let firstCalls = 0
   let secondCalls = 0
@@ -12,6 +12,7 @@ test('aggregates progress across startup resources and retries only incomplete o
       id: 'font',
       totalCount: 4,
       totalBytes: 1000,
+      isWarm: async () => false,
       async load(onProgress) {
         firstCalls++
         onProgress({ loadedCount: 2, totalCount: 4, loadedBytes: 500, totalBytes: 1000 })
@@ -22,6 +23,7 @@ test('aggregates progress across startup resources and retries only incomplete o
       id: 'wasm',
       totalCount: 1,
       totalBytes: 500,
+      isWarm: async () => true,
       async load(onProgress) {
         secondCalls++
         onProgress({ loadedCount: 0, totalCount: 1, loadedBytes: 250, totalBytes: 500 })
@@ -33,12 +35,16 @@ test('aggregates progress across startup resources and retries only incomplete o
 
   const bootstrap = createResourceBootstrapper(resources)
   assert.equal(bootstrap.ready.value, false)
+  assert.equal(bootstrap.warm.value, null)
+  assert.equal(bootstrap.downloading.value, false)
   assert.equal(bootstrap.totalCount.value, 5)
   assert.equal(bootstrap.totalBytes.value, 1500)
 
   bootstrap.start()
   await new Promise((resolve) => setTimeout(resolve, 10))
   assert.equal(bootstrap.ready.value, false)
+  assert.equal(bootstrap.warm.value, false)
+  assert.equal(bootstrap.downloading.value, true)
   assert.equal(bootstrap.loading.value, false)
   assert.equal(bootstrap.error.value, 'network error')
   assert.equal(bootstrap.loadedCount.value, 4)
@@ -48,10 +54,36 @@ test('aggregates progress across startup resources and retries only incomplete o
   bootstrap.retry()
   await new Promise((resolve) => setTimeout(resolve, 10))
   assert.equal(bootstrap.ready.value, true)
+  assert.equal(bootstrap.downloading.value, false)
   assert.equal(bootstrap.loading.value, false)
   assert.equal(bootstrap.error.value, '')
   assert.equal(bootstrap.loadedCount.value, 5)
   assert.equal(bootstrap.loadedBytes.value, 1500)
   assert.equal(firstCalls, 1)
   assert.equal(secondCalls, 2)
+})
+
+test('marks startup resources warm when all probes hit cache and never enters downloading state', async () => {
+  const gate = Promise.withResolvers<void>()
+  const bootstrap = createResourceBootstrapper([
+    {
+      id: 'font',
+      totalCount: 4,
+      totalBytes: 1000,
+      isWarm: async () => true,
+      load: () => gate.promise,
+    },
+  ])
+
+  bootstrap.start()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(bootstrap.warm.value, true)
+  assert.equal(bootstrap.downloading.value, false)
+  assert.equal(bootstrap.ready.value, false)
+
+  gate.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(bootstrap.ready.value, true)
+  assert.equal(bootstrap.warm.value, true)
+  assert.equal(bootstrap.downloading.value, false)
 })

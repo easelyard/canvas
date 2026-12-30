@@ -14,9 +14,13 @@ interface FontLoaderOptions {
   fetch?: typeof fetch
   createObjectURL?: (blob: Blob) => string
   revokeObjectURL?: (url: string) => void
-  /** Max concurrent font file downloads. Defaults to 2. */
-  concurrency?: number
-  /** Inactivity timeout in milliseconds without chunk progress. Defaults to 20s. */
+  /** Returns true when `url` is confirmed cached locally and can load directly via `FontFace(url)`. */
+  isCached?: (url: string) => boolean | Promise<boolean>
+  /** Called once a cold streaming fetch finishes, e.g. to seed Cache Storage before a SW takes control. */
+  onDownload?: (url: string, blob: Blob) => void
+  /** Called when a direct cached-URL load fails so a subsequent retry falls back to streaming. */
+  onEvict?: (url: string) => void
+  /** Inactivity timeout in milliseconds without chunk progress on cold streaming downloads. Defaults to 20s. */
   stallTimeout?: number
   timeoutError: () => Error
 }
@@ -25,21 +29,6 @@ interface InFlightFile {
   promise: Promise<Blob>
   loaded: number
   listeners: Set<() => void>
-}
-
-function createSemaphore(limit: number) {
-  let active = 0
-  const queue: (() => void)[] = []
-  return async function withSlot<T>(run: () => Promise<T>): Promise<T> {
-    if (active >= limit) await new Promise<void>((resolve) => queue.push(resolve))
-    active++
-    try {
-      return await run()
-    } finally {
-      active--
-      queue.shift()?.()
-    }
-  }
 }
 
 async function streamFontBlob(
@@ -95,7 +84,6 @@ async function streamFontBlob(
 
 function resolveDefaults(options: FontLoaderOptions) {
   return {
-    concurrency: Math.max(1, options.concurrency ?? 2),
     stallTimeout: options.stallTimeout ?? 20_000,
     fetchFn: options.fetch ?? (typeof fetch === 'function' ? fetch : undefined),
     createObjectURL:
@@ -115,16 +103,52 @@ function resolveDefaults(options: FontLoaderOptions) {
   }
 }
 
+async function queryCached(
+  isCached: FontLoaderOptions['isCached'],
+  sourceUrl: string,
+): Promise<boolean> {
+  if (!isCached) return false
+  try {
+    return Boolean(await isCached(sourceUrl))
+  } catch {
+    return false
+  }
+}
+
+function summarizeProgress(
+  font: ResolvedFont,
+  completedFaces: ReadonlySet<string>,
+  inFlightFiles: ReadonlyMap<string, InFlightFile>,
+  totalBytes: number,
+): FontLoadProgress {
+  let loadedCount = 0
+  let loadedBytes = 0
+  for (const source of font.bundled!.faces) {
+    if (completedFaces.has(`${font.family}/${source.file}`)) {
+      loadedCount++
+      loadedBytes += source.bytes
+    } else {
+      const active = inFlightFiles.get(source.file)
+      if (active) loadedBytes += Math.min(active.loaded, source.bytes)
+    }
+  }
+  return {
+    loadedCount,
+    totalCount: font.bundled!.faces.length,
+    loadedBytes: Math.min(loadedBytes, totalBytes),
+    totalBytes,
+  }
+}
+
 /** Reuse each successful or pending face, including across interrupted settings previews. */
 export function createFontLoader(options: FontLoaderOptions) {
-  const { concurrency, stallTimeout, fetchFn, createObjectURL, revokeObjectURL, createFace } =
+  const { stallTimeout, fetchFn, createObjectURL, revokeObjectURL, createFace } =
     resolveDefaults(options)
   const faceRequests = new Map<string, Promise<FontFace>>()
   const completedFaces = new Set<string>()
   const inFlightFiles = new Map<string, InFlightFile>()
   const ready = new Set<string>()
   const faces = new Set<FontFace>()
-  const withDownloadSlot = createSemaphore(concurrency)
 
   function downloadFile(source: ContentFontFace, onChunk?: () => void): Promise<Blob> {
     const existing = inFlightFiles.get(source.file)
@@ -132,26 +156,30 @@ export function createFontLoader(options: FontLoaderOptions) {
       if (onChunk) existing.listeners.add(onChunk)
       return existing.promise
     }
+    const sourceUrl = options.url(source.file)
     const entry: InFlightFile = {
       promise: undefined!,
       loaded: 0,
       listeners: new Set(onChunk ? [onChunk] : []),
     }
-    entry.promise = withDownloadSlot(() =>
-      streamFontBlob(
-        fetchFn!,
-        options.url(source.file),
-        source.bytes,
-        stallTimeout,
-        options.timeoutError,
-        (loaded) => {
-          entry.loaded = loaded
-          for (const listener of entry.listeners) listener()
-        },
-      ),
-    ).finally(() => {
-      if (inFlightFiles.get(source.file) === entry) inFlightFiles.delete(source.file)
-    })
+    entry.promise = streamFontBlob(
+      fetchFn!,
+      sourceUrl,
+      source.bytes,
+      stallTimeout,
+      options.timeoutError,
+      (loaded) => {
+        entry.loaded = loaded
+        for (const listener of entry.listeners) listener()
+      },
+    )
+      .then((blob) => {
+        options.onDownload?.(sourceUrl, blob)
+        return blob
+      })
+      .finally(() => {
+        if (inFlightFiles.get(source.file) === entry) inFlightFiles.delete(source.file)
+      })
     inFlightFiles.set(source.file, entry)
     return entry.promise
   }
@@ -167,30 +195,39 @@ export function createFontLoader(options: FontLoaderOptions) {
       if (onProgress) inFlightFiles.get(source.file)?.listeners.add(onProgress)
       return existing
     }
+    const sourceUrl = options.url(source.file)
     const descriptors: FontFaceDescriptors = {
       style: source.style,
       weight: source.weight,
       ...(font.sizeAdjust ? { sizeAdjust: font.sizeAdjust } : {}),
     }
     const request = (async () => {
-      if (fetchFn && createObjectURL && revokeObjectURL && typeof Blob !== 'undefined') {
-        const blob = await downloadFile(source, onProgress)
-        const objectUrl = createObjectURL(blob)
+      const canStream = Boolean(
+        fetchFn && createObjectURL && revokeObjectURL && typeof Blob !== 'undefined',
+      )
+      if (!canStream || (await queryCached(options.isCached, sourceUrl))) {
         try {
           return await createFace(
             font.family,
-            `url(${JSON.stringify(objectUrl)}) format("woff2")`,
+            `url(${JSON.stringify(sourceUrl)}) format("woff2")`,
             descriptors,
           ).load()
-        } finally {
-          revokeObjectURL(objectUrl)
+        } catch (error) {
+          options.onEvict?.(sourceUrl)
+          throw error
         }
       }
-      return await createFace(
-        font.family,
-        `url(${JSON.stringify(options.url(source.file))}) format("woff2")`,
-        descriptors,
-      ).load()
+      const blob = await downloadFile(source, onProgress)
+      const objectUrl = createObjectURL!(blob)
+      try {
+        return await createFace(
+          font.family,
+          `url(${JSON.stringify(objectUrl)}) format("woff2")`,
+          descriptors,
+        ).load()
+      } finally {
+        revokeObjectURL!(objectUrl)
+      }
     })()
       .then((loaded) => {
         completedFaces.add(key)
@@ -205,6 +242,15 @@ export function createFontLoader(options: FontLoaderOptions) {
     return request
   }
 
+  async function isWarm(font: ResolvedFont): Promise<boolean> {
+    if (!font.bundled || ready.has(font.family)) return true
+    if (!options.isCached) return false
+    const checks = await Promise.all(
+      font.bundled.faces.map((face) => queryCached(options.isCached, options.url(face.file))),
+    )
+    return checks.every(Boolean)
+  }
+
   async function load(
     font: ResolvedFont,
     onProgress?: (progress: FontLoadProgress) => void,
@@ -217,26 +263,7 @@ export function createFontLoader(options: FontLoaderOptions) {
       return
     }
     const report = onProgress
-      ? () => {
-          let loadedCount = 0
-          let loadedBytes = 0
-          for (const source of font.bundled!.faces) {
-            const key = `${font.family}/${source.file}`
-            if (completedFaces.has(key)) {
-              loadedCount++
-              loadedBytes += source.bytes
-            } else {
-              const active = inFlightFiles.get(source.file)
-              if (active) loadedBytes += Math.min(active.loaded, source.bytes)
-            }
-          }
-          onProgress({
-            loadedCount,
-            totalCount,
-            loadedBytes: Math.min(loadedBytes, totalBytes),
-            totalBytes,
-          })
-        }
+      ? () => onProgress(summarizeProgress(font, completedFaces, inFlightFiles, totalBytes))
       : undefined
     report?.()
     const loaded = await Promise.all(font.bundled.faces.map((face) => loadFace(font, face, report)))
@@ -261,6 +288,7 @@ export function createFontLoader(options: FontLoaderOptions) {
   }
 
   return {
+    isWarm,
     load,
     prepare,
     share(target: FontFaceSet) {

@@ -347,7 +347,7 @@ async function newCanvas() {
   container-type: inline-size;
 }
 /* Its actions' icons are as large as the mark. */
-.sidebar-brand :deep(svg) {
+.sidebar-brand :deep(svg:not(.brand-wordmark)) {
   width: 1.25rem;
   height: 1.25rem;
 }

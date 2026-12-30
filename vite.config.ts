@@ -5,6 +5,7 @@ import { notificationWorker, pwaOptions } from './scripts/pwa.ts'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { readBuildInfo } from './scripts/build-info.ts'
 import { katexStylesheet, woff2Only } from './scripts/katex.ts'
@@ -77,7 +78,7 @@ export default defineConfig({
     },
     {
       name: 'canvas-build-info',
-      generateBundle() {
+      generateBundle(_options, bundle) {
         this.emitFile({
           type: 'asset',
           fileName: 'build-info.json',
@@ -87,6 +88,22 @@ export default defineConfig({
           type: 'asset',
           fileName: notificationWorker.fileName,
           source: notificationWorker.source,
+        })
+        // Emit exact-path immutable cache headers only for built hashed fonts so missing `/assets/*`
+        // URLs remain uncached 404s on Cloudflare Pages.
+        const baseHeaders = readFileSync(
+          new URL('./web/_headers', import.meta.url),
+          'utf8',
+        ).trimEnd()
+        const fontRules = Object.keys(bundle)
+          .filter((name) => /^assets\/[^/]+-[\w-]{8,}\.woff2$/.test(name))
+          .sort()
+          .map((name) => `/${name}\n  Cache-Control: public, max-age=31536000, immutable`)
+        const headersSource = [baseHeaders, ...fontRules].join('\n\n') + '\n'
+        this.emitFile({
+          type: 'asset',
+          fileName: '_headers',
+          source: headersSource,
         })
       },
     },
