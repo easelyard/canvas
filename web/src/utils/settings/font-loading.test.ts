@@ -152,6 +152,65 @@ test('streams all faces in parallel, notifies onDownload, and deduplicates in-fl
   assert.equal(last.loadedBytes, last.totalBytes)
 })
 
+test('loadedBytes stays monotonic while one face decodes WOFF2 and sibling streams emit chunks', async () => {
+  const primary = chain[0]!
+  const decodeGate = Promise.withResolvers<void>()
+  const siblingGate = Promise.withResolvers<void>()
+  const progressEvents: FontLoadProgress[] = []
+  let fetchIndex = 0
+
+  const loader = createFontLoader({
+    fonts: new Set() as unknown as FontFaceSet,
+    url,
+    timeoutError,
+    createObjectURL: () => 'blob:mock',
+    revokeObjectURL: () => {},
+    fetch: async () => {
+      const index = fetchIndex++
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          if (index === 0) {
+            controller.enqueue(new Uint8Array(primary.bundled!.faces[0]!.bytes))
+            controller.close()
+            return
+          }
+          controller.enqueue(new Uint8Array(1000))
+          await siblingGate.promise
+          controller.enqueue(new Uint8Array(2000))
+          controller.close()
+        },
+      })
+      return new Response(stream)
+    },
+    createFace: (family, _source, descriptors) => {
+      const hold =
+        descriptors.weight === '400' && descriptors.style === 'normal'
+          ? () => decodeGate.promise
+          : undefined
+      return new Face(family, descriptors.style!, descriptors.weight!, hold) as unknown as FontFace
+    },
+  })
+
+  const loading = loader.load(primary, (p) => progressEvents.push(p))
+  // Let face 0 finish downloading and enter FontFace.load() while siblings still stream.
+  await setImmediate()
+  await setImmediate()
+  siblingGate.resolve()
+  await setImmediate()
+  await setImmediate()
+  decodeGate.resolve()
+  await loading
+
+  assert(progressEvents.length >= 4)
+  for (let i = 1; i < progressEvents.length; i++) {
+    assert(
+      progressEvents[i]!.loadedBytes >= progressEvents[i - 1]!.loadedBytes,
+      `loadedBytes regressed at event ${i}: ${progressEvents[i - 1]!.loadedBytes} -> ${progressEvents[i]!.loadedBytes}`,
+    )
+  }
+  assert.equal(progressEvents.at(-1)!.loadedBytes, progressEvents.at(-1)!.totalBytes)
+})
+
 test('warm-cached faces bypass fetch/Blob and pass real URLs directly to FontFace; eviction falls back to streaming', async () => {
   const primary = chain[0]!
   const cached = new Set(primary.bundled!.faces.map((f) => url(f.file)))

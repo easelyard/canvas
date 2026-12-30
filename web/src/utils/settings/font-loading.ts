@@ -118,6 +118,7 @@ async function queryCached(
 function summarizeProgress(
   font: ResolvedFont,
   completedFaces: ReadonlySet<string>,
+  downloadedFiles: ReadonlySet<string>,
   inFlightFiles: ReadonlyMap<string, InFlightFile>,
   totalBytes: number,
 ): FontLoadProgress {
@@ -126,6 +127,8 @@ function summarizeProgress(
   for (const source of font.bundled!.faces) {
     if (completedFaces.has(`${font.family}/${source.file}`)) {
       loadedCount++
+      loadedBytes += source.bytes
+    } else if (downloadedFiles.has(source.file)) {
       loadedBytes += source.bytes
     } else {
       const active = inFlightFiles.get(source.file)
@@ -140,12 +143,25 @@ function summarizeProgress(
   }
 }
 
+function faceDescriptors(font: ResolvedFont, source: ContentFontFace): FontFaceDescriptors {
+  return {
+    style: source.style,
+    weight: source.weight,
+    ...(font.sizeAdjust ? { sizeAdjust: font.sizeAdjust } : {}),
+  }
+}
+
+function woff2Source(url: string): string {
+  return `url(${JSON.stringify(url)}) format("woff2")`
+}
+
 /** Reuse each successful or pending face, including across interrupted settings previews. */
 export function createFontLoader(options: FontLoaderOptions) {
   const { stallTimeout, fetchFn, createObjectURL, revokeObjectURL, createFace } =
     resolveDefaults(options)
   const faceRequests = new Map<string, Promise<FontFace>>()
   const completedFaces = new Set<string>()
+  const downloadedFiles = new Set<string>()
   const inFlightFiles = new Map<string, InFlightFile>()
   const ready = new Set<string>()
   const faces = new Set<FontFace>()
@@ -174,6 +190,8 @@ export function createFontLoader(options: FontLoaderOptions) {
       },
     )
       .then((blob) => {
+        // Retain full downloaded byte credit while FontFace.load() decodes WOFF2 asynchronously.
+        downloadedFiles.add(source.file)
         options.onDownload?.(sourceUrl, blob)
         return blob
       })
@@ -196,22 +214,14 @@ export function createFontLoader(options: FontLoaderOptions) {
       return existing
     }
     const sourceUrl = options.url(source.file)
-    const descriptors: FontFaceDescriptors = {
-      style: source.style,
-      weight: source.weight,
-      ...(font.sizeAdjust ? { sizeAdjust: font.sizeAdjust } : {}),
-    }
+    const descriptors = faceDescriptors(font, source)
     const request = (async () => {
       const canStream = Boolean(
         fetchFn && createObjectURL && revokeObjectURL && typeof Blob !== 'undefined',
       )
       if (!canStream || (await queryCached(options.isCached, sourceUrl))) {
         try {
-          return await createFace(
-            font.family,
-            `url(${JSON.stringify(sourceUrl)}) format("woff2")`,
-            descriptors,
-          ).load()
+          return await createFace(font.family, woff2Source(sourceUrl), descriptors).load()
         } catch (error) {
           options.onEvict?.(sourceUrl)
           throw error
@@ -220,11 +230,7 @@ export function createFontLoader(options: FontLoaderOptions) {
       const blob = await downloadFile(source, onProgress)
       const objectUrl = createObjectURL!(blob)
       try {
-        return await createFace(
-          font.family,
-          `url(${JSON.stringify(objectUrl)}) format("woff2")`,
-          descriptors,
-        ).load()
+        return await createFace(font.family, woff2Source(objectUrl), descriptors).load()
       } finally {
         revokeObjectURL!(objectUrl)
       }
@@ -235,6 +241,7 @@ export function createFontLoader(options: FontLoaderOptions) {
         return loaded
       })
       .catch((error) => {
+        downloadedFiles.delete(source.file)
         if (faceRequests.get(key) === request) faceRequests.delete(key)
         throw error
       })
@@ -263,7 +270,10 @@ export function createFontLoader(options: FontLoaderOptions) {
       return
     }
     const report = onProgress
-      ? () => onProgress(summarizeProgress(font, completedFaces, inFlightFiles, totalBytes))
+      ? () =>
+          onProgress(
+            summarizeProgress(font, completedFaces, downloadedFiles, inFlightFiles, totalBytes),
+          )
       : undefined
     report?.()
     const loaded = await Promise.all(font.bundled.faces.map((face) => loadFace(font, face, report)))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
@@ -13,7 +13,9 @@ import BrandMark from '../components/BrandMark.vue'
 import LanguageSelect from '../components/LanguageSelect.vue'
 import InstanceSelect from '../components/instances/InstanceSelect.vue'
 import InstanceSetup from '../components/instances/InstanceSetup.vue'
-import { appResources } from '../composables/app-resources'
+import ResourceSplash from '../components/splash/ResourceSplash.vue'
+import SplashBrandMark from '../components/splash/SplashBrandMark.vue'
+import { useSplashProgress } from '../components/splash/use-splash-progress'
 import {
   activeInstance,
   activeInstanceId,
@@ -24,7 +26,6 @@ import {
 import { useSessionStore } from '../stores/session'
 import { useShellStore } from '../stores/shell'
 import { buildTitle } from '../utils/build-info'
-import { stepSmoothProgress } from '../utils/smooth-progress'
 
 // Everything before a workspace exists: choosing an instance, reaching it, signing in.
 const { t } = useI18n()
@@ -32,112 +33,7 @@ const router = useRouter()
 const session = useSessionStore(),
   shell = useShellStore()
 const password = ref('')
-
-const reducedMotion =
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-const rawRatio = computed(() =>
-  appResources.totalBytes.value > 0
-    ? Math.min(1, appResources.loadedBytes.value / appResources.totalBytes.value)
-    : appResources.ready.value
-      ? 1
-      : 0,
-)
-
-// Keep the Splash briefly through its smooth 100% landing and "Ready" settle only when a real
-// cold download was actually shown; warm visits that mount already ready skip straight to the form.
-const splashStage = ref<'loading' | 'ready' | 'done'>(appResources.ready.value ? 'done' : 'loading')
-const smoothRatio = ref(appResources.ready.value ? 1 : rawRatio.value)
-let velocity = 0
-let rafId: number | undefined
-let lastFrameTime = 0
-let readyTimer: ReturnType<typeof setTimeout> | undefined
-
-function stopSplashLoop() {
-  if (rafId !== undefined) {
-    cancelAnimationFrame(rafId)
-    rafId = undefined
-  }
-  lastFrameTime = 0
-}
-
-function finishSplash() {
-  stopSplashLoop()
-  if (splashStage.value !== 'loading') return
-  smoothRatio.value = 1
-  if (reducedMotion) {
-    splashStage.value = 'done'
-    return
-  }
-  splashStage.value = 'ready'
-  readyTimer = setTimeout(() => {
-    splashStage.value = 'done'
-  }, 280)
-}
-
-function tickSmooth(now: number) {
-  const dt = lastFrameTime ? (now - lastFrameTime) / 1000 : 1 / 60
-  lastFrameTime = now
-  const target = appResources.ready.value ? 1 : rawRatio.value
-  const omega = appResources.ready.value ? 9 : 4.5
-  const maxSpeed = appResources.ready.value ? 1.8 : 0.75
-  const next = stepSmoothProgress(
-    { value: smoothRatio.value, velocity },
-    target,
-    dt,
-    omega,
-    maxSpeed,
-  )
-  smoothRatio.value = next.value
-  velocity = next.velocity
-  if (appResources.ready.value && smoothRatio.value >= 1) {
-    finishSplash()
-    return
-  }
-  rafId = requestAnimationFrame(tickSmooth)
-}
-
-watch(
-  [() => appResources.ready.value, () => appResources.error.value],
-  ([ready, error]) => {
-    clearTimeout(readyTimer)
-    if (error) {
-      stopSplashLoop()
-      splashStage.value = 'loading'
-      return
-    }
-    if (splashStage.value === 'done') return
-    if (reducedMotion) {
-      smoothRatio.value = rawRatio.value
-      if (ready) splashStage.value = 'done'
-      return
-    }
-    if (rafId === undefined) rafId = requestAnimationFrame(tickSmooth)
-  },
-  { immediate: true },
-)
-
-onBeforeUnmount(() => {
-  stopSplashLoop()
-  clearTimeout(readyTimer)
-})
-
-const showingSplash = computed(
-  () => Boolean(appResources.error.value) || splashStage.value !== 'done',
-)
-const brandProgress = computed(() =>
-  showingSplash.value && !appResources.error.value && !reducedMotion
-    ? smoothRatio.value
-    : undefined,
-)
-const resourceSizeLabel = computed(() => {
-  const mib = 1024 * 1024
-  const displayedBytes =
-    splashStage.value === 'done' || reducedMotion
-      ? appResources.loadedBytes.value
-      : smoothRatio.value * appResources.totalBytes.value
-  return `${(displayedBytes / mib).toFixed(1)} / ${(appResources.totalBytes.value / mib).toFixed(1)} MiB`
-})
-const resourcePercent = computed(() => Math.round(smoothRatio.value * 100))
+const splash = useSplashProgress()
 
 watch(activeInstanceId, () => {
   password.value = ''
@@ -151,64 +47,23 @@ async function signIn() {
   <div class="login-screen" :class="{ 'mobile-layout': shell.mobile }" :style="shell.viewportStyle">
     <main class="login-content">
       <header class="login-header">
-        <BrandMark class="login-brand" :size="27" :progress="brandProgress" />
+        <SplashBrandMark
+          v-if="splash.animating.value"
+          class="login-brand"
+          :size="27"
+          :progress="splash.ratio.value"
+        />
+        <BrandMark v-else class="login-brand" :size="27" />
         <LanguageSelect />
       </header>
       <Transition name="splash-swap" mode="out-in">
-        <div v-if="showingSplash" key="splash" class="resource-splash" role="status">
-          <template v-if="appResources.error.value">
-            <UAlert color="error" variant="subtle" :title="appResources.error.value" role="alert">
-              <template #actions>
-                <UButton
-                  color="error"
-                  variant="soft"
-                  size="xs"
-                  :label="t('common.retry')"
-                  @click="appResources.retry"
-                />
-              </template>
-            </UAlert>
-          </template>
-          <template v-else>
-            <div class="resource-splash-row">
-              <div class="resource-status-slot" :class="{ 'is-ready': splashStage === 'ready' }">
-                <span class="resource-status-loading tabular-nums">
-                  {{
-                    t('common.loadingResources', {
-                      loaded: appResources.loadedCount.value,
-                      total: appResources.totalCount.value,
-                    })
-                  }}
-                </span>
-                <span class="resource-status-ready" aria-hidden="true">
-                  <UIcon name="i-lucide-check" class="size-3.5 text-primary" />
-                  <span>{{ t('common.ready') }}</span>
-                </span>
-              </div>
-              <span
-                class="resource-size-label tabular-nums text-dimmed"
-                :class="{ 'is-ready': splashStage === 'ready' }"
-              >
-                {{ resourceSizeLabel }}
-              </span>
-            </div>
-            <div
-              class="resource-progress-track"
-              role="progressbar"
-              :aria-label="t('common.progress')"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-valuenow="resourcePercent"
-            >
-              <div
-                class="resource-progress-fill"
-                :style="{ transform: `scaleX(${smoothRatio.toFixed(5)})` }"
-              >
-                <div v-if="splashStage === 'loading'" class="resource-progress-sheen" />
-              </div>
-            </div>
-          </template>
-        </div>
+        <ResourceSplash
+          v-if="splash.showing.value"
+          key="splash"
+          :stage="splash.stage.value"
+          :ratio="splash.ratio.value"
+          :reduced-motion="splash.reducedMotion"
+        />
         <div v-else key="content">
           <InstanceSelect v-if="instances.length" />
           <InstanceSetup
@@ -361,93 +216,6 @@ async function signIn() {
   min-height: 5rem;
   color: var(--ui-text-muted);
   font-size: var(--text-sm);
-}
-.resource-splash {
-  display: grid;
-  gap: 0.625rem;
-}
-.resource-splash-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  min-height: 1.25rem;
-  font-size: var(--text-sm);
-  color: var(--ui-text-muted);
-}
-.resource-status-slot {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: 1.25rem;
-}
-.resource-status-loading,
-.resource-status-ready {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  white-space: nowrap;
-  transition:
-    opacity 200ms ease,
-    transform 200ms ease;
-}
-.resource-status-ready {
-  position: absolute;
-  inset: 0 auto auto 0;
-  opacity: 0;
-  transform: translateY(3px);
-  color: var(--ui-text-highlighted);
-}
-.resource-status-slot.is-ready .resource-status-loading {
-  opacity: 0;
-  transform: translateY(-3px);
-}
-.resource-status-slot.is-ready .resource-status-ready {
-  opacity: 1;
-  transform: translateY(0);
-}
-.resource-size-label {
-  transition: opacity 200ms ease;
-}
-.resource-size-label.is-ready {
-  opacity: 0.45;
-}
-.resource-progress-track {
-  position: relative;
-  width: 100%;
-  height: 0.25rem;
-  border-radius: 9999px;
-  background: var(--ui-bg-accented);
-  overflow: hidden;
-}
-.resource-progress-fill {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 9999px;
-  background: var(--ui-primary);
-  transform-origin: left center;
-  overflow: hidden;
-}
-.resource-progress-sheen {
-  position: absolute;
-  inset: 0;
-  width: 45%;
-  background: linear-gradient(90deg, transparent 0%, rgb(255 246 238 / 0.48) 50%, transparent 100%);
-  animation: resource-sheen 1.35s ease-in-out infinite;
-}
-@keyframes resource-sheen {
-  from {
-    transform: translateX(-120%);
-  }
-  to {
-    transform: translateX(320%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .resource-progress-sheen {
-    display: none;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .splash-swap-enter-active,

@@ -124,10 +124,58 @@ export interface ScheduledStroke {
 }
 
 const INTER_LETTER_OVERLAP = 0.36
+const CUBIC_SAMPLES = 64
+
+type Point = readonly [number, number]
+
+function cubicLength(p0: Point, p1: Point, p2: Point, p3: Point): number {
+  let length = 0
+  let [prevX, prevY] = p0
+  for (let i = 1; i <= CUBIC_SAMPLES; i++) {
+    const t = i / CUBIC_SAMPLES
+    const u = 1 - t
+    const x = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0]
+    const y = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]
+    length += Math.hypot(x - prevX, y - prevY)
+    prevX = x
+    prevY = y
+  }
+  return length
+}
+
+/** Computes arc length for absolute M/L/C SVG stroke paths without DOM measurement. */
+export function measureSvgPathLength(d: string): number {
+  const tokens = d.match(/[MLC]|-?\d+(?:\.\d+)?/g)
+  if (!tokens) return 0
+  let i = 0
+  let cx = 0
+  let cy = 0
+  let total = 0
+  while (i < tokens.length) {
+    const cmd = tokens[i++]
+    if (cmd === 'M') {
+      cx = Number(tokens[i++])
+      cy = Number(tokens[i++])
+    } else if (cmd === 'L') {
+      const x = Number(tokens[i++])
+      const y = Number(tokens[i++])
+      total += Math.hypot(x - cx, y - cy)
+      cx = x
+      cy = y
+    } else if (cmd === 'C') {
+      const p1: Point = [Number(tokens[i++]), Number(tokens[i++])]
+      const p2: Point = [Number(tokens[i++]), Number(tokens[i++])]
+      const p3: Point = [Number(tokens[i++]), Number(tokens[i++])]
+      total += cubicLength([cx, cy], p1, p2, p3)
+      ;[cx, cy] = p3
+    }
+  }
+  return total
+}
 
 /**
- * Schedules every letter's centerline strokes at ONE uniform physical pen speed based on true
- * measured SVG arc lengths, with junction branching inside multi-stroke letters and smooth overlap.
+ * Schedules every letter's centerline strokes at ONE uniform physical pen speed based on
+ * arc lengths, with junction branching inside multi-stroke letters and smooth overlap.
  */
 export function scheduleWordmarkStrokes(
   lengths: Readonly<Record<string, number>>,
@@ -167,6 +215,16 @@ export function scheduleWordmarkStrokes(
     ]),
   )
 }
+
+/** Precomputed static stroke schedule for the deterministic Canvas wordmark. */
+export const CANVAS_WORDMARK_SCHEDULE: Readonly<Record<string, ScheduledStroke>> =
+  scheduleWordmarkStrokes(
+    Object.fromEntries(
+      CANVAS_WORDMARK_LETTERS.flatMap((letter) =>
+        letter.strokes.map((stroke) => [stroke.id, measureSvgPathLength(stroke.d)]),
+      ),
+    ),
+  )
 
 export function spanProgress(ratio: number, start: number, end: number): number {
   if (end <= start) return ratio >= end ? 1 : 0
