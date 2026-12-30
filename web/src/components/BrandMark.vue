@@ -66,7 +66,7 @@ function wordStrokeStyle(id: string) {
   return {
     strokeDasharray: `${item.length.toFixed(2)} ${(item.length + 4).toFixed(2)}`,
     strokeDashoffset: `${(item.length * (1 - p)).toFixed(3)}`,
-    opacity: `${Math.min(1, p / 0.02).toFixed(3)}`,
+    opacity: p > 0.0005 ? '1' : '0',
   }
 }
 </script>
@@ -77,7 +77,7 @@ function wordStrokeStyle(id: string) {
       <svg v-if="animating" :width="size" :height="size" viewBox="0 0 24 24" aria-hidden="true">
         <defs>
           <path :id="glyphShapeId" :d="CANVAS_GLYPH_PATH" fill-rule="evenodd" />
-          <mask :id="iconMaskId" maskUnits="userSpaceOnUse">
+          <mask :id="iconMaskId" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
             <rect x="0" y="0" width="24" height="24" fill="black" />
             <path
               v-for="stroke in CANVAS_ICON_STROKES"
@@ -112,8 +112,12 @@ function wordStrokeStyle(id: string) {
               :id="`canvas-w-${letter.id}-${uid}`"
               :key="letter.id"
               maskUnits="userSpaceOnUse"
+              x="0"
+              y="7"
+              width="92"
+              height="19"
             >
-              <rect x="0" y="8" width="92" height="18" fill="black" />
+              <rect x="0" y="7" width="92" height="19" fill="black" />
               <path
                 v-for="stroke in letter.strokes"
                 :key="stroke.id"
@@ -122,7 +126,7 @@ function wordStrokeStyle(id: string) {
                 fill="none"
                 stroke="white"
                 :stroke-width="stroke.width"
-                stroke-linecap="round"
+                stroke-linecap="butt"
                 stroke-linejoin="round"
                 :style="wordStrokeStyle(stroke.id)"
               />

@@ -15,6 +15,18 @@ test('critically damped smoother advances monotonically without overshoot and sn
   assert.equal(state.velocity, 0)
 })
 
+test('critically damped smoother respects maxSpeed to avoid bursty lurches', () => {
+  let state = { value: 0, velocity: 0 }
+  const maxSpeed = 0.75
+  for (let i = 0; i < 120; i++) {
+    const prev = state.value
+    state = stepSmoothProgress(state, 1, 1 / 60, 4.5, maxSpeed)
+    assert(state.velocity <= maxSpeed + 1e-12)
+    assert(state.value - prev <= maxSpeed / 60 + 1e-12)
+  }
+  assert(state.value > 0.8 && state.value <= 1)
+})
+
 test('wordmark scheduler covers [0, 1] continuously with proportional arc spans', () => {
   const schedule = scheduleWordmarkStrokes({
     c: 32,

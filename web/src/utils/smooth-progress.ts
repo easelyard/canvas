@@ -12,11 +12,12 @@ export function stepSmoothProgress(
   target: number,
   dtSeconds: number,
   omega: number,
+  maxSpeed = Infinity,
 ): SmoothProgressState {
   const dt = Math.max(0, Math.min(0.05, dtSeconds))
   const clampedTarget = Math.max(0, Math.min(1, target))
   const acc = omega * omega * (clampedTarget - state.value) - 2 * omega * state.velocity
-  const velocity = state.velocity + acc * dt
+  const velocity = Math.max(0, Math.min(maxSpeed, state.velocity + acc * dt))
   const next = Math.max(state.value, Math.min(clampedTarget, state.value + velocity * dt))
   if (clampedTarget >= 1 && 1 - next < 0.002) return { value: 1, velocity: 0 }
   return { value: next, velocity: next === clampedTarget ? 0 : velocity }

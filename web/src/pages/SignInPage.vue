@@ -78,8 +78,15 @@ function tickSmooth(now: number) {
   const dt = lastFrameTime ? (now - lastFrameTime) / 1000 : 1 / 60
   lastFrameTime = now
   const target = appResources.ready.value ? 1 : rawRatio.value
-  const omega = appResources.ready.value ? 12 : 8.5
-  const next = stepSmoothProgress({ value: smoothRatio.value, velocity }, target, dt, omega)
+  const omega = appResources.ready.value ? 9 : 4.5
+  const maxSpeed = appResources.ready.value ? 1.8 : 0.75
+  const next = stepSmoothProgress(
+    { value: smoothRatio.value, velocity },
+    target,
+    dt,
+    omega,
+    maxSpeed,
+  )
   smoothRatio.value = next.value
   velocity = next.velocity
   if (appResources.ready.value && smoothRatio.value >= 1) {
