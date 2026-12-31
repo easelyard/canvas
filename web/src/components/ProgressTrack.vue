@@ -77,7 +77,6 @@ const percent = computed(() => (ratio.value === null ? undefined : Math.round(ra
   opacity: 0.55;
   animation: progress-sweep 1.35s ease-in-out infinite;
 }
-.is-paused .progress-sheen,
 .is-paused .progress-sweep {
   animation-play-state: paused;
 }

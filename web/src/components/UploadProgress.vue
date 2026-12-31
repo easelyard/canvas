@@ -44,11 +44,7 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
 </script>
 
 <template>
-  <div
-    v-card-control
-    class="file-transfer-progress"
-    :class="{ 'upload-failed': failed, 'is-done': revealing }"
-  >
+  <div v-card-control class="file-transfer-progress" :class="{ 'upload-failed': failed }">
     <div class="file-transfer-row">
       <span v-if="name || $slots.default" class="file-transfer-name" :title="name">
         <span v-if="name">{{ name }}</span>
@@ -114,8 +110,8 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
   text-overflow: ellipsis;
 }
 .file-transfer-status-slot {
-  position: relative;
-  display: inline-flex;
+  display: inline-grid;
+  justify-items: end;
   align-items: center;
   flex-shrink: 0;
   max-width: 60%;
@@ -127,6 +123,7 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
 }
 .file-transfer-status,
 .file-transfer-done {
+  grid-area: 1 / 1;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -141,9 +138,6 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
   text-overflow: ellipsis;
 }
 .file-transfer-done {
-  position: absolute;
-  top: 0;
-  right: 0;
   opacity: 0;
   transform: translateY(3px);
   color: var(--ui-text-highlighted);

@@ -22,6 +22,7 @@ export function useSmoothProgress(options: SmoothProgressOptions) {
   let spring: SmoothProgressState = { value: ratio.value, velocity: 0 }
   let frame: number | undefined
   let lastFrameTime = 0
+  let settling = false
 
   function stop() {
     if (frame !== undefined) cancelAnimationFrame(frame)
@@ -30,9 +31,19 @@ export function useSmoothProgress(options: SmoothProgressOptions) {
   }
 
   function settle() {
-    if (settled.value) return
+    if (settled.value || settling) return
     stop()
-    settled.value = true
+    if (options.reducedMotion()) {
+      settled.value = true
+      return
+    }
+    // One painted frame first, so the "done" styling can transition in.
+    settling = true
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      settling = false
+      if (options.done()) settled.value = true
+    })
   }
 
   function tick(now: number) {
@@ -57,13 +68,14 @@ export function useSmoothProgress(options: SmoothProgressOptions) {
 
   function sync() {
     const done = options.done()
-    if (!done && settled.value) {
-      // A new run starts from its own target rather than the previous run's finished bar.
+    const target = options.target()
+    if (!done && (settled.value || target < ratio.value)) {
+      // A new or restarted run starts from its own target, not the previous bar's last value.
       settled.value = false
-      const target = options.target()
-      if (ratio.value > target) {
+      if (target < ratio.value) {
         ratio.value = target
         spring = { value: target, velocity: 0 }
+        stop()
       }
     }
     if (options.reducedMotion()) {
