@@ -393,10 +393,12 @@ function keepKeyboard(event: PointerEvent) {
       :app="app"
       :showing="appShowing"
       :locked="!connected || closed || elsewhere"
+      :trusted="captured.trusted.value"
       :touch="data.mobile && data.focus"
       :inert="mobilePreview || editing || undefined"
       @show="captured.show"
       @hide="captured.hide"
+      @reload="captured.reload"
       @open="captured.open"
       @stopped="setCaptureVisible(data.terminalId, false)"
     />

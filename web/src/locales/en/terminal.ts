@@ -1,5 +1,6 @@
 export default {
   capture: {
+    reload: 'Reload',
     open: 'Open in a new tab',
     terminal: 'Return to terminal',
     app: 'Return to app',

@@ -113,6 +113,18 @@ export function useRetainedFrame(
   onBeforeUnmount(release)
 }
 
+/** Reloads one retained frame in place, e.g. when the app it shows has new code. */
+export function reloadFrame(key: string): boolean {
+  const entry = frames.get(key)
+  if (!entry?.frame.contentWindow) return false
+  try {
+    entry.frame.contentWindow.location.reload()
+  } catch {
+    entry.frame.src = entry.frame.src
+  }
+  return true
+}
+
 /** Drops retained frames whose key starts with a prefix, e.g. an ended capture or a signed-out instance. */
 export function discardFrames(prefix = '') {
   for (const key of [...frames.keys()]) if (key.startsWith(prefix)) destroy(key)

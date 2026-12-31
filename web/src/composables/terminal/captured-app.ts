@@ -1,6 +1,7 @@
 import { computed, nextTick } from 'vue'
 import { apiContext, isCurrentApi } from '../../api/api.ts'
 import { isMarkdownFile } from '../../utils/notes/markdown-file.ts'
+import { reloadFrame } from '../files/retained-frame.ts'
 import { requestTrustedPreview } from '../files/trusted-preview.ts'
 import { captureTrusted, trustCapture } from './capture-trust.ts'
 import { setCaptureVisible } from './capture.ts'
@@ -30,6 +31,10 @@ export function useCapturedApp(terminalId: string, { terminal, app, appShowing }
   return {
     trusted,
     show: () => withTrust(() => setCaptureVisible(terminalId, true)),
+    reload: () => {
+      const current = app.value
+      if (current) reloadFrame(`capture:${current.id}`)
+    },
     open: () => withTrust((url) => window.open(url, '_blank', 'noopener,noreferrer')),
     /** Back to the terminal, which takes the focus. */
     async hide() {

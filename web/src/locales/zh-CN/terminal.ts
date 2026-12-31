@@ -1,5 +1,6 @@
 export default {
   capture: {
+    reload: '刷新',
     open: '在新标签页打开',
     terminal: '返回终端',
     app: '返回应用',
