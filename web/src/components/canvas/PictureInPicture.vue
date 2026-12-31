@@ -195,8 +195,11 @@ useTerminalWindow(target)
   --window-controls-height: 0px;
 }
 .pip-host > :deep(.canvas-card) {
-  border: 0;
-  border-radius: 0;
+  --card-radius: 0px;
+  padding: 0;
   box-shadow: none;
+}
+.pip-host > :deep(.canvas-card)::after {
+  display: none;
 }
 </style>

@@ -540,7 +540,7 @@ function keepKeyboard(event: PointerEvent) {
 <style>
 .terminal-card {
   --frame-rest: color-mix(in srgb, var(--program-color) 70%, var(--frame-edge));
-  border-color: var(--frame-rest);
+  --card-frame: var(--frame-rest);
   background: var(--terminal-bg);
 }
 @media (hover: hover) {
@@ -564,7 +564,7 @@ function keepKeyboard(event: PointerEvent) {
   --frame-rest: var(--ui-text-toned);
 }
 .terminal-card.unavailable {
-  border-style: dashed;
+  --card-frame-style: dashed;
   opacity: 0.65;
 }
 /* The header has a theme of its own, which would bring that theme's primary colour. */

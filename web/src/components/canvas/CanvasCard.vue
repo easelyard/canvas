@@ -189,17 +189,33 @@ function resizeEnd() {
 .canvas-card {
   /* Nuxt UI semantic color: every primary control inside a card follows the card. */
   --ui-primary: var(--program-color, var(--note-color, var(--ui-text-muted)));
+  --card-radius: calc(var(--ui-radius) * 2);
+  --card-frame: var(--ui-border-accented);
+  --card-frame-style: solid;
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   overflow: clip;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: calc(var(--ui-radius) * 2);
+  /* The frame is painted above the content by ::after, so its 1px width is kept as padding. */
+  padding: 1px;
+  border: 0;
+  border-radius: var(--card-radius);
   background: var(--surface);
   box-shadow: var(--card-shadow);
   cursor: auto;
+}
+/* The frame sits above every child so a child painting past the rounded clip (Windows
+   compositing has dropped the clip for an absolutely positioned alert strip) cannot hide it. */
+.canvas-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  border: 1px var(--card-frame-style) var(--card-frame);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .card-focused {
   container-type: inline-size;

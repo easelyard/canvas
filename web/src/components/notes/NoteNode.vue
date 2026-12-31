@@ -188,11 +188,11 @@ function setColor(color: NoteColor) {
 <!-- Unscoped: the card and its header are CanvasCard's elements. -->
 <style>
 .note-card {
-  border-color: color-mix(in srgb, var(--note-color) 45%, var(--ui-border-accented));
+  --card-frame: color-mix(in srgb, var(--note-color) 45%, var(--ui-border-accented));
   background: color-mix(in srgb, var(--note-color) 10%, var(--surface));
 }
 .note-card.card-active {
-  border-color: color-mix(in srgb, var(--note-color) 60%, var(--ui-border-inverted));
+  --card-frame: color-mix(in srgb, var(--note-color) 60%, var(--ui-border-inverted));
 }
 .note-card .note-header {
   background: color-mix(in srgb, var(--note-color) 14%, var(--ui-bg-elevated));

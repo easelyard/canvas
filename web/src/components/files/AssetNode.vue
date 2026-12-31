@@ -346,7 +346,7 @@ const summary = computed(() =>
 <!-- Unscoped: the card and its header are CanvasCard's elements. -->
 <style>
 .file-card.card-active {
-  border-color: var(--ui-text-toned);
+  --card-frame: var(--ui-text-toned);
 }
 .file-card .file-header {
   padding-left: 0.75rem;

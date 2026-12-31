@@ -75,6 +75,7 @@
    minimap's hover brightening stay immediate: they answer the pointer. */
 @media (prefers-reduced-motion: no-preference) {
   .canvas-card,
+  .canvas-card::after,
   .canvas-card > .card-header,
   :is(.terminal-name, .note-title, .file-title, .terminal-live-title) {
     transition-property: border-color, background-color, color;

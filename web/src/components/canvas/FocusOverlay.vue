@@ -35,11 +35,11 @@ const { focus } = useCanvasScene()
   padding: 0 var(--ui-safe-right) 0 var(--ui-safe-left);
 }
 .mobile-layout .focus-overlay > :deep(.canvas-card) {
-  border-radius: 0;
+  --card-radius: 0px;
   box-shadow: none;
 }
 /* A terminal's keys keep clear of the home indicator themselves. */
 .mobile-layout .card-focus-overlay > :deep(.canvas-card) {
-  padding-bottom: var(--mobile-safe-bottom);
+  padding-bottom: calc(var(--mobile-safe-bottom) + 1px);
 }
 </style>

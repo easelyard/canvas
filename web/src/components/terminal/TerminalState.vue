@@ -125,6 +125,9 @@ useMicaCover(loadingCover, () => firstFrame)
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Full-size covers own the card's bottom curve, so they stay rounded without its clip. */
+  border-bottom-left-radius: calc(var(--card-radius, calc(var(--ui-radius) * 2)) - 1px);
+  border-bottom-right-radius: calc(var(--card-radius, calc(var(--ui-radius) * 2)) - 1px);
 }
 .terminal-closed {
   background: var(--scrim);
@@ -160,6 +163,9 @@ useMicaCover(loadingCover, () => firstFrame)
   background: color-mix(in oklab, var(--ui-error) 10%, var(--ui-bg-elevated));
   color: var(--ui-error);
   font-size: var(--text-xs);
+  /* The strip owns the card's bottom curve, so it stays rounded without the card's clip. */
+  border-bottom-left-radius: calc(var(--card-radius, calc(var(--ui-radius) * 2)) - 1px);
+  border-bottom-right-radius: calc(var(--card-radius, calc(var(--ui-radius) * 2)) - 1px);
 }
 .terminal-loading {
   color: var(--ui-text-toned);
