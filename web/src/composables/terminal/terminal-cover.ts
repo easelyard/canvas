@@ -12,7 +12,7 @@ const PRESENCE_GRACE_MS = 1000
 /** What covers a card's terminal: a frame that does not fit yet, or the state it is in. */
 export function useTerminalCover(
   { status, adopted, connected, closed, kept, elsewhere, appShowing }: MountedTerminal,
-  data: TerminalData,
+  data: () => TerminalData,
   discovering?: Readonly<Ref<boolean>>,
 ) {
   // A brief loss of presence holds the last frame under the interrupted cover. If it persists,
@@ -91,7 +91,7 @@ export function useTerminalCover(
   const shownKept = computed(() => {
     if (closed.value) return false
     if (holding.value) return true
-    if (shownStatus.value.status === 'disconnected' && latched.value) return data.available
+    if (shownStatus.value.status === 'disconnected' && latched.value) return data().available
     return kept.value
   })
 
@@ -104,7 +104,7 @@ export function useTerminalCover(
   const settled = computed<boolean>((before = adopted) =>
     connected.value || holding.value
       ? before || (!!status.value.screenReady && !covered.value)
-      : before && !data.focus,
+      : before && !data().focus,
   )
   const firstFrame = computed(() => !status.value.screenReady || !settled.value)
   const loading = () =>
@@ -121,7 +121,7 @@ export function useTerminalCover(
     () => state.value === 'loading',
     (on) =>
       log('loading', {
-        w: logIdentifier(data.terminalId),
+        w: logIdentifier(data().terminalId),
         on,
         opaque: firstFrame.value,
       }),

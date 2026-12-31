@@ -37,7 +37,7 @@ test('useTerminalCover shows loading instead of unavailable while workspace is d
   try {
     const { mounted, kept, closed } = makeMounted({ kept: false, closed: false })
     const discovering = ref(true)
-    const cover = scope.run(() => useTerminalCover(mounted, data, discovering))!
+    const cover = scope.run(() => useTerminalCover(mounted, () => data, discovering))!
 
     assert.equal(cover.state.value, 'loading')
     assert.equal(cover.firstFrame.value, true)
@@ -72,7 +72,7 @@ test('a brief loss holds the last frame under the interrupted cover and recovers
   const scope = effectScope()
   try {
     const { mounted, status, connected, kept, info } = connectedCard()
-    const cover = scope.run(() => useTerminalCover(mounted, info))!
+    const cover = scope.run(() => useTerminalCover(mounted, () => info))!
     assert.equal(cover.state.value, undefined)
 
     connected.value = false
@@ -105,7 +105,7 @@ test('a sustained loss becomes disconnected and automatic retries keep that pres
   const scope = effectScope()
   try {
     const { mounted, status, connected, kept, info } = connectedCard()
-    const cover = scope.run(() => useTerminalCover(mounted, info))!
+    const cover = scope.run(() => useTerminalCover(mounted, () => info))!
     connected.value = false
     kept.value = false
     info.available = false
@@ -154,7 +154,7 @@ test('a retry arriving during the grace stays interrupted and then latches disco
   const scope = effectScope()
   try {
     const { mounted, status, connected, kept, info } = connectedCard()
-    const cover = scope.run(() => useTerminalCover(mounted, info))!
+    const cover = scope.run(() => useTerminalCover(mounted, () => info))!
     connected.value = false
     kept.value = true
     info.available = false
@@ -185,7 +185,7 @@ test('a disconnected runtime that is still available keeps the disconnected bar'
   const scope = effectScope()
   try {
     const { mounted, status, connected, kept, info } = connectedCard()
-    const cover = scope.run(() => useTerminalCover(mounted, info))!
+    const cover = scope.run(() => useTerminalCover(mounted, () => info))!
     connected.value = false
     kept.value = true
     status.value = { ...status.value, status: 'disconnected', error: 'lost' }
@@ -205,7 +205,7 @@ test('an initial connection may show reconnecting, but a shown disconnection nev
     const card = makeMounted({ kept: true })
     card.status.value = { ...initialStatus(), status: 'connecting', retryAttempt: 1 }
     const info = reactive({ ...data, available: false })
-    const cover = scope.run(() => useTerminalCover(card.mounted, info))!
+    const cover = scope.run(() => useTerminalCover(card.mounted, () => info))!
     assert.equal(cover.state.value, 'loading')
     assert.equal(cover.status.value.status, 'connecting')
     assert.equal(cover.status.value.retryAttempt, 1)

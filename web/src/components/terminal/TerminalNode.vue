@@ -94,7 +94,7 @@ const {
   state,
   status: shownStatus,
   kept: shownKept,
-} = useTerminalCover(mounted, data, discovering)
+} = useTerminalCover(mounted, () => data, discovering)
 const paneShown = useRequestedPane(id, mounted)
 const captured = useCapturedApp(data.terminalId, mounted, focusContent)
 const panels = useTerminalPanels(() => data, mounted)

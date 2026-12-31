@@ -24,6 +24,8 @@ export class TerminalReconnect {
   private stopped?: 'exhausted' | 'removed' | 'refused'
   /** The runtime came back: the exhausted budget gives one more probe. */
   private recovery = false
+  /** A confirmed offline runtime paused this link until its recovery is reported. */
+  private awaitingRecovery = false
   private retryTimer?: ReturnType<typeof setTimeout>
   private handshakeTimer?: ReturnType<typeof setTimeout>
   private stableTimer?: ReturnType<typeof setTimeout>
@@ -35,6 +37,7 @@ export class TerminalReconnect {
 
   private connect() {
     this.retryTimer = undefined
+    this.awaitingRecovery = false
     if (!this.options.active() || this.stopped) return
     this.recovery = false
     this.options.waiting(this.attempt)
@@ -73,6 +76,10 @@ export class TerminalReconnect {
       // The last probe may still be waiting on the old server. Do not race it.
     } else if (this.handshakeTimer !== undefined && this.attempt === retryDelays.length)
       this.recovery = true
+    else if (this.awaitingRecovery) {
+      this.awaitingRecovery = false
+      this.resume()
+    }
   }
 
   restart() {
@@ -98,6 +105,7 @@ export class TerminalReconnect {
   /** A confirmed window removal retires this view without showing an outage. */
   stop() {
     this.pause()
+    this.awaitingRecovery = false
     this.stopped = 'removed'
   }
 
@@ -128,6 +136,7 @@ export class TerminalReconnect {
     this.pause()
     this.attempt = 0
     if (this.stopped === 'exhausted') this.stopped = undefined
+    this.awaitingRecovery = !this.stopped
   }
 
   pause() {

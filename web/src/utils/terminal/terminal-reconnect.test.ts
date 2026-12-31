@@ -375,6 +375,19 @@ test('a recovery during the last handshake waits for its outcome and coalesces s
   assert.equal(f.exhausted(), 2)
 })
 
+test('a runtime returning after a confirmed offline pause connects again', (t) => {
+  const f = fixture(t)
+  f.control.resume()
+  f.control.connected()
+  t.mock.timers.tick(5000)
+  f.control.resetBudget()
+  f.control.recovered()
+  assert.deepEqual(f.attempts, [false, true], 'the runtime return probes at once')
+  f.control.failed()
+  t.mock.timers.tick(500)
+  assert.equal(f.attempts.length, 3, 'a failed probe starts the ordinary retry budget')
+})
+
 test('resetBudget clears non-refused retry exhaustion without reviving refused or removed links', (t) => {
   const f = fixture(t)
   f.control.resume()
