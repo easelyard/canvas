@@ -3,7 +3,7 @@ import { vCardControl } from '../composables/canvas/card-control'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
-import UProgress from '@nuxt/ui/components/Progress.vue'
+import ProgressTrack from './ProgressTrack.vue'
 
 const { total, transferred } = defineProps<{
   name: string
@@ -17,9 +17,7 @@ const { total, transferred } = defineProps<{
 }>()
 const emit = defineEmits<{ cancel: [] }>()
 const { t } = useI18n()
-const percentage = computed(() =>
-  total ? Math.min(100, Math.floor(((transferred || 0) / total) * 100)) : null,
-)
+const ratio = computed(() => (total ? (transferred || 0) / total : null))
 </script>
 
 <template>
@@ -50,11 +48,13 @@ const percentage = computed(() =>
         @click.stop="emit('cancel')"
       />
     </div>
-    <UProgress
+    <ProgressTrack
       v-if="active"
-      :model-value="percentage"
-      size="2xs"
-      :get-value-label="() => t('terminal.upload.progress')"
+      class="file-transfer-bar"
+      size="sm"
+      :value="ratio"
+      :label="t('terminal.upload.progress')"
+      :paused="cancelling"
     />
   </div>
 </template>
@@ -96,6 +96,9 @@ const percentage = computed(() =>
 .file-transfer-row > small {
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
+}
+.file-transfer-bar {
+  margin-top: 0.375rem;
 }
 .upload-failed .file-transfer-status {
   color: var(--ui-error);
