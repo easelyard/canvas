@@ -59,7 +59,6 @@ const percent = computed(() => (ratio.value === null ? undefined : Math.round(ra
   border-radius: inherit;
   background: var(--ui-primary);
   transform-origin: left center;
-  transition: transform 180ms ease-out;
   overflow: hidden;
 }
 .progress-sheen {
@@ -99,9 +98,6 @@ const percent = computed(() => (ratio.value === null ? undefined : Math.round(ra
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .progress-fill {
-    transition: none;
-  }
   .progress-sheen {
     display: none;
   }

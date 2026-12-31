@@ -59,6 +59,7 @@ const uploadLabel = computed(() => {
     :queued="status.upload.queued"
     :cancelling="status.upload.cancelling"
     :failed="status.upload.state === 'failed'"
+    :completed="status.upload.state === 'completed'"
     @cancel="emit('cancelUpload')"
   />
 </template>
