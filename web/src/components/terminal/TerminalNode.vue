@@ -88,9 +88,15 @@ const { status, terminal, connected, closed, kept, elsewhere, touchKeyboard, app
 const discovering = computed(
   () => !closed.value && !kept.value && !data.runtimeOffline && !scene.workspace.discovered,
 )
-const { covered, firstFrame, state } = useTerminalCover(mounted, data, discovering)
+const {
+  covered,
+  firstFrame,
+  state,
+  status: shownStatus,
+  kept: shownKept,
+} = useTerminalCover(mounted, data, discovering)
 const paneShown = useRequestedPane(id, mounted)
-const captured = useCapturedApp(data.terminalId, mounted)
+const captured = useCapturedApp(data.terminalId, mounted, focusContent)
 const panels = useTerminalPanels(() => data, mounted)
 const { draft, unseen } = panels
 const { jumps, jump } = useCanvasJumps(id, () => !data.focus && !data.mobile)
@@ -242,7 +248,7 @@ function keepKeyboard(event: PointerEvent) {
     :class="[
       {
         'terminal-transition': covered,
-        unavailable: !closed && !kept && !discovering,
+        unavailable: !closed && !shownKept && !discovering,
         recorded: canRecord && recording.kind.value !== 'idle',
         'terminal-mobile': data.mobile,
         closed,
@@ -270,7 +276,13 @@ function keepKeyboard(event: PointerEvent) {
     :data-runtime-id="data.runtimeId"
     :data-terminal-id="data.terminalId"
     :data-connection-status="
-      closed ? 'closed' : kept ? status.status : discovering ? 'connecting' : 'unavailable'
+      closed
+        ? 'closed'
+        : shownKept
+          ? shownStatus.status
+          : discovering
+            ? 'connecting'
+            : 'unavailable'
     "
     :data-presentation="
       elsewhere || (!data.focus && scene.pip.holds(id))
@@ -293,11 +305,11 @@ function keepKeyboard(event: PointerEvent) {
       <PaneIndicators
         :panes="data.panes"
         :status="data.status"
-        :available="kept || discovering"
+        :available="shownKept || discovering"
         :unavailable-reason="unavailableReason"
-        :connection="closed ? 'closed' : discovering ? 'connecting' : status.status"
-        :error="status.error"
-        :read-only="status.readOnly"
+        :connection="closed ? 'closed' : discovering ? 'connecting' : shownStatus.status"
+        :error="shownStatus.error"
+        :read-only="shownStatus.readOnly"
         :fresh="data.statusFresh && !data.runtimeOffline"
         :masked="muted"
       />
@@ -415,7 +427,7 @@ function keepKeyboard(event: PointerEvent) {
         @trust="captured.show"
       />
       <CardContent
-        v-if="kept"
+        v-if="shownKept"
         ref="hostContent"
         class="terminal-host"
         :class="{
@@ -491,7 +503,7 @@ function keepKeyboard(event: PointerEvent) {
         :state="state"
         :unavailable-reason="unavailableReason"
         :first-frame="firstFrame"
-        :status="status"
+        :status="shownStatus"
         :preview="mobilePreview"
         :can-start-runtime="canStart"
         :starting-runtime="startingRuntime"

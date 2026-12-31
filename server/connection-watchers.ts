@@ -28,7 +28,7 @@ interface Watched {
   listing?: RuntimeListing & ReadMark
   /** Why the last attempt failed, until one reads again. */
   failure?: string
-  starting: boolean
+  starting?: AbortController
   /** The latest published snapshot and the digest of what it says. */
   snapshot?: RuntimeSnapshot
   digest?: string
@@ -62,6 +62,7 @@ export class ConnectionWatchers implements Disposable {
     /** Whether the Connection has a foreground machine link right now. */
     online(connectionId: string): boolean
     graceMs?: number
+    settleMs?: number
   }) {
     this.options = options
   }
@@ -102,12 +103,13 @@ export class ConnectionWatchers implements Disposable {
       if (entry.connection.id !== connectionId) continue
       if (online) {
         entry.following.restart()
-        this.publish(entry)
         continue
       }
       for (const [id, active] of this.starting)
         if (active.connectionId === connectionId) {
           this.starting.delete(id)
+          const activeEntry = this.watched.get(id)
+          if (activeEntry?.starting === active.controller) activeEntry.starting = undefined
           active.controller.abort(new ConnectionOffline())
         }
       this.publish(entry)
@@ -139,32 +141,31 @@ export class ConnectionWatchers implements Disposable {
     const promise = (async () => {
       const entry = this.watched.get(runtime.id)
       if (entry?.key === key) {
-        entry.starting = true
+        entry.starting = controller
         this.publish(entry)
       }
       try {
         await run(runtime, controller.signal)
         controller.signal.throwIfAborted()
         const current = this.watched.get(runtime.id)
-        if (current?.key !== key) return undefined
+        if (current?.key !== key || current.starting !== controller) return undefined
         const outcome = this.nextOutcome(current)
         current.following.restart()
-        await this.settle(outcome, controller.signal)
+        const settled = await this.settle(current, outcome, controller.signal)
         controller.signal.throwIfAborted()
-        if (this.watched.get(runtime.id) !== current) return undefined
-        current.starting = false
+        if (this.watched.get(runtime.id) !== current || current.starting !== controller)
+          return undefined
+        if (settled === 'timeout') {
+          current.failure = 'Runtime did not report a reading'
+          current.starting = undefined
+          this.publish(current)
+          throw new Error(current.failure)
+        }
+        current.starting = undefined
         this.publish(current)
         return current.snapshot
       } catch (error) {
-        if (this.starting.get(runtime.id)?.controller === controller)
-          this.starting.delete(runtime.id)
-        const current = this.watched.get(runtime.id)
-        if (current?.key === key) {
-          current.starting = false
-          if (!controller.signal.aborted && !(error instanceof ConnectionOffline))
-            current.failure = error instanceof Error ? error.message : 'Failed to start runtime'
-          this.publish(current)
-        }
+        this.rejectStart(runtime.id, key, controller, error)
         throw error
       } finally {
         if (this.starting.get(runtime.id)?.controller === controller)
@@ -174,6 +175,15 @@ export class ConnectionWatchers implements Disposable {
     })()
     active.promise = promise
     return promise
+  }
+  private rejectStart(runtimeId: string, key: string, controller: AbortController, error: unknown) {
+    if (this.starting.get(runtimeId)?.controller === controller) this.starting.delete(runtimeId)
+    const current = this.watched.get(runtimeId)
+    if (current?.key !== key || current.starting !== controller) return
+    current.starting = undefined
+    if (!controller.signal.aborted && !(error instanceof ConnectionOffline))
+      current.failure = (error instanceof Error ? error.message : '') || 'Failed to start runtime'
+    this.publish(current)
   }
   /** Restarts the runtime's watch and returns its snapshot once the fresh reading or failure lands. */
   async read(
@@ -187,7 +197,7 @@ export class ConnectionWatchers implements Disposable {
       if (!entry) return undefined
       const outcome = this.nextOutcome(entry)
       entry.following.restart()
-      await this.settle(outcome, signal)
+      await this.settle(entry, outcome, signal)
       return this.watched.get(runtime.id) === entry ? entry.snapshot : undefined
     } finally {
       lease[Symbol.dispose]()
@@ -236,7 +246,7 @@ export class ConnectionWatchers implements Disposable {
     }
   }
   private watch(connection: Connection, runtime: RuntimeConnection, key: string) {
-    const entry = { connection, runtime, key, starting: false, outcomes: new Set() } as Watched
+    const entry = { connection, runtime, key, outcomes: new Set() } as Watched
     this.watched.set(runtime.id, entry)
     entry.following = this.options.follow(runtime, {
       snapshot: (listing, read) => {
@@ -274,29 +284,40 @@ export class ConnectionWatchers implements Disposable {
     for (const outcome of entry.outcomes) outcome.resolve()
     entry.outcomes.clear()
   }
-  private async settle(outcome: PromiseWithResolvers<void>, signal?: AbortSignal) {
-    if (signal?.aborted) return
+  private async settle(
+    entry: Watched,
+    outcome: PromiseWithResolvers<void>,
+    signal?: AbortSignal,
+  ): Promise<'outcome' | 'timeout' | 'aborted'> {
+    if (signal?.aborted) return 'aborted'
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, SETTLE_MS)
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), this.options.settleMs ?? SETTLE_MS)
       timer.unref()
     })
     let onAbort: (() => void) | undefined
-    const aborted = new Promise<void>((resolve) => {
-      if (!signal) return
-      onAbort = () => resolve()
-      signal.addEventListener('abort', onAbort, { once: true })
-    })
+    const aborted = signal
+      ? new Promise<'aborted'>((resolve) => {
+          onAbort = () => resolve('aborted')
+          signal.addEventListener('abort', onAbort, { once: true })
+        })
+      : undefined
     try {
-      await Promise.race([outcome.promise, timeout, aborted])
+      return await Promise.race([
+        outcome.promise.then(() => 'outcome' as const),
+        timeout,
+        ...(aborted ? [aborted] : []),
+      ])
     } finally {
       clearTimeout(timer)
       if (onAbort) signal?.removeEventListener('abort', onAbort)
+      entry.outcomes.delete(outcome)
     }
   }
   private publish(entry: Watched) {
     if (this.watched.get(entry.runtime.id) !== entry) return
     const view = this.describe(entry)
+    if (!view) return
     const digest = digestOf(view)
     if (entry.snapshot && digest === entry.digest) {
       entry.snapshot = { ...view, revision: entry.snapshot.revision }
@@ -308,7 +329,7 @@ export class ConnectionWatchers implements Disposable {
     this.changes.emit(snapshot)
   }
   /** The runtime's current state: presence, an explicit start, the last failure, else the reading. */
-  private describe(entry: Watched): RuntimeSnapshot {
+  private describe(entry: Watched): RuntimeSnapshot | undefined {
     const { runtime, connection } = entry
     const online = this.options.online(connection.id)
     let status: RuntimeStatus
@@ -319,7 +340,8 @@ export class ConnectionWatchers implements Disposable {
       status = 'offline'
       error = entry.failure
     } else if (entry.listing) status = 'online'
-    else status = 'offline'
+    // Online, without a reading or a failure to report: wait for the watch's first outcome.
+    else return undefined
     const listing = entry.listing
     const spaces =
       status === 'online'

@@ -8,7 +8,7 @@ import { useRetainedFrame } from '../../composables/files/retained-frame'
 import type { CapturedApp } from '../../composables/terminal/capture'
 
 // The app a window's program serves, over its terminal. The frame stays when it is not shown.
-const { trusted, app, mobile } = defineProps<{
+const { trusted, app, showing, mobile } = defineProps<{
   app: CapturedApp
   showing: boolean
   /** Without the user's trust the app is not loaded, and shows a prompt for it. */
@@ -20,6 +20,8 @@ const { trusted, app, mobile } = defineProps<{
 const emit = defineEmits<{ trust: [] }>()
 const { t } = useI18n()
 const content = useTemplateRef<InstanceType<typeof CardContent>>('content')
+const prompt = useTemplateRef<InstanceType<typeof CardContent>>('prompt')
+const trustButton = useTemplateRef<{ $el?: HTMLElement }>('trustButton')
 const host = useTemplateRef<HTMLElement>('host')
 useRetainedFrame(host, () =>
   trusted
@@ -36,7 +38,18 @@ useRetainedFrame(host, () =>
       }
     : undefined,
 )
-defineExpose({ focus: () => content.value?.focus() })
+function focus() {
+  if (!showing) return
+  if (trusted) {
+    const frame = host.value?.querySelector<HTMLIFrameElement>('iframe')
+    if (frame) return frame.focus({ preventScroll: true })
+    return content.value?.focus()
+  }
+  const button = trustButton.value?.$el
+  if (button) return button.focus({ preventScroll: true })
+  prompt.value?.focus()
+}
+defineExpose({ focus })
 </script>
 
 <template>
@@ -54,13 +67,20 @@ defineExpose({ focus: () => content.value?.focus() })
   </CardContent>
   <CardContent
     v-if="showing && !trusted"
+    ref="prompt"
     class="capture-trust-prompt"
     :tabindex="null"
     :disabled="readOnly || disabled"
   >
     <UIcon name="i-lucide-globe" class="size-8" />
     <span>{{ app.title }}</span>
-    <UButton v-if="!readOnly" color="neutral" variant="outline" @click="emit('trust')">
+    <UButton
+      v-if="!readOnly"
+      ref="trustButton"
+      color="neutral"
+      variant="outline"
+      @click="emit('trust')"
+    >
       {{ t('terminal.capture.trust') }}
     </UButton>
   </CardContent>

@@ -45,6 +45,7 @@ function fixture(t: TestContext) {
     progress: () => new Map(),
     online: (connectionId) => presence.get(connectionId) ?? false,
     graceMs: 30,
+    settleMs: 40,
   })
   const pushed: RuntimeSnapshot[] = []
   watchers.changes.subscribe((resource) => pushed.push(resource))
@@ -302,7 +303,7 @@ test('start coalesces, publishes starting, settles on the watch and aborts when 
   assert.equal(f.watchers.latest(resolved.id)!.status, 'disconnected')
 })
 
-test('a presence return is published before the watch reads', (t) => {
+test('a presence return restarts the watch without publishing a state before it reads', (t) => {
   const f = fixture(t)
   f.watchers.view()
   const id = f.runtimes[0]!.id
@@ -310,10 +311,138 @@ test('a presence return is published before the watch reads', (t) => {
   f.presence.set(f.connection.id, false)
   f.watchers.connectionChanged(f.connection.id, false)
   assert.equal(f.watchers.latest(id)!.status, 'disconnected')
+  const pushed = f.pushed.length
   f.presence.set(f.connection.id, true)
   f.watchers.connectionChanged(f.connection.id, true)
-  assert.equal(f.watchers.latest(id)!.status, 'online')
   assert.equal(f.follows[0]!.restarted, 1)
+  assert.equal(f.pushed.length, pushed, 'no state is invented before the new reading')
+  assert.equal(f.watchers.latest(id)!.status, 'disconnected')
+  f.follows[0]!.listener.snapshot(listing('b'), { at: 2, sequence: 2 })
+  assert.equal(f.watchers.latest(id)!.status, 'online')
+  assert.equal(f.pushed.at(-1)!.status, 'online')
+})
+
+test('a first online connection publishes nothing until the watch reports', (t) => {
+  const f = fixture(t)
+  f.presence.set(f.connection.id, false)
+  f.watchers.view()
+  assert.deepEqual(
+    f.watchers.current().map((item) => item.status),
+    ['disconnected', 'disconnected'],
+  )
+  const pushed = f.pushed.length
+  f.presence.set(f.connection.id, true)
+  f.watchers.connectionChanged(f.connection.id, true)
+  assert.equal(f.pushed.length, pushed, 'uncertainty is not shown as offline')
+  assert.ok(f.pushed.every((item) => item.status !== 'offline' || item.error))
+  f.follows[0]!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  assert.equal(f.watchers.latest(f.runtimes[0]!.id)!.status, 'online')
+})
+
+test('every emitted offline snapshot carries a reason', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  f.follows[0]!.listener.failed(new Error('unreachable'))
+  f.follows[1]!.listener.failed(new Error('unreachable'))
+  f.store.saveRuntime({ ...f.runtimes[0]!, name: 'Renamed' })
+  f.watchers.sync()
+  await assert.rejects(
+    f.watchers.start(resolved, async () => {}),
+    /did not report/,
+  )
+  assert.ok(f.pushed.length > 0)
+  assert.ok(
+    f.pushed.every((item) => item.status !== 'offline' || (item.error && item.error.length > 0)),
+  )
+})
+
+test('a rename while a runtime has no reading waits for the watch', (t) => {
+  const f = fixture(t)
+  f.watchers.view()
+  assert.equal(f.watchers.latest(f.runtimes[0]!.id), undefined)
+  const pushed = f.pushed.length
+  f.store.saveRuntime({ ...f.runtimes[0]!, name: 'Renamed' })
+  f.watchers.sync()
+  assert.equal(f.pushed.length, pushed)
+  f.follows[0]!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  assert.equal(f.watchers.latest(f.runtimes[0]!.id)!.name, 'Renamed')
+})
+
+test('a start that settles without a reading reports a failure', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  await assert.rejects(
+    f.watchers.start(resolved, async () => {}),
+    /did not report/,
+  )
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'offline')
+  assert.match(f.watchers.latest(resolved.id)!.error ?? '', /did not report/)
+})
+
+test('a presence return while an aborted start is still in flight publishes nothing', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  const follow = f.follows[0]!
+  follow.listener.snapshot(listing('old'), { at: 1, sequence: 1 })
+  const gate = Promise.withResolvers<void>()
+  const starting = f.watchers.start(resolved, async () => {
+    await gate.promise
+  })
+  f.presence.set(f.connection.id, false)
+  f.watchers.connectionChanged(f.connection.id, false)
+  const published = f.pushed.length
+  f.presence.set(f.connection.id, true)
+  f.watchers.connectionChanged(f.connection.id, true)
+  gate.resolve()
+  await assert.rejects(starting, /Connection offline/)
+  assert.equal(f.pushed.length, published, 'no stale online state before the new watch reads')
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'disconnected')
+  follow.listener.snapshot(listing('fresh'), { at: 2, sequence: 2 })
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'online')
+})
+
+test('a start failure with an empty message still carries a reason', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  await assert.rejects(
+    f.watchers.start(resolved, async () => {
+      throw new Error('')
+    }),
+  )
+  const failed = f.watchers.latest(resolved.id)!
+  assert.equal(failed.status, 'offline')
+  assert.equal(failed.error, 'Failed to start runtime')
+})
+
+test('an aborted old start does not clear a newer start', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  const firstGate = Promise.withResolvers<void>()
+  const first = f.watchers.start(resolved, async (_target, signal) => {
+    await firstGate.promise
+    signal.throwIfAborted()
+  })
+  // The connection drops and returns while the first start is in flight.
+  f.presence.set(f.connection.id, false)
+  f.watchers.connectionChanged(f.connection.id, false)
+  f.presence.set(f.connection.id, true)
+  f.watchers.connectionChanged(f.connection.id, true)
+  const secondGate = Promise.withResolvers<void>()
+  const second = f.watchers.start(resolved, async () => {
+    await secondGate.promise
+  })
+  firstGate.resolve()
+  await assert.rejects(first, /Connection offline/)
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'starting')
+  secondGate.resolve()
+  await sleep(1)
+  f.follows[0]!.listener.snapshot(listing('fresh'), { at: 2, sequence: 2 })
+  assert.equal((await second)?.status, 'online')
 })
 
 test('a failed start is published as the runtime error', async (t) => {
