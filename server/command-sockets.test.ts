@@ -43,6 +43,7 @@ const topology: RuntimeSnapshot = {
   status: 'online' as const,
   readAt: 0,
   readSequence: 0,
+  revision: 0,
   spaces: [
     {
       id: 'space',

@@ -16,6 +16,7 @@ const connection = (): RuntimeSnapshot => ({
   runtime: 'herdr',
   status: 'online',
   readAt: 2,
+  revision: 1,
   spaces: [
     {
       id: 'space',
@@ -144,11 +145,11 @@ test('confirmed window removal wins over earlier and offline listings until a la
 test('a runtime counts as recovered only when its listing returns online', () => {
   const online = connection(),
     offline = { ...connection(), status: 'offline' as const, error: 'Connection lost' },
-    first = { ...connection(), readAt: 0 }
+    first = { ...connection(), revision: 0 }
   const recovered = (held: RuntimeSnapshot[], listing: RuntimeSnapshot) => [
     ...recoveredRuntimes(held, [listing]),
   ]
-  assert.deepEqual(recovered([online], { ...online, readAt: 3 }), [], 'still online')
+  assert.deepEqual(recovered([online], { ...online, revision: 2 }), [], 'still online')
   assert.deepEqual(recovered([offline], online), ['connection'], 'back online')
   assert.deepEqual(recovered([first], online), ['connection'], 'first listing on a new stream')
   assert.deepEqual(recovered([online], { ...connection(), id: 'other' }), [], 'not known before')
@@ -156,7 +157,7 @@ test('a runtime counts as recovered only when its listing returns online', () =>
 
 test('of a push and a request that overtook each other, the later read wins', () => {
   const held = [connection()]
-  assert.deepEqual(newerListings(held, [{ ...connection(), readAt: 1 }]), [])
-  assert.equal(newerListings(held, [{ ...connection(), readAt: 3 }]).length, 1)
-  assert.equal(newerListings(held, [{ ...connection(), id: 'other', readAt: 1 }]).length, 1)
+  assert.deepEqual(newerListings(held, [{ ...connection(), revision: 0 }]), [])
+  assert.equal(newerListings(held, [{ ...connection(), revision: 2 }]).length, 1)
+  assert.equal(newerListings(held, [{ ...connection(), id: 'other', revision: 0 }]).length, 1)
 })

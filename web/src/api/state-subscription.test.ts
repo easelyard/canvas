@@ -175,6 +175,48 @@ test('failed connection invokes failed callback and ensureLive bypasses backoff 
   assert.equal(opens, 2)
 })
 
+test('a throwing connected handler cancels the response body and retries', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let opens = 0
+  let connected = 0
+  const streams: OpenStream[] = []
+  const failures: unknown[] = []
+  const sub = createStateSubscription(
+    {
+      connected: () => {
+        connected++
+        if (connected === 1) throw new Error('snapshot failed')
+      },
+      disconnected: () => {},
+      failed: (error) => void failures.push(error),
+      state: () => {},
+      topology: () => {},
+      devices: () => {},
+      account: () => {},
+      notification: () => {},
+    },
+    {
+      open: async (signal) => {
+        opens++
+        const { response, handle } = sseResponse(signal)
+        streams.push(handle)
+        return response
+      },
+      isCurrent: () => true,
+      onUnauthorized: () => {},
+    },
+  )
+  t.after(() => sub.close())
+  await setImmediate()
+  assert.equal(opens, 1)
+  assert.equal(streams[0]!.aborted, true)
+  assert.equal(failures.length, 1)
+  t.mock.timers.tick(2_000)
+  await setImmediate()
+  assert.equal(opens, 2)
+  assert.equal(connected, 2)
+})
+
 test('unauthorized stream stops reconnecting and notifies handler', async (t) => {
   const h = harness(t)
   await setImmediate()

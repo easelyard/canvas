@@ -33,7 +33,6 @@ import { OriginPreviewService } from './origin-preview.ts'
 import { RecordingService } from './recording.ts'
 import { ReferenceService } from './references.ts'
 import { followTopology, runtimeSockets, snapshot, terminalControl } from './runtimes.ts'
-import { disconnectConnection, wakeConnection } from './runtime-follow.ts'
 import { Store } from './state.ts'
 import { serveCanvasStatic } from './static.ts'
 import { TerminalManager } from './terminals.ts'
@@ -86,17 +85,13 @@ const watchers = new ConnectionWatchers({
   progress: (id) => terminals.progress(id),
   follow: followTopology,
   project: (connection, listing) => completionReads.projectTopology(connection, listing),
+  online: (connectionId) => connect.online(connectionId),
 })
 completionReads.changes.subscribe((connectionId) => watchers.refresh(connectionId))
 terminals.listingChanges.subscribe((connectionId) => watchers.refresh(connectionId))
 connect.statusChanges.subscribe(({ connectionId, online }) => {
-  if (online) {
-    wakeConnection(connectionId)
-  } else {
-    watchers.connectionOffline(connectionId)
-    disconnectConnection(connectionId)
-    terminals.abortConnection(connectionId)
-  }
+  watchers.connectionChanged(connectionId, online)
+  if (!online) terminals.abortConnection(connectionId)
 })
 watchers.changes.subscribe((listing) => {
   if (listing.status !== 'online') terminals.abortRuntime(listing.id)
@@ -141,7 +136,6 @@ const browsers = new BrowserSockets({
   terminals,
   uploads,
   references,
-  runtimeStatus: (id) => watchers.statusOf(id),
 })
 const commands = new CommandSockets({
   store,

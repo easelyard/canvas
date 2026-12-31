@@ -454,6 +454,7 @@ export class AutomationService implements Disposable {
             status: 'online',
             readAt: read.at,
             readSequence: read.sequence,
+            revision: 0,
             ...listing,
           }),
         failed: () => {

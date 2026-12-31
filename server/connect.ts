@@ -46,13 +46,11 @@ const LIMITS = {
 }
 
 export class ConnectService {
-  /** Emitted when a connection's foreground machine link comes online or drops. */
+  /** Emitted when a connection's foreground link registers or drops. */
   readonly statusChanges = new Events<{ connectionId: string; online: boolean }>()
   private readonly foregrounds = new Map<string, Foreground>()
   private readonly streams = new Map<string, Pending<Duplex>>()
   private readonly runs = new Map<string, Pending<unknown>>()
-  /** Streams a machine dialled back, by the socket whose request opened them. */
-  private readonly opened = new Map<WebSocket, { streams: Set<WebSocket>; onClose: () => void }>()
   private readonly heartbeat: ReturnType<typeof setInterval>
 
   constructor() {
@@ -60,15 +58,16 @@ export class ConnectService {
     this.heartbeat.unref()
   }
 
-  /** A foreground socket took over its Connection; a previous one is replaced on the spot. */
+  /** A foreground socket took over its Connection; a previous one is told to leave. */
   register(connectionId: string, socket: WebSocket) {
     const previous = this.foregrounds.get(connectionId)
-    if (previous) {
-      this.fail(previous.socket)
-      previous.socket.close(CONNECTION_REPLACED, 'Connection replaced')
-    }
     const foreground: Foreground = { socket, alive: true }
     this.foregrounds.set(connectionId, foreground)
+    if (previous) {
+      this.fail(previous.socket)
+      // The old process exits on this code, closing the streams it dialled back with it.
+      previous.socket.close(CONNECTION_REPLACED, 'Connection replaced')
+    }
     socket.on('message', (data: Buffer, binary: boolean) => {
       if (binary) return
       let frame: ResultFrame
@@ -98,7 +97,7 @@ export class ConnectService {
     return [...this.foregrounds.keys()]
   }
 
-  /** The Connection is gone: its machine link ends, and its next connect is refused at sign-in. */
+  /** The Connection is gone: its foreground ends, and its next connect is refused at sign-in. */
   disconnect(connectionId: string) {
     const foreground = this.foregrounds.get(connectionId)
     if (!foreground) return
@@ -125,10 +124,12 @@ export class ConnectService {
   ): Promise<Duplex> {
     const closed = () => this.fail(socket)
     socket.once('close', closed)
+    socket.once('error', closed)
     try {
       return await this.ask(this.streams, connectionId, socket, { type: 'open', stream }, options)
     } finally {
-      socket.removeListener('close', closed)
+      socket.off('close', closed)
+      socket.off('error', closed)
     }
   }
 
@@ -147,24 +148,6 @@ export class ConnectService {
     stream.on('error', () => {})
     const close = () => socket.close(1001, 'Stream closed')
     stream.once('close', close)
-    const owner = pending.socket
-    let owned = this.opened.get(owner)
-    if (!owned) {
-      const onClose = () => this.endStreams(owner)
-      owned = { streams: new Set<WebSocket>(), onClose }
-      this.opened.set(owner, owned)
-      owner.once('close', onClose)
-    }
-    owned.streams.add(socket)
-    const forget = () => {
-      owned.streams.delete(socket)
-      if (!owned.streams.size && this.opened.get(owner) === owned) {
-        this.opened.delete(owner)
-        owner.off('close', owned.onClose)
-      }
-    }
-    socket.once('close', forget)
-    stream.once('close', forget)
     pending.resolve(stream)
     return true
   }
@@ -195,7 +178,7 @@ export class ConnectService {
     return foreground
   }
 
-  /** A foreground socket is gone: everything it was asked for fails, and nothing waits on it. */
+  /** A foreground socket is gone: the Connection is offline unless another took over. */
   private drop(connectionId: string, foreground: Foreground) {
     if (this.foregrounds.get(connectionId) !== foreground) return
     this.foregrounds.delete(connectionId)
@@ -203,20 +186,14 @@ export class ConnectService {
     this.statusChanges.emit({ connectionId, online: false })
   }
 
-  /** The socket is gone or given up: nothing asked on it will be answered, and its streams end. */
+  /** Nothing asked on this socket can be answered any more. */
   private fail(socket: WebSocket) {
-    for (const pending of [...this.streams.values(), ...this.runs.values()])
-      if (pending.socket === socket) pending.reject(new ConnectionOffline())
-    this.endStreams(socket)
-  }
-
-  /** A socket's streams belong to it: when it goes, they go. */
-  private endStreams(socket: WebSocket) {
-    const owned = this.opened.get(socket)
-    if (!owned) return
-    this.opened.delete(socket)
-    socket.off('close', owned.onClose)
-    for (const stream of owned.streams) stream.close(1001, 'Connection offline')
+    for (const waiting of [this.streams, this.runs] as Map<string, Pending<unknown>>[])
+      for (const [id, pending] of waiting)
+        if (pending.socket === socket) {
+          waiting.delete(id)
+          pending.reject(new ConnectionOffline())
+        }
   }
 
   /** Sends a frame and waits for its answer in `waiting`, leaving nothing behind however it ends. */

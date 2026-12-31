@@ -480,11 +480,18 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
 
   function apply(snapshot: SharedState) {
     if (!learnState(snapshot)) return
+    const previousState = state.value
     const edits = useEditsStore()
     edits.adopt(snapshot.canvases, snapshot.unplacedNotes)
     const changedRuntimes = changedRuntimesOf(runtimes.value, connections.value, snapshot)
     const previousConfiguration = configuration.value
     state.value = snapshot
+    if (previousState && previousState.instanceId !== snapshot.instanceId)
+      listedTopology.value = listedTopology.value.map((listing) => ({
+        ...listing,
+        readAt: 0,
+        revision: 0,
+      }))
     const topologyChanged = configuration.value !== previousConfiguration
     applyComposers(snapshot.composers)
     retainBackgrounds(

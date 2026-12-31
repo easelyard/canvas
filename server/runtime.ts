@@ -42,6 +42,8 @@ export interface RuntimeSnapshot {
   readAt: number
   /** The server's sequence when the read began: what is numbered later is newer than this. */
   readSequence: number
+  /** The server's sequence when this state was published: the newer revision wins. */
+  revision: number
   spaces: SpaceSnapshot[]
 }
 /** What a runtime lists of a connection. */

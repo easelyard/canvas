@@ -457,11 +457,15 @@ export class LiveService {
     session.socket = undefined
     const delays = this.options.reopenMs ?? REOPEN_MS
     const wait = delays[Math.min(session.attempt++, delays.length - 1)]
-    session.retry = setTimeout(() => void this.resume(session), wait)
+    clearTimeout(session.retry)
+    session.retry = setTimeout(() => {
+      if (this.isCurrent(session)) void this.resume(session)
+    }, wait)
     session.retry.unref()
   }
 
   private async resume(session: Session) {
+    if (!this.isCurrent(session)) return
     const server = this.server(session.serverId)
     if (!server?.installId) return void (await this.stop(session.terminalId))
     try {

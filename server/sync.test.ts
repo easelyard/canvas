@@ -279,6 +279,7 @@ test('events stream sends state and devices before replaying cached topology onl
     status: 'online',
     readAt: 100,
     readSequence: 1,
+    revision: 0,
     spaces: [],
   }
   let views = 0

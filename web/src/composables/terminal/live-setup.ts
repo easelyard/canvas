@@ -34,6 +34,7 @@ export function useLiveSetup() {
   const checking = ref(false)
   /** A request that changes the server's credential or the list runs. */
   const working = ref(false)
+  let checkToken = 0
 
   function failed(reason: unknown) {
     state.value = { step: 'error', message: errorMessage(liveFailure(reason)) }
@@ -58,7 +59,8 @@ export function useLiveSetup() {
   async function check() {
     if (!server.value) return load()
     const { id } = server.value
-    const current = () => serverId.value === id
+    const token = ++checkToken
+    const current = () => serverId.value === id && checkToken === token
     checking.value = true
     try {
       const authorization = await liveAuthorization(id)

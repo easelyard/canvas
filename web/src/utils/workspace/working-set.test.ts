@@ -20,6 +20,7 @@ const connection = (
   runtime: 'herdr',
   status,
   readAt: 0,
+  revision: 0,
   spaces: [{ id: 's', name: 'Space', terminals }],
 })
 // Reads far older than the recent window unless a test says otherwise.

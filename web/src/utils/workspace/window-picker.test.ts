@@ -30,6 +30,7 @@ const listing = (id: string, terminals: TerminalSnapshot[]): RuntimeSnapshot => 
   runtime: 'herdr',
   status: 'online',
   readAt: 0,
+  revision: 0,
   spaces: [{ id: 'space', name: 'Work', terminals }],
 })
 const groups = (topology: RuntimeSnapshot[], query = '', added: string[] = []) =>

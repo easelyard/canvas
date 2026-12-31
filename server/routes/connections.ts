@@ -12,29 +12,10 @@ import {
 import { idPattern } from '../../shared/ids.ts'
 import { ConnectionOffline } from '../connect.ts'
 import * as runtimes from '../runtimes.ts'
-import { readMark } from '../sequence.ts'
 import { validateConnection } from '../connection-command.ts'
 import { runtimeIdentity } from '../../shared/connection-endpoint.ts'
-import type { AppEnv, RouteContext } from './context.ts'
-
-async function snapshotRuntimeTopology(
-  app: RouteContext,
-  runtime: Parameters<typeof runtimes.snapshot>[0],
-) {
-  const { store, terminals, completionReads, watchers } = app
-  const read = await runtimes.snapshot(runtime)
-  const current = store.resolveRuntime(runtime.id)?.runtime
-  if (!current || connectionKey(current) !== connectionKey(runtime)) return
-  const listed = completionReads.projectTopology(runtime, read)
-  const listing = runtimes.publicTopology(
-    runtimes.withProgress(
-      runtimes.topology(store, runtime, listed),
-      terminals.progress(runtime.id),
-    ),
-  )
-  watchers.answered(listing)
-  return listing
-}
+import { readMark } from '../sequence.ts'
+import type { AppEnv } from './context.ts'
 
 export const connectionsApi = new Hono<AppEnv>()
   .post('/api/urls', async (c) => {
@@ -54,9 +35,9 @@ export const connectionsApi = new Hono<AppEnv>()
     return c.body(null, 204)
   })
   .get('/api/runtimes/:id/topology', async (c) => {
-    const { store } = c.var.app
+    const { store, watchers } = c.var.app
     const { runtime } = store.requireRuntime(c.req.param('id'))
-    const listing = await snapshotRuntimeTopology(c.var.app, runtime)
+    const listing = await watchers.read(runtime, c.req.raw.signal)
     if (!listing) throw new RequestError(409, 'Runtime changed while reading topology')
     return c.json(listing)
   })
@@ -116,10 +97,8 @@ export const connectionsApi = new Hono<AppEnv>()
     const { runtime } = store.requireRuntime(c.req.param('id'))
     let listing
     try {
-      listing = await watchers.start(
-        runtime,
-        (target, signal) => runtimes.startRuntime(target, signal),
-        (target) => snapshotRuntimeTopology(c.var.app, target),
+      listing = await watchers.start(runtime, (target, signal) =>
+        runtimes.startRuntime(target, signal),
       )
     } catch (error) {
       if (error instanceof RequestError) throw error

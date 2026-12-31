@@ -23,9 +23,9 @@ const idle: Parts = {
     view: () => ({ [Symbol.dispose]() {} }),
     sync() {},
     refreshAll() {},
-    async start(runtime, run, read) {
+    async start(runtime, run) {
       await run(runtime, new AbortController().signal)
-      return read(runtime)
+      return undefined
     },
   },
   closeConnection() {},

@@ -37,6 +37,7 @@ const listing = (
   runtime,
   readAt: 0,
   readSequence: 0,
+  revision: 0,
   status: 'online',
   spaces: [
     {

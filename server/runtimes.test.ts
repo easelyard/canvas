@@ -383,6 +383,7 @@ test('a listing carries the progress its open windows report, and only theirs', 
     runtime: 'herdr',
     readAt: 0,
     readSequence: 0,
+    revision: 0,
     status: 'online',
     spaces: [{ id: 'space', name: 'Space', terminals: [window('open'), window('closed')] }],
   }

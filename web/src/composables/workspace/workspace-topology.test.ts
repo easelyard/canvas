@@ -46,6 +46,7 @@ const listing = (
   runtime: 'herdr',
   status,
   readAt,
+  revision: readAt,
   spaces: [],
 })
 
@@ -232,6 +233,23 @@ test('refreshRuntime isolates one runtime, drops identity-changed responses, and
   assert.equal(h.errors.length, 0)
   await h.topology.refreshRuntime('r1', false)
   assert.equal(h.errors.length, 1)
+})
+
+test('a runtime refresh started before a stream reset cannot restore an old revision', async () => {
+  const conn: Connection = { id: 'conn-1', name: 'Local', transport: 'local' }
+  const h = createHarness(makeState([runtime('r1', 'conn-1', '/a.sock')], [conn]))
+  await h.topology.load()
+  await h.topology.refreshRuntime('r1')
+  assert.equal(h.listedTopology.value[0]?.revision, 10)
+
+  const pending = Promise.withResolvers<RuntimeSnapshot>()
+  h.setRuntimeReply(() => pending.promise)
+  const inflight = h.topology.refreshRuntime('r1')
+  await h.handlers().connected()
+  pending.resolve(listing('r1', 99))
+  await inflight
+  assert.equal(h.listedTopology.value[0]?.readAt, 0)
+  assert.equal(h.listedTopology.value[0]?.revision, 0)
 })
 
 test('reload only syncs state; page return wakes live stream and skips redundant POST when reconnecting', async () => {

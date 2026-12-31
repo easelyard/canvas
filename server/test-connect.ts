@@ -132,6 +132,7 @@ export async function connectFixture(t: TestContext) {
       status: state.status,
       readAt,
       readSequence,
+      revision: 0,
       spaces: [{ id: 'space', name: 'Space', terminals: [...windows] }],
     }
   }
@@ -211,7 +212,7 @@ export async function connectFixture(t: TestContext) {
       if (watch.broken) listener.failed(new Error('the watch broke before'))
       return {
         refresh() {},
-        wake() {},
+        restart() {},
         get closed() {
           return closed
         },

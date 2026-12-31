@@ -27,7 +27,8 @@ export function newerListings(
   incoming: readonly RuntimeSnapshot[],
 ): RuntimeSnapshot[] {
   return incoming.filter(
-    (listing) => !held.some((known) => known.id === listing.id && known.readAt > listing.readAt),
+    (listing) =>
+      !held.some((known) => known.id === listing.id && known.revision > listing.revision),
   )
 }
 
@@ -43,7 +44,7 @@ export function recoveredRuntimes(
   const recovered = new Set<string>()
   for (const listing of news) {
     const before = previous.get(listing.id)
-    if (before && (!before.readAt || !isReachable(before)) && isReachable(listing))
+    if (before && (!before.revision || !isReachable(before)) && isReachable(listing))
       recovered.add(listing.id)
     previous.set(listing.id, listing)
   }

@@ -35,6 +35,7 @@ const topology: RuntimeSnapshot[] = [
     runtime: 'herdr',
     status: 'online',
     readAt: 0,
+    revision: 0,
     spaces: [
       {
         id: 's',

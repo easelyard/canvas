@@ -58,6 +58,8 @@ export interface RuntimeSnapshot {
   serverVersion?: string
   /** When the server began the read of it, on the server's clock. */
   readAt: number
+  /** The server's sequence when this state was published: the newer revision wins. */
+  revision: number
   spaces: SpaceSnapshot[]
 }
 export interface NodeLayout {

@@ -6,7 +6,6 @@ import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
 import type { RuntimeConnection } from './model.ts'
-import { readMark } from './sequence.ts'
 import { Store } from './state.ts'
 import { createTestConnection } from './test-runtime.ts'
 
@@ -18,21 +17,22 @@ function fixture(t: TestContext) {
     store.saveRuntime({ connectionId: connection.id, name: 'Herdr', runtime: 'herdr' }),
     store.saveRuntime({ connectionId: connection.id, name: 'Core', runtime: 'hc' }),
   ]
+  const presence = new Map<string, boolean>([[connection.id, true]])
   const follows: {
     connection: RuntimeConnection
     listener: FollowListener<RuntimeListing>
     refreshed: number
-    woke: number
+    restarted: number
     ended: boolean
   }[] = []
   const watchers = new ConnectionWatchers({
     store,
     follow(connection, listener) {
-      const follow = { connection, listener, refreshed: 0, woke: 0, ended: false }
+      const follow = { connection, listener, refreshed: 0, restarted: 0, ended: false }
       follows.push(follow)
       return {
         refresh: () => follow.refreshed++,
-        wake: () => follow.woke++,
+        restart: () => follow.restarted++,
         get closed() {
           return follow.ended
         },
@@ -43,12 +43,13 @@ function fixture(t: TestContext) {
     },
     project: (_connection, resource) => resource,
     progress: () => new Map(),
+    online: (connectionId) => presence.get(connectionId) ?? false,
     graceMs: 30,
   })
   const pushed: RuntimeSnapshot[] = []
   watchers.changes.subscribe((resource) => pushed.push(resource))
   t.after(() => watchers[Symbol.dispose]())
-  return { store, connection, runtimes, follows, watchers, pushed }
+  return { store, connection, runtimes, presence, follows, watchers, pushed }
 }
 const listing = (name: string): RuntimeListing => ({
   spaces: [{ id: 'space', name, terminals: [] }],
@@ -79,6 +80,7 @@ test('only a listing that differs is pushed; a new browser reads cached snapshot
   herdr!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
   herdr!.listener.snapshot(listing('a'), { at: 2, sequence: 2 })
   assert.equal(f.pushed.length, 1)
+  const firstRevision = f.pushed[0]!.revision
   core!.listener.failed(new Error('offline'))
   assert.deepEqual(
     f.watchers.current().map((item) => [item.id, item.status]),
@@ -87,29 +89,43 @@ test('only a listing that differs is pushed; a new browser reads cached snapshot
       [f.runtimes[1]!.id, 'offline'],
     ],
   )
+  assert.ok(f.watchers.current()[1]!.revision > firstRevision)
   f.watchers.view()
   assert.equal(herdr!.refreshed, 0)
   assert.equal(core!.refreshed, 0)
   assert.equal(f.pushed.length, 2, 'opening a second viewer does not re-broadcast')
   f.watchers.refreshAll()
-  assert.equal(herdr!.woke, 1)
-  assert.equal(core!.woke, 1)
+  assert.equal(herdr!.refreshed, 1)
+  assert.equal(core!.refreshed, 1)
 })
 
-test('a runtime failure and a disconnected machine each publish once', (t) => {
+test('status is derived from presence, starting and the last read', (t) => {
   const f = fixture(t)
   f.watchers.view()
   const { listener } = f.follows[0]!
   listener.snapshot(listing('a'), { at: 4, sequence: 4 })
   listener.failed(new Error('unreachable'))
   listener.failed(new Error('unreachable'))
-  listener.failed(new ConnectionOffline())
   assert.deepEqual(
     f.pushed.map((resource) => resource.status),
-    ['online', 'offline', 'disconnected'],
+    ['online', 'offline'],
   )
-  listener.snapshot(listing('a'), { at: f.pushed.at(-1)!.readAt + 1, sequence: 5 })
+  // A dropped foreground means disconnected, whatever the watch last saw.
+  f.presence.set(f.connection.id, false)
+  f.watchers.connectionChanged(f.connection.id, false)
+  assert.equal(f.pushed.at(-1)!.status, 'disconnected')
+  const disconnected = f.pushed.at(-1)!.revision
+  // A foreground registering restarts the watch; the state stays disconnected until it reads.
+  f.presence.set(f.connection.id, true)
+  f.watchers.connectionChanged(f.connection.id, true)
+  assert.equal(f.follows[0]!.restarted, 1)
+  listener.snapshot(listing('a'), { at: 5, sequence: 5 })
   assert.equal(f.pushed.at(-1)!.status, 'online')
+  assert.ok(
+    f.pushed.every((item, i) => i === 0 || item.revision > f.pushed[i - 1]!.revision),
+    'each publication has a higher revision',
+  )
+  assert.ok(disconnected > 0)
 })
 
 test('connection edits refresh its runtimes; runtime edits replace only that runtime', (t) => {
@@ -152,7 +168,7 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
   assert.deepEqual(f.watchers.current(), [], 'a removed runtime clears its cached snapshot')
 })
 
-test('the terminal directory survives disconnects and follows only the newest listing', (t) => {
+test('the terminal directory survives failures and follows each new listing', (t) => {
   const f = fixture(t)
   f.watchers.view()
   const { listener, connection } = f.follows[0]!
@@ -179,69 +195,54 @@ test('the terminal directory survives disconnects and follows only the newest li
   })
   listener.failed(new Error('offline'))
   assert.equal(f.pushed.at(-1)?.spaces[0]?.terminals[0]?.id, id)
-  const now = f.pushed.at(-1)!.readAt
-  publish(now + 2)
+  publish(3)
   assert.equal(f.store.directory.register(connection.id, 'previous', 'tab', 'Late'), id)
   assert.equal(f.store.directory.spaces(connection.id).length, 1)
   assert.equal(f.store.directory.idOf(connection.id, 'tab'), id)
   assert.equal(f.store.contents.currentComposer({ terminalId: id }).content, 'draft')
-  publish(now + 4, false)
-  publish(now + 3)
+  publish(4, false)
   const { status, spaces } = f.pushed.at(-1)!
   assert.deepEqual([status, spaces], ['online', [{ id: 's', name: 'Work', terminals: [] }]])
   assert.equal(f.store.directory.idOf(connection.id, 'tab'), undefined)
   assert.equal(f.store.contents.composer({ terminalId: id }), undefined)
   assert.deepEqual(f.store.canvases.get('work')!.nodes, [])
-  publish(now + 5)
+  publish(5)
   const reopened = f.store.directory.idOf(connection.id, 'tab')
   assert(reopened && reopened !== id)
   f.store.saveRuntime({ ...f.runtimes[0]!, herdrSession: 'replacement' })
   f.watchers.sync()
-  publish(now + 6)
   assert.equal(f.store.directory.idOf(connection.id, 'tab'), undefined)
 })
 
-test('answered updates the cache, broadcasts newer changes and ignores stale reads', (t) => {
+test('replacing a foreground keeps the last state until the new watch reads', (t) => {
   const f = fixture(t)
   f.watchers.view()
-  const follow = f.follows[0]!
-  follow.listener.snapshot(listing('a'), { at: 10, sequence: 10 })
-  const pushed = f.pushed.at(-1)!
-  const refreshed = follow.refreshed
-  // Stale answered snapshot does not overwrite fresher cache or emit.
-  f.watchers.answered({ ...pushed, status: 'offline', error: 'stale', readAt: 9, spaces: [] })
-  assert.equal(f.pushed.length, 1)
-  assert.equal(f.watchers.current()[0]!.status, 'online')
-  assert.equal(f.watchers.current()[0]!.readAt, 10)
-  // Newer read with unchanged content refreshes cached readAt without broadcasting or re-reading.
-  f.watchers.answered({ ...pushed, readAt: 11 })
-  assert.equal(follow.refreshed, refreshed)
-  assert.equal(f.pushed.length, 1)
-  assert.equal(f.watchers.current()[0]!.readAt, 11)
-  // Newer read with changed content updates cache and broadcasts to other streams.
-  f.watchers.answered({ ...pushed, status: 'offline', error: 'timed out', readAt: 12, spaces: [] })
-  assert.equal(follow.refreshed, refreshed)
-  assert.equal(f.pushed.length, 2)
-  assert.equal(f.pushed.at(-1)!.status, 'offline')
-  assert.equal(f.watchers.current()[0]!.status, 'offline')
-  // Older watcher snapshot cannot overwrite the fresher answered cache.
-  follow.listener.snapshot(listing('a'), { at: 11, sequence: 11 })
-  assert.equal(f.pushed.length, 2)
-  assert.equal(f.watchers.current()[0]!.status, 'offline')
-  // Newer watcher snapshot supersedes it and broadcasts recovery.
-  follow.listener.snapshot(listing('a'), { at: 13, sequence: 13 })
-  assert.equal(f.pushed.length, 3)
-  assert.equal(f.pushed.at(-1)!.status, 'online')
-  assert.equal(f.watchers.current()[0]!.status, 'online')
+  const { listener } = f.follows[0]!
+  listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  const pushed = f.pushed.filter((item) => item.id === f.runtimes[0]!.id).length
+  f.watchers.connectionChanged(f.connection.id, true)
+  assert.equal(f.follows[0]!.restarted, 1)
+  assert.equal(
+    f.pushed.filter((item) => item.id === f.runtimes[0]!.id).length,
+    pushed,
+    'a replacement does not go offline first',
+  )
+  assert.equal(f.watchers.latest(f.runtimes[0]!.id)!.status, 'online')
 })
 
-test('readMark produces strictly increasing timestamps on back-to-back calls', () => {
-  let previous = readMark().at
-  for (let i = 0; i < 100; i++) {
-    const next = readMark().at
-    assert.ok(next > previous, `expected ${next} > ${previous}`)
-    previous = next
-  }
+test('presence changes reach a watcher that never read, and replayed snapshots are cached', (t) => {
+  const f = fixture(t)
+  f.presence.set(f.connection.id, false)
+  f.watchers.view()
+  assert.deepEqual(
+    f.watchers.current().map((item) => item.status),
+    ['disconnected', 'disconnected'],
+  )
+  f.presence.set(f.connection.id, true)
+  f.watchers.connectionChanged(f.connection.id, true)
+  assert.equal(f.follows[0]!.restarted, 1)
+  f.follows[0]!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  assert.equal(f.watchers.latest(f.runtimes[0]!.id)!.status, 'online')
 })
 
 test('a released runtime watch is opened again', (t) => {
@@ -255,14 +256,14 @@ test('a released runtime watch is opened again', (t) => {
   assert.equal(f.follows.length, 3, 'a live watch is kept')
 })
 
-test('start coalesces concurrent calls, broadcasts starting, suppresses offline noise and exposes statusOf', async (t) => {
+test('start coalesces, publishes starting, settles on the watch and aborts when the link drops', async (t) => {
   const f = fixture(t)
   const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
-  assert.equal(f.watchers.statusOf(resolved.id), undefined, 'unwatched runtime has no status')
-  const viewer = f.watchers.view()
+  f.watchers.view()
   const follow = f.follows[0]!
+  follow.listener.snapshot(listing('Windows'), { at: 1, sequence: 1 })
   follow.listener.failed(new Error('not running'))
-  assert.equal(f.watchers.statusOf(resolved.id), 'offline')
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'offline')
 
   const gate = Promise.withResolvers<void>()
   let runCalls = 0
@@ -271,51 +272,124 @@ test('start coalesces concurrent calls, broadcasts starting, suppresses offline 
     await gate.promise
     signal.throwIfAborted()
   }
-  const read = async (): Promise<RuntimeSnapshot> => {
-    const mark = readMark()
-    const view: RuntimeSnapshot = {
-      id: resolved.id,
-      name: resolved.name,
-      runtime: resolved.runtime,
-      status: 'online',
-      readAt: mark.at,
-      readSequence: mark.sequence,
-      spaces: [],
-    }
-    f.watchers.answered(view)
-    return view
-  }
 
-  const first = f.watchers.start(resolved, run, read)
-  const second = f.watchers.start(resolved, run, read)
+  const first = f.watchers.start(resolved, run)
+  const second = f.watchers.start(resolved, run)
   assert.equal(runCalls, 1, 'concurrent starts coalesce into one run')
-  assert.equal(f.watchers.statusOf(resolved.id), 'starting')
-  assert.equal(f.pushed.at(-1)!.status, 'starting')
-
-  // Background offline watcher errors are suppressed while starting.
-  follow.listener.failed(new Error('still starting'))
-  assert.equal(f.watchers.statusOf(resolved.id), 'starting')
+  const starting = f.watchers.latest(resolved.id)!
+  assert.equal(starting.status, 'starting')
+  assert.equal(starting.spaces[0]?.name, 'Windows', 'starting keeps the last listing')
 
   gate.resolve()
+  await sleep(5)
+  assert.equal(follow.restarted, 1, 'a successful start restarts the watch')
+  follow.listener.snapshot(listing('Windows'), { at: 2, sequence: 2 })
   const [a, b] = await Promise.all([first, second])
   assert.equal(a?.status, 'online')
   assert.equal(b?.status, 'online')
-  assert.equal(f.watchers.statusOf(resolved.id), 'online')
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'online')
 
   // Dropping the host connection aborts an in-flight start with ConnectionOffline.
-  const secondGate = Promise.withResolvers<void>()
-  const failing = f.watchers.start(
-    resolved,
-    async (_target, signal) => {
-      await new Promise<void>((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-        void secondGate.promise
-      })
-    },
-    read,
-  )
-  assert.equal(f.watchers.statusOf(resolved.id), 'starting')
-  f.watchers.connectionOffline(resolved.connectionId)
+  const failing = f.watchers.start(resolved, async (_target, signal) => {
+    await new Promise<void>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  })
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'starting')
+  f.presence.set(f.connection.id, false)
+  f.watchers.connectionChanged(f.connection.id, false)
   await assert.rejects(failing, ConnectionOffline)
-  viewer[Symbol.dispose]()
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'disconnected')
+})
+
+test('a presence return is published before the watch reads', (t) => {
+  const f = fixture(t)
+  f.watchers.view()
+  const id = f.runtimes[0]!.id
+  f.follows[0]!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  f.presence.set(f.connection.id, false)
+  f.watchers.connectionChanged(f.connection.id, false)
+  assert.equal(f.watchers.latest(id)!.status, 'disconnected')
+  f.presence.set(f.connection.id, true)
+  f.watchers.connectionChanged(f.connection.id, true)
+  assert.equal(f.watchers.latest(id)!.status, 'online')
+  assert.equal(f.follows[0]!.restarted, 1)
+})
+
+test('a failed start is published as the runtime error', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  f.follows[0]!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  await assert.rejects(
+    f.watchers.start(resolved, async () => {
+      throw new Error('herdr is not installed')
+    }),
+    /herdr is not installed/,
+  )
+  const failed = f.watchers.latest(resolved.id)!
+  assert.equal(failed.status, 'offline')
+  assert.equal(failed.error, 'herdr is not installed')
+})
+
+test('a connection drop while a start settles rejects it', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  f.follows[0]!.listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  const starting = f.watchers.start(resolved, async () => {})
+  await sleep(5)
+  f.presence.set(f.connection.id, false)
+  f.watchers.connectionChanged(f.connection.id, false)
+  await assert.rejects(starting, ConnectionOffline)
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'disconnected')
+})
+
+test('a start and a read both settle on the next outcome', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  const follow = f.follows[0]!
+  follow.listener.snapshot(listing('old'), { at: 1, sequence: 1 })
+  const started = f.watchers.start(resolved, async () => {})
+  const reading = f.watchers.read(resolved)
+  await sleep(5)
+  follow.listener.snapshot(listing('new'), { at: 2, sequence: 2 })
+  const [first, second] = await Promise.race([
+    Promise.all([started, reading]),
+    sleep(500).then(() => assert.fail('a waiter missed the reading')),
+  ])
+  assert.equal(first?.spaces[0]?.name, 'new')
+  assert.ok(second)
+  assert.equal(f.watchers.latest(resolved.id)!.status, 'online')
+})
+
+test('a read whose runtime is removed is released without a snapshot', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  f.follows[0]!.listener.snapshot(listing('old'), { at: 1, sequence: 1 })
+  const pending = f.watchers.read(resolved)
+  f.store.removeRuntime(resolved.id)
+  f.watchers.sync()
+  const result = await Promise.race([
+    pending,
+    sleep(500).then(() => assert.fail('the read was not released')),
+  ])
+  assert.equal(result, undefined)
+})
+
+test('read restarts the watch and answers with the fresh result', async (t) => {
+  const f = fixture(t)
+  const resolved = f.store.resolveRuntime(f.runtimes[0]!.id)!.runtime
+  f.watchers.view()
+  const follow = f.follows[0]!
+  follow.listener.snapshot(listing('old'), { at: 1, sequence: 1 })
+  const before = f.watchers.latest(resolved.id)!.revision
+  const pending = f.watchers.read(resolved)
+  assert.equal(follow.restarted, 1)
+  follow.listener.snapshot(listing('new'), { at: 2, sequence: 2 })
+  const result = await pending
+  assert.equal(result!.spaces[0]!.name, 'new')
+  assert.ok(result!.revision > before)
 })

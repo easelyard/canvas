@@ -28,6 +28,7 @@ const topology: RuntimeSnapshot[] = [
     runtime: 'herdr',
     status: 'online',
     readAt: 0,
+    revision: 0,
     spaces: [
       {
         id: 'space',
@@ -113,6 +114,7 @@ test('online runtimes count every window across spaces; unavailable ones keep on
   const source: RuntimeSnapshot = {
     ...topology[0]!,
     readAt: 0,
+    revision: 0,
     spaces: [
       ...topology[0]!.spaces,
       { id: 'other', name: 'Other', terminals: [window('idle', 'Idle', 'idle')] },

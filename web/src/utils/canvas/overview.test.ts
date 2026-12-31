@@ -16,6 +16,7 @@ const fixture = (): RuntimeSnapshot[] => [
     runtime: 'hc',
     status: 'online',
     readAt: 0,
+    revision: 0,
     spaces: [
       {
         id: 'first',
@@ -44,6 +45,7 @@ const fixture = (): RuntimeSnapshot[] => [
     runtime: 'hc',
     status: 'online',
     readAt: 0,
+    revision: 0,
     spaces: [{ id: 'idle-space', name: 'idle-space', terminals: [window('b-idle', 'idle')] }],
   },
 ]

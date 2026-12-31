@@ -50,6 +50,7 @@ export class Targets {
       status: 'offline' as const,
       readAt: 0,
       readSequence: 0,
+      revision: 0,
       spaces: [],
     }))
     return topology(this.store, runtime, snapshot)

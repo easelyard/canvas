@@ -12,6 +12,7 @@ import { releaseConnection } from './lifecycle.ts'
 import { Machines, setMachines } from './machine.ts'
 import type { Connection } from './model.ts'
 import type { RuntimeSnapshot } from './runtime.ts'
+import * as runtimesModule from './runtimes.ts'
 import { Store } from './state.ts'
 import { testApp } from './test-app.ts'
 
@@ -112,14 +113,24 @@ test('POST /api/runtimes/:id/start works uniformly across local, ssh and connect
     completionReads: { projectTopology: (_runtime, listing) => listing },
     terminals: { progress: () => new Map() },
     watchers: {
-      answered: (listing) => answered.push(listing),
       refreshAll: () => void refreshAllCalls++,
-      async start(runtime, run, read) {
+      async start(runtime, run) {
         await run(runtime, new AbortController().signal)
-        return read(runtime)
+        const listing = await snapshotRuntime(runtime)
+        answered.push(listing)
+        return listing
+      },
+      async read(runtime) {
+        const listing = await snapshotRuntime(runtime)
+        answered.push(listing)
+        return listing
       },
     },
   })
+
+  const snapshotRuntime = (
+    runtime: Connection extends never ? never : Parameters<typeof runtimesModule.snapshot>[0],
+  ) => runtimesModule.snapshot(runtime)
 
   const postStart = (id: string) =>
     app.request(`http://localhost/api/runtimes/${id}/start`, {

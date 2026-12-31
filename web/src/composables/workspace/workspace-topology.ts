@@ -47,6 +47,8 @@ export function createWorkspaceTopology<Context>(deps: WorkspaceTopologyDeps<Con
   const staleVisibilityMs = deps.staleVisibilityMs ?? PAGE_RETURN_STALE_MS
   let stateEvents: StateSubscription | undefined
   let activeRefreshes = 0
+  /** Bumped whenever the stream is re-established and held listings are forgotten. */
+  let topologyEpoch = 0
 
   function identityOf(runtimeId: string) {
     const runtime = refs.runtimes.value.find((item) => item.id === runtimeId)
@@ -94,9 +96,17 @@ export function createWorkspaceTopology<Context>(deps: WorkspaceTopologyDeps<Con
     const context = deps.context()
     const requested = identityOf(runtimeId)
     if (!requested) return
+    const epoch = topologyEpoch
+    const instance = refs.state.value?.instanceId
     try {
       const listing = await deps.fetchRuntimeTopology(runtimeId, context)
-      if (!deps.isCurrent(context) || identityOf(runtimeId) !== requested) return
+      if (
+        !deps.isCurrent(context) ||
+        epoch !== topologyEpoch ||
+        refs.state.value?.instanceId !== instance ||
+        identityOf(runtimeId) !== requested
+      )
+        return
       deps.list([listing])
     } catch (reason) {
       if (deps.isCurrent(context) && !silent) deps.notifyError(reason)
@@ -126,7 +136,9 @@ export function createWorkspaceTopology<Context>(deps: WorkspaceTopologyDeps<Con
         refs.listedTopology.value = refs.listedTopology.value.map((listing) => ({
           ...listing,
           readAt: 0,
+          revision: 0,
         }))
+        topologyEpoch++
       },
       disconnected() {
         checked = false

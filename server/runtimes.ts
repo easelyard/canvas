@@ -12,7 +12,6 @@ import { parseHerdrSockets } from './herdr/api.ts'
 import {
   followRuntime,
   refreshRuntime,
-  wakeRuntime,
   type FollowListener,
   type Following,
 } from './runtime-follow.ts'
@@ -48,7 +47,7 @@ export async function probeRuntime(
   }
 }
 
-/** Explicitly starts a runtime on its machine and wakes any active watcher. */
+/** Explicitly starts a runtime on its machine. */
 export async function startRuntime(runtime: RuntimeConnection, signal?: AbortSignal) {
   validateConnection(runtime)
   forgetEndpoint(runtime)
@@ -57,7 +56,6 @@ export async function startRuntime(runtime: RuntimeConnection, signal?: AbortSig
     timeoutMs: 25_000,
   })
   forgetEndpoint(runtime)
-  wakeRuntime(runtime)
 }
 
 /** The native sockets a runtime listens on, as its machine reports them. */
@@ -77,6 +75,7 @@ export async function snapshot(runtime: RuntimeConnection): Promise<RuntimeSnaps
     status: 'online',
     readAt: read.at,
     readSequence: read.sequence,
+    revision: 0,
     spaces: [],
   }
   try {

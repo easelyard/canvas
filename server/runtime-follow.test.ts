@@ -1,14 +1,12 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { ConnectionOffline } from './connect.ts'
 import { releaseConnection } from './lifecycle.ts'
 import {
-  disconnectConnection,
   followRuntime,
   refreshRuntime,
-  wakeConnection,
-  wakeRuntime,
+  restartConnection,
+  restartRuntime,
   type StartWatch,
 } from './runtime-follow.ts'
 import type { ReadMark } from './sequence.ts'
@@ -65,70 +63,50 @@ test('followers of a connection share one watch, which ends with the last of the
   assert.equal(f.watches[0]!.closed, true)
 })
 
-test('a broken watch is told of at once and opened again', async (t) => {
+test('a broken watch is told of at once and opened again after a fixed wait', async (t) => {
   const f = fixture(t)
   const { seen } = f.follow()
   await sleep(1)
   f.watches[0]!.ended(new Error('broken'))
   assert.deepEqual(seen, ['broken'])
   assert.deepEqual(f.follow().seen, ['broken'], 'a newcomer is told too')
-  await sleep(300)
+  await sleep(600)
   assert.equal(f.watches.length, 2)
   f.watches[0]!.snapshot(1, { at: 1, sequence: 1 })
   f.watches[1]!.snapshot(2, { at: 2, sequence: 2 })
   assert.deepEqual(seen, ['broken', 2], 'what the old watch says no longer counts')
 })
 
-test('while a connection keeps failing, refreshes wait for its retries', async (t) => {
+test('restart drops what is open and wakes a watch waiting to retry', async (t) => {
   const f = fixture(t)
+  const { following } = f.follow()
+  await sleep(1)
+  restartRuntime(f.connection)
+  await sleep(1)
+  assert.equal(f.watches[0]!.closed, true, 'a restart closes the open watch')
+  assert.equal(f.watches.length, 2, 'and opens another at once')
   f.state.refuse = true
+  f.watches[1]!.ended(new Error('broken'))
+  await sleep(20)
+  assert.equal(f.state.starts, 2, 'waiting for its retry')
+  f.state.refuse = false
+  following.restart()
+  await sleep(20)
+  assert.equal(f.watches.length, 3, 'a restart skips the retry wait')
+  const before = f.watches[2]!.refreshed
+  following.refresh()
+  assert.equal(f.watches[2]!.refreshed, before + 1, 'refresh rereads an open watch')
+})
+
+test('restartConnection restarts every runtime of that connection', async (t) => {
+  const f = fixture(t)
   f.follow()
   await sleep(1)
-  assert.equal(f.state.starts, 1)
-  for (let i = 0; i < 5; i++) refreshRuntime(f.connection)
-  await sleep(100)
-  assert.equal(f.state.starts, 1, 'each attempt may cost an SSH login')
-  await sleep(700)
-  assert.equal(f.state.starts, 3, 'retried after 250 ms, then 500 ms')
-  f.state.refuse = false
-  await sleep(1100)
-  assert.equal(f.watches.length, 1)
-})
-
-test('wakeRuntime wakes a failing watcher out of backoff immediately', async (t) => {
-  const f = fixture(t)
-  f.state.refuse = true
-  const { seen } = f.follow()
-  await sleep(10)
-  assert.equal(f.state.starts, 1)
-  // Wait through first 250ms retry so the follower enters a longer 500ms backoff.
-  await sleep(300)
-  assert.equal(f.state.starts, 2)
-  f.state.refuse = false
-  wakeRuntime(f.connection)
-  await sleep(40)
-  assert.equal(f.state.starts, 3, 'woke immediately instead of waiting 500 ms')
-  assert.equal(f.watches.length, 1)
-  f.watches[0]!.snapshot(42, { at: 1, sequence: 1 })
-  assert.equal(seen.at(-1), 42)
-})
-
-test('following.wake wakes a backoff-sleeping watcher and refreshes an open one', async (t) => {
-  const f = fixture(t)
-  f.state.refuse = true
-  const { following } = f.follow()
-  await sleep(10)
-  assert.equal(f.state.starts, 1)
-  await sleep(300)
-  assert.equal(f.state.starts, 2)
-  f.state.refuse = false
-  following.wake()
-  await sleep(40)
-  assert.equal(f.state.starts, 3, 'woke immediately out of backoff')
-  assert.equal(f.watches.length, 1)
-  const before = f.watches[0]!.refreshed
-  following.wake()
-  assert.equal(f.watches[0]!.refreshed, before + 1, 'refreshes an already-open watch')
+  restartConnection(f.connection.connectionId)
+  await sleep(1)
+  assert.equal(f.watches.length, 2)
+  refreshRuntime(f.connection)
+  assert.equal(f.watches[1]!.refreshed, 1)
 })
 
 test("releasing a connection's connections closes its watch for good, and says so", async (t) => {
@@ -145,40 +123,7 @@ test("releasing a connection's connections closes its watch for good, and says s
   assert.equal(closed, 1, 'those still following hear it ended for good')
   assert.equal(told.following.closed, true)
   f.watches[0]!.ended(new Error('late'))
-  await sleep(300)
+  await sleep(600)
   assert.deepEqual(seen, [])
   assert.equal(f.watches.length, 1)
-})
-
-test('disconnectConnection fails active watches immediately and wakeConnection wakes out of backoff', async (t) => {
-  const f = fixture(t)
-  const errors: Error[] = []
-  followRuntime(
-    f.connection,
-    async (_runtime, handlers) => {
-      f.state.starts++
-      if (f.state.refuse) throw new ConnectionOffline()
-      const watch = { ...handlers, refreshed: 0, closed: false }
-      f.watches.push(watch)
-      return { refresh: () => watch.refreshed++, close: () => (watch.closed = true) }
-    },
-    {
-      snapshot: () => {},
-      failed: (error) => errors.push(error),
-    },
-  )
-  await sleep(10)
-  assert.equal(f.watches.length, 1)
-  f.state.refuse = true
-  disconnectConnection(f.connection.connectionId)
-  assert.equal(f.watches[0]!.closed, true)
-  assert.ok(errors.at(-1) instanceof ConnectionOffline)
-  // Enter backoff after immediate retry fails, then wake immediately on host reconnect.
-  await sleep(300)
-  const startsBeforeWake = f.state.starts
-  f.state.refuse = false
-  wakeConnection(f.connection.connectionId)
-  await sleep(40)
-  assert.equal(f.state.starts, startsBeforeWake + 1)
-  assert.equal(f.watches.length, 2)
 })

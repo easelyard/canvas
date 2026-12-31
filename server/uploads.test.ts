@@ -117,6 +117,7 @@ function fixture(
         name: currentRuntime.name,
         readAt: 0,
         readSequence: 0,
+        revision: 0,
         status: 'online',
         spaces: [
           {

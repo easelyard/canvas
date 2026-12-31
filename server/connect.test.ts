@@ -89,7 +89,7 @@ test('an answered request and an opened stream leave nothing on their signal', a
   service.close()
 })
 
-test('a stream a foreground opened ends with it, while an offered stream is its own', async () => {
+test('a stream is independent of the foreground socket that asked for it', async () => {
   const service = new ConnectService()
   const foreground = socket(),
     upgrading = socket(),
@@ -104,10 +104,42 @@ test('a stream a foreground opened ends with it, while an offered stream is its 
   assert.equal(service.acceptStream('cvr_1', sentId(upgrading), dialledOffer), true)
   await offered
   service.disconnect('cvr_1')
-  assert.deepEqual(dialled.closed, ['1001 Connection offline'])
-  assert.deepEqual(dialledOffer.closed, [], 'an offer belongs to the socket that made it')
-  upgrading.close()
-  assert.deepEqual(dialledOffer.closed, ['1001 Connection offline'])
+  assert.deepEqual(dialled.closed, [], 'a stream ends with its own socket, not the foreground')
+  assert.deepEqual(dialledOffer.closed, [])
+  service.close()
+})
+
+test('replacing a foreground fails its pending requests at once', async () => {
+  const service = new ConnectService()
+  const foreground = socket(),
+    replacement = socket()
+  service.register('cvr_1', foreground)
+  const pending = service.request('cvr_1', { operation: 'inbox-remove', paths: [] })
+  service.register('cvr_1', replacement)
+  await assert.rejects(pending, /Connection offline/)
+  assert.deepEqual(foreground.closed, ['4001 Connection replaced'])
+  service.close()
+})
+
+test('disconnecting a foreground fails its pending streams and requests at once', async () => {
+  const service = new ConnectService()
+  const foreground = socket()
+  service.register('cvr_1', foreground)
+  const request = service.request('cvr_1', { operation: 'inbox-remove', paths: [] })
+  const stream = service.openStream('cvr_1', { kind: 'socket', path: '/tmp/socket' })
+  service.disconnect('cvr_1')
+  await assert.rejects(request, /Connection offline/)
+  await assert.rejects(stream, /Connection offline/)
+  service.close()
+})
+
+test('a request on a foreground socket fails when that socket closes', async () => {
+  const service = new ConnectService()
+  const foreground = socket()
+  service.register('cvr_1', foreground)
+  const pending = service.request('cvr_1', { operation: 'inbox-remove', paths: [] })
+  foreground.close()
+  await assert.rejects(pending, /Connection offline/)
   service.close()
 })
 
@@ -126,7 +158,7 @@ test('acceptStream rejects a duplicate dial-back for the same id in the same tic
   service.close()
 })
 
-test('repeated streams on one foreground do not accumulate close listeners', async () => {
+test('streams on one foreground add no close listeners of their own', async () => {
   const service = new ConnectService()
   const foreground = socket()
   service.register('cvr_1', foreground)
@@ -136,7 +168,7 @@ test('repeated streams on one foreground do not accumulate close listeners', asy
     const id = JSON.parse(foreground.sent.at(-1)!).id as string
     const dialled = socket()
     assert.equal(service.acceptStream('cvr_1', id, dialled), true)
-    assert.equal(getEventListeners(foreground, 'close').length, baseline + 1)
+    assert.equal(getEventListeners(foreground, 'close').length, baseline)
     const stream = await opened
     stream.destroy()
     dialled.close()

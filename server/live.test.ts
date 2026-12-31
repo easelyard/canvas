@@ -302,6 +302,16 @@ test('a stream stopped while it resumes closes the socket it resumed on', async 
   assert(f.sockets[1]!.closed)
 })
 
+test('losing a socket twice schedules only one reattach', async (t) => {
+  const f = await fixture(t, [1, 120])
+  await f.service.start(f.terminalId, 'asciinema.org')
+  f.sockets[0]!.drop()
+  f.sockets[0]!.drop()
+  await sleep(160)
+  assert.equal(f.sockets.length, 2)
+  assert(f.service.current(f.terminalId))
+})
+
 test('a socket that never opens is tried again after growing waits', async (t) => {
   const f = await fixture(t, [1, 60_000])
   await f.service.start(f.terminalId, 'asciinema.org')

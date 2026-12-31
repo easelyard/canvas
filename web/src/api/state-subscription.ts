@@ -128,29 +128,34 @@ export function createStateSubscription(
       phase = 'live'
       failures = 0
       markAlive()
-      await receive.connected()
-      if (!activeAttempt(generation) || controller.signal.aborted) {
+      try {
+        await receive.connected()
+        if (!activeAttempt(generation) || controller.signal.aborted) {
+          void response.body.cancel().catch(() => {})
+          return
+        }
+        await readStateEvents(
+          response.body,
+          (event, data) => {
+            if (!activeAttempt(generation)) return
+            markAlive()
+            if (
+              dispatchStateEvent(event, data, receive, () => {
+                unauthorized = true
+                phase = 'closed'
+                transport.onUnauthorized()
+              }) === 'unauthorized'
+            )
+              controller.abort()
+          },
+          () => {
+            if (activeAttempt(generation)) markAlive()
+          },
+        )
+      } catch (error) {
         void response.body.cancel().catch(() => {})
-        return
+        throw error
       }
-      await readStateEvents(
-        response.body,
-        (event, data) => {
-          if (!activeAttempt(generation)) return
-          markAlive()
-          if (
-            dispatchStateEvent(event, data, receive, () => {
-              unauthorized = true
-              phase = 'closed'
-              transport.onUnauthorized()
-            }) === 'unauthorized'
-          )
-            controller.abort()
-        },
-        () => {
-          if (activeAttempt(generation)) markAlive()
-        },
-      )
     } catch (error) {
       failure = error
     } finally {

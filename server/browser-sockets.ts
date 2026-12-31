@@ -5,7 +5,6 @@ import { randomBytes } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { WebSocket } from 'ws'
 import { logIdentifier } from '../shared/log-line.ts'
-import type { RuntimeStatus } from '../shared/status.ts'
 import type { AssetStore } from './assets.ts'
 import { buildInfo } from './build-info.ts'
 import { captureAddress } from './capture-address.ts'
@@ -39,7 +38,6 @@ export class BrowserSockets {
     terminals: TerminalManager
     uploads: UploadService
     references: ReferenceService
-    runtimeStatus?: (runtimeId: string) => RuntimeStatus | undefined
   }) {
     this.services = services
     services.store.on('sessions', () => this.endExpired())
@@ -110,21 +108,6 @@ export class BrowserSockets {
       return
     }
     const { connection, runtime } = resolved
-    const status = this.services.runtimeStatus?.(runtime.id)
-    if (status && status !== 'online') {
-      channel.send({
-        type: 'status',
-        status: 'error',
-        error:
-          status === 'disconnected'
-            ? 'Connection offline'
-            : status === 'starting'
-              ? 'Runtime is starting'
-              : 'Runtime offline',
-      })
-      channel.close()
-      return
-    }
     const current = () => {
       const now = resolve()
       return !!now && connectionKey(now.connection) === connectionKey(connection)
