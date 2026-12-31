@@ -71,7 +71,7 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
       <UButton
         color="neutral"
         variant="ghost"
-        size="sm"
+        size="xs"
         class="shrink-0 rounded-sm text-muted"
         icon="i-lucide-x"
         :aria-label="active ? t('terminal.upload.cancel') : t('terminal.upload.close')"
@@ -93,7 +93,7 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
 
 <style scoped>
 .file-transfer-progress {
-  padding: 0.25rem 0.5rem;
+  padding: 0.1875rem 0.375rem 0.1875rem 0.5rem;
   border: 1px solid var(--ui-border-accented);
   border-radius: var(--ui-radius);
   background: var(--ui-bg-elevated);
@@ -112,10 +112,6 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  transition: opacity 200ms ease;
-}
-.is-done .file-transfer-name {
-  opacity: 0.45;
 }
 .file-transfer-status-slot {
   position: relative;
@@ -165,7 +161,7 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
   font-size: var(--text-xs);
 }
 .file-transfer-bar {
-  margin-top: 0.375rem;
+  margin-top: 0.25rem;
 }
 .upload-failed .file-transfer-status {
   color: var(--ui-error);
