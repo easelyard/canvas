@@ -35,6 +35,13 @@ export function decisionFor(session: AutomationSessionView, operation: Permissio
       rules.find((r) => r.operation === operation && !r.scope)?.decision,
   )
 }
+/** An object's own stored rule, without the preset or session-wide fallback. */
+function scopedDecision(session: AutomationSessionView, operation: Permission, scope: string) {
+  return (
+    session.rules?.find((r) => r.operation === operation && r.scope === scope)?.decision ??
+    'default'
+  )
+}
 function matchLevel(groups: [string, Permission[]][], decisions: Decision[][]) {
   for (let i = -1; i < groups.length; i++) {
     if (decisions.every((ops, index) => ops.every((d) => d === (index <= i ? 'allow' : 'deny'))))
@@ -54,12 +61,12 @@ export function selectedLevel(session: AutomationSessionView, item: AutomationOb
   const rules = session.rules?.filter((r) => r.scope === id) ?? []
   if (terminal) {
     if (rules.some((r) => r.operation === 'terminals.read' && r.decision === 'deny')) return 'block'
-    return terminal.access === 'take' && session.preset === 'view'
-      ? 'read'
-      : (terminal.access ?? 'default')
+    return terminal.access ?? 'default'
   }
   if (!rules.some((r) => groups.some(([, ops]) => ops.includes(r.operation)))) return 'default'
-  const decisions = groups.map(([, ops]) => ops.map((op) => decisionFor(session, op, id)))
+  const decisions = groups.map(([, ops]) =>
+    ops.map((op) => scopedDecision(session, op, id) as Decision),
+  )
   return matchLevel(groups, decisions) ?? 'custom'
 }
 

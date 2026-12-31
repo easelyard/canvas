@@ -645,19 +645,16 @@ export class AutomationRecords {
     if (released) this.changed()
     return released
   }
-  /** A broken watch ends authority. Terminal identity and human locks survive. */
+  /** A broken watch ends live control. Terminal identity, grants, rules and human locks survive. */
   loseRuntime(runtimeId: string): boolean {
     let changed = this.end(
       (session) => session.runtimeId === runtimeId && !!session.terminalId,
       'lost',
       false,
     )
-    const revoke = this.db.prepare('DELETE FROM automation_grants WHERE terminal_id=?')
     for (const space of this.store.directory.spaces(runtimeId))
-      for (const { id: terminalId } of space.terminals) {
+      for (const { id: terminalId } of space.terminals)
         changed = this.releaseRow({ terminalId }, 'lost') || changed
-        changed = !!revoke.run(terminalId).changes || changed
-      }
     if (changed) this.changed()
     return changed
   }

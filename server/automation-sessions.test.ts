@@ -277,7 +277,7 @@ test('every way a takeover ends tells the browsers, an ended session’s include
   )
 })
 
-test('losing a herdr connection takes every right on its terminals, whoever held it', async (t) => {
+test('losing a herdr connection ends live control but keeps configured grants', async (t) => {
   const f = await automationFixture(t)
   const { connection, there } = elsewhere(f)
   const session = await f.start()
@@ -286,7 +286,7 @@ test('losing a herdr connection takes every right on its terminals, whoever held
   const followed = f.follows.find((item) => item.connectionId === connection.id)
   assert.ok(followed, 'a connection any right points at is followed')
   followed.listener.failed(new Error('herdr went away'))
-  assert.deepEqual(f.store.automation.grants(session), [])
+  assert.equal(f.store.automation.granted(session, there, 'read'), true)
   assert.equal(f.automation.locked(there.terminalId), false)
   assert.ok(f.store.automation.session(session), 'its session runs elsewhere and goes on')
   // A watch already broken when it is joined says nothing of what came after the break.
@@ -306,14 +306,14 @@ test('a herdr watch closed for good, for any reason, is lost as a broken one is'
   f.store.automation.grant(session, there, 'read')
   const first = watching()[0]!
   first.close()
-  assert.deepEqual(f.store.automation.grants(session), [], 'nothing watched it meanwhile')
+  assert.equal(f.store.automation.granted(session, there, 'read'), true)
   assert.ok(f.store.automation.session(session), 'its session runs elsewhere and goes on')
   // A right there again is followed again, by a new watch.
   f.store.automation.grant(session, there, 'read')
   const [again] = watching().filter((item) => item !== first)
   assert.ok(again, 'followed anew')
   again.close()
-  assert.deepEqual(f.store.automation.grants(session), [])
+  assert.equal(f.store.automation.granted(session, there, 'read'), true)
 })
 
 test('a broken watch on herdr ends its sessions with their rights; a person’s mark stays', async (t) => {

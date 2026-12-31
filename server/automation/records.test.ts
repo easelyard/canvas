@@ -187,6 +187,17 @@ test('grants last for the session; a take grant also reads', async (t) => {
   assert.deepEqual(records.grants(session.id), [], 'grants end with their session')
 })
 
+test('losing a runtime ends takeovers but keeps configured grants', async (t) => {
+  const { store, records } = await fixture(t)
+  const session = start(records, 'agent', connection.id, undefined, '')
+  const terminalId = store.directory.register(runtime.id, 'space', 'w1', 'build')
+  records.grant(session.id, target(terminalId), 'take')
+  records.take(session, target(terminalId))
+  records.loseRuntime(runtime.id)
+  assert.equal(records.takeover(window(terminalId)), undefined)
+  assert.equal(records.granted(session.id, window(terminalId), 'take'), true)
+})
+
 test('closing a window ends the sessions it started and every takeover, grant and mark on it', async (t) => {
   const { store, records } = await fixture(t)
   const started = store.automation.start('from w1', connection.id, runtime.id, 'w1', 'w1-pane'),
