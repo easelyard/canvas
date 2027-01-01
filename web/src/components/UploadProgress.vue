@@ -17,9 +17,10 @@ const props = defineProps<{
   queued?: number
   cancelling?: boolean
   failed?: boolean
+  retryable?: boolean
   completed?: boolean
 }>()
-const emit = defineEmits<{ cancel: [] }>()
+const emit = defineEmits<{ cancel: []; retry: []; skip: [] }>()
 const { t } = useI18n()
 const reducedMotion = useReducedMotion()
 const rawRatio = computed(() =>
@@ -64,6 +65,28 @@ const value = computed(() => (props.active && rawRatio.value === null ? null : r
           <span>{{ status }}</span>
         </span>
       </span>
+      <template v-if="failed && retryable">
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="xs"
+          class="shrink-0 rounded-sm"
+          @pointerdown.prevent
+          @click.stop="emit('retry')"
+        >
+          {{ t('terminal.upload.retry') }}
+        </UButton>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          class="shrink-0 rounded-sm"
+          @pointerdown.prevent
+          @click.stop="emit('skip')"
+        >
+          {{ t('terminal.upload.skip') }}
+        </UButton>
+      </template>
       <UButton
         color="neutral"
         variant="ghost"

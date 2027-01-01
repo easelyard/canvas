@@ -13,7 +13,6 @@ import type { OriginPreviewService } from '../origin-preview.ts'
 import type { RecordingService } from '../recording.ts'
 import type { Store } from '../state.ts'
 import type { TerminalManager } from '../terminals.ts'
-import type { UploadService } from '../uploads.ts'
 import type { UrlForwardService } from '../url-forward.ts'
 import type { WindowFileService } from '../window-files.ts'
 import type { WriteOrder } from '../write-order.ts'
@@ -32,7 +31,6 @@ export interface AppServices {
   originPreviews: OriginPreviewService
   recordings: RecordingService
   terminals: TerminalManager
-  uploads: UploadService
   urlForwards: UrlForwardService
   watchers: ConnectionWatchers
   windowFiles: WindowFileService

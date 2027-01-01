@@ -35,6 +35,8 @@ interface WorkspaceTopologyDeps<Context> {
   notifyEvent(event: unknown): void
   verifySession(): void | Promise<void>
   notifyError(reason: unknown): void
+  /** The workspace stream began: disconnected windows make one silent attempt. */
+  streamConnected?(): void
   staleVisibilityMs?: number
 }
 
@@ -139,6 +141,7 @@ export function createWorkspaceTopology<Context>(deps: WorkspaceTopologyDeps<Con
           revision: 0,
         }))
         topologyEpoch++
+        deps.streamConnected?.()
       },
       disconnected() {
         checked = false

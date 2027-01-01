@@ -101,12 +101,3 @@ export async function writeInboxFile(
     signal.removeEventListener('abort', cancelled)
   }
 }
-
-export async function removeInboxFiles(connection: Connection, paths: string[]): Promise<void> {
-  if (!paths.length) return
-  await machines()
-    .request(connection, { operation: 'inbox-remove', paths }, { timeoutMs: 30_000 })
-    .catch(() => {
-      throw new Error('cleanupFailed')
-    })
-}

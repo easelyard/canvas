@@ -43,7 +43,7 @@ test('plain text mode uses quoted paths even if Markdown attachment formatting w
   const built = buildRichPaste(example(), { text: 'plain', attachments: 'markdown' })
   assert.equal(
     built.preview,
-    "Before\n\n'/uploaded/示意 图.png'\n\nDetails: '/uploaded/owner'\\''s notes.pdf'\n\nAfter",
+    "Before\n\n'/uploaded/示意 图.png' \n\nDetails: '/uploaded/owner'\\''s notes.pdf' \n\nAfter",
   )
   assert(
     built.parts.filter((part) => typeof part !== 'string').every((part) => part.format === 'path'),
@@ -124,7 +124,7 @@ test('mixed text with an unreadable file offers a blocked preview and a text-onl
   assert(model)
   const paths = buildRichPaste(model, { text: 'plain', attachments: 'path' })
   assert.equal(paths.missing, true)
-  assert.equal(paths.preview, "Review this attachment\n\n'/uploaded/file'")
+  assert.equal(paths.preview, "Review this attachment\n\n'/uploaded/file' ")
   assert.deepEqual(paths.files, [])
   const skipped = buildRichPaste(model, { text: 'plain', attachments: 'skip' })
   assert.equal(skipped.missing, false)
@@ -163,6 +163,6 @@ test('Skip omits attachment separators without trimming original plain-text line
   assert.equal(buildRichPaste(model, { text: 'plain', attachments: 'skip' }).preview, original)
   assert.equal(
     buildRichPaste(model, { text: 'plain', attachments: 'path' }).preview,
-    `${original}\n\n'/uploaded/file.txt'`,
+    `${original}\n\n'/uploaded/file.txt' `,
   )
 })

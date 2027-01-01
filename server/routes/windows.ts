@@ -4,6 +4,7 @@ import { RequestError } from '../errors.ts'
 import { Hono, type Context } from 'hono'
 import { requireFileBytes, requireSession, validateTerminalParams } from './access.ts'
 import { receiveFile } from '../canvas-files.ts'
+import { receiveInboxAsset, receiveInboxFile, receivePaste } from '../terminal-delivery.ts'
 import { editorAuthority } from '../connection-command.ts'
 import { sanitizeEditorAuthority } from '../../shared/editor-target.ts'
 import { connectionKey } from '../model.ts'
@@ -40,6 +41,22 @@ const textQuery = z.object({ lines: z.coerce.number().int().min(0).max(100_000).
 const composerWriteSchema = composerSchema.extend({ base: composerSchema.shape.content })
 
 export const windowsApi = new Hono<AppEnv>()
+  .post(`${terminalPath}/paste`, async (c) => {
+    const { terminals } = c.var.app
+    await receivePaste(terminals, c.req.param('terminalId'), await c.req.json())
+    return c.body(null, 204)
+  })
+  .post(`${terminalPath}/inbox/asset`, async (c) => {
+    const { store, assets } = c.var.app
+    const { assetId } = z
+      .object({ assetId: z.string().min(1).max(100) })
+      .strict()
+      .parse(await c.req.json())
+    return c.json(
+      await receiveInboxAsset(store, assets, c.req.param('terminalId'), assetId, c.req.raw.signal),
+      201,
+    )
+  })
   .patch(`${terminalPath}/composer`, async (c) => {
     const { store, order } = c.var.app
     const target = { terminalId: c.req.param('terminalId') }
@@ -269,11 +286,34 @@ function createdTerminal(
 }
 
 // Composer file bytes are not JSON; the route guards its own session and body type.
-export const windowsUploadApi = new Hono<AppEnv>().post(
-  `${terminalPath}/composer/files`,
-  requireSession,
-  requireFileBytes,
-  async (c) => {
+export const windowsUploadApi = new Hono<AppEnv>()
+  .post(`${terminalPath}/inbox`, requireSession, requireFileBytes, async (c) => {
+    const { store } = c.var.app
+    const query = z
+      .object({ name: z.string().min(1), size: z.coerce.number().int().nonnegative() })
+      .strict()
+      .parse(c.req.query())
+    const body = c.req.raw.body
+    const bytes = async function* () {
+      if (!body) return
+      const reader = body.getReader()
+      try {
+        while (true) {
+          const chunk = await reader.read()
+          if (chunk.done) return
+          yield chunk.value
+        }
+      } finally {
+        await reader.cancel().catch(() => {})
+      }
+    }
+    const file = { name: query.name, size: query.size }
+    return c.json(
+      await receiveInboxFile(store, c.req.param('terminalId'), file, bytes(), c.req.raw.signal),
+      201,
+    )
+  })
+  .post(`${terminalPath}/composer/files`, requireSession, requireFileBytes, async (c) => {
     const { store, assets } = c.var.app
     const target = { terminalId: c.req.param('terminalId') }
     if (store.automation.takeover(target)) return c.json(taken, 409)
@@ -289,5 +329,4 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
       }),
       201,
     )
-  },
-)
+  })

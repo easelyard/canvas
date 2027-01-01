@@ -11,6 +11,7 @@ import type { Size } from './geometry.ts'
 import type { WindowTransport } from './transport.ts'
 import { Events, type Subscribable } from './channels.ts'
 import { LiveTerminal, type WindowState } from './live-terminal.ts'
+import type { PasteSegment } from '../shared/paste.ts'
 import { NotificationIntake } from './notification-intake.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
@@ -282,6 +283,12 @@ export class TerminalManager {
   }
   async captureFilePaste(terminalId: string, ws: TerminalChannel) {
     return (await this.entry(terminalId))?.captureFilePaste(ws)
+  }
+  /** Pastes text into an open window through its paced input. */
+  async paste(terminalId: string, segments: readonly PasteSegment[]) {
+    const terminal = await this.entry(terminalId)
+    if (!terminal || terminal.closed) throw new RequestError(409, 'Open this window first')
+    await terminal.paste(segments)
   }
   /** Aborts any in-flight terminal opens for a runtime that went offline or disconnected. */
   abortRuntime(runtimeId: string) {

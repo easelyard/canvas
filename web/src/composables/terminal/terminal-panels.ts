@@ -14,7 +14,7 @@ export type TerminalPanel = 'composer' | 'assets'
  */
 export function useTerminalPanels(
   data: () => TerminalData,
-  { status, terminal, closed, kept, elsewhere, touchKeyboard, appShowing }: MountedTerminal,
+  { terminal, closed, kept, elsewhere, touchKeyboard, appShowing }: MountedTerminal,
 ) {
   const scene = useCanvasScene(),
     assets = useAssets(),
@@ -82,12 +82,7 @@ export function useTerminalPanels(
     toggle,
     requestedAsset,
     /** The closed composer holds text that was not sent. */
-    draft: computed(
-      () =>
-        open.value !== 'composer' &&
-        !status.value.composerSending &&
-        composerHasContent(composer.value.content),
-    ),
+    draft: computed(() => open.value !== 'composer' && composerHasContent(composer.value.content)),
     /** An Asset came or changed since the closed list was last open. */
     unseen: computed(() => open.value !== 'assets' && assets.unseen(data().terminalId)),
   }

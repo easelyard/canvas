@@ -2,7 +2,7 @@ import { isCompletionToken } from '../../../../shared/completion.ts'
 import { isLayoutToken } from '../../../../shared/pane-context.ts'
 import { isMouseAreas } from '../../../../shared/terminal-mouse.ts'
 import { isWindowMetadata } from '../../../../shared/window-metadata.ts'
-import { apiContext, isCurrentApi, uuid } from '../../api/api.ts'
+import { apiContext, isCurrentApi } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { terminalInputHasFocus } from '../../utils/terminal/terminal-reconnect.ts'
 import { receiveDownload } from '../files/downloads.ts'
@@ -33,7 +33,6 @@ import {
   claimFocus,
   disposeSession,
   inputElement,
-  online,
   rememberClosedView,
   sessions,
   setState,
@@ -49,37 +48,9 @@ import type { TerminalGraphics } from '../../../../shared/terminal-graphics.ts'
 
 // A session's stream: the connection, what arrives on it, and when the screen shows it.
 
-function clearPickerPing(session: Session) {
-  if (session.pickerPing) clearTimeout(session.pickerPing.timer)
-  session.pickerPing = undefined
-}
-/** Lets pending uploads proceed; after a file picker, first proves the connection is alive. */
+/** Lets the queue take its next step; each state change asks again. */
 export function refreshUploads(session: Session) {
-  if (!session.uploads.hasPending) {
-    session.uploadUnverified = false
-    clearPickerPing(session)
-    return
-  }
-  const connection = session.connection
-  // A picker may deliver its change event while the page is still hidden.
-  // Probe this connection only after return, without spending background retry time.
-  if (session.uploadUnverified && !session.pickerPing && isShown(session) && online(session)) {
-    const id = uuid()
-    const timer = setTimeout(() => {
-      if (session.pickerPing?.id !== id || session.connection !== connection) return
-      clearPickerPing(session)
-      if (!session.surface.ownerDocument.hidden)
-        connectionFailed(session, t('terminal.connection.timeout'))
-    }, 3000)
-    session.pickerPing = { id, timer }
-    connection!.send({ type: 'ping', id })
-  }
   session.uploads.next()
-}
-/** Pending uploads wait until the next connection, or this one after an absence, answers a ping. */
-function doubtUploads(session: Session) {
-  clearPickerPing(session)
-  if (session.uploads.hasPending) session.uploadUnverified = true
 }
 
 /** Ends the connection. The screen stays as it was until another connection's first frame. */
@@ -87,7 +58,6 @@ export function disconnect(session: Session) {
   const connection = session.connection
   session.connection = undefined
   if (connection) log('channel', { w: session.logId, state: 'close' })
-  doubtUploads(session)
   session.touchpad.cancel()
   session.pasteChoice?.abort()
   updateMetadata(session)
@@ -105,7 +75,7 @@ export function disconnect(session: Session) {
   endFocusSize(session)
   session.handedLease = undefined
   connection?.close()
-  session.uploads.disconnected()
+  session.uploads.next()
   session.resizing = false
   session.presentationRevision++
   setState(session, {
@@ -123,12 +93,12 @@ export function connectionFailed(
 ) {
   disconnect(session)
   if (retry && offlineRuntimes.has(session.target.runtimeId)) {
-    session.reconnect.resetBudget()
+    session.reconnect.offline()
     setState(session, { status: 'disconnected', error: undefined, retryAttempt: undefined })
     return
   }
   session.connectionError = error
-  session.reconnect.failed(retry)
+  session.reconnect.lost(retry)
 }
 /** The native window is gone: every view of it closes for good. */
 export function windowRemoved(session: Session, at?: unknown) {
@@ -136,7 +106,6 @@ export function windowRemoved(session: Session, at?: unknown) {
   removeWindowStates(terminalId)
   if (session.state.status !== 'closed') {
     session.selectionRevision++
-    session.uploads.invalidate(t('terminal.closed'))
     session.reconnect.stop()
     disconnect(session)
     session.fileRead?.abort()
@@ -359,6 +328,8 @@ function receiveStatus(session: Session, message: Record<string, unknown>, probe
   if (message.status === 'closed' || message.status === 'error')
     return connectionFailed(session, typeof message.error === 'string' ? message.error : undefined)
   if (message.status !== 'connected' && message.status !== 'connecting') return
+  // A silent attempt keeps the card as it was until it is connected.
+  if (message.status === 'connecting' && session.reconnect.quiet) return
   const restoreInputFocus =
     probe && message.status === 'connected' && session.state.status !== 'connected'
   if (message.status === 'connected') session.reconnect.connected()
@@ -433,18 +404,11 @@ function receive(
   message: Record<string, unknown>,
   probe: boolean,
 ) {
-  if (message.type === 'pong' && session.pickerPing?.id === message.id) {
-    clearPickerPing(session)
-    session.uploadUnverified = false
-    refreshUploads(session)
-    return
-  }
   if (
     receiveDownload(connection, message) ||
     receiveState(session, message) ||
     receiveDirectory(connection, message) ||
-    receiveUrl(connection, message) ||
-    session.uploads.receive(message)
+    receiveUrl(connection, message)
   )
     return
   handlers.get(String(message.type))?.({ session, connection, message, probe })
@@ -472,6 +436,7 @@ export async function connect(session: Session, probe: boolean) {
     }
   }
   if (session.connectionRevision !== revision || !isShown(session)) return
+  session.connection?.close()
   const connection: TerminalConnection = openTerminalConnection(
     context,
     session.target,
@@ -517,7 +482,6 @@ export async function connect(session: Session, probe: boolean) {
 export function terminalVisibilityChanged(session: Session) {
   syncViewVisibility(session)
   if (session.surface.ownerDocument.hidden) {
-    doubtUploads(session)
     // Typed just before leaving, it would land in whatever the screen shows on return.
     session.view.forgetInput()
     session.reconnect.pause()
@@ -528,7 +492,7 @@ export function terminalVisibilityChanged(session: Session) {
     if (session.state.status === 'connected') {
       if (session.connection?.open) session.reconnect.connected()
       else connectionFailed(session)
-    } else session.reconnect.resume()
+    } else session.reconnect.foreground()
     refreshUploads(session)
   }
 }

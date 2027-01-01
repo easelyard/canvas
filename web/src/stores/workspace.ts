@@ -38,6 +38,7 @@ import { applyComposers } from '../composables/terminal/composers.ts'
 import { liveTerminalMetadata } from '../composables/terminal/terminal-metadata.ts'
 import {
   acknowledgeTerminalMetadata,
+  signalTerminals,
   retainTerminalMetadata,
 } from '../composables/terminal/terminals.ts'
 import { applyContentFont } from '../composables/settings/content-font.ts'
@@ -585,6 +586,7 @@ function workspaceActions(core: WorkspaceCore, reading: WorkspaceReading) {
     notifyEvent: (event) => void notified.trigger(event),
     verifySession: () => useSessionStore().verifySession(),
     notifyError: notify.error,
+    streamConnected: signalTerminals,
   })
   const starter = createRuntimeStarter(listedTopology, list)
   useEventListener(document, 'visibilitychange', () => {

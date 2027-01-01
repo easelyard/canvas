@@ -64,15 +64,11 @@ export const filesApi = new Hono<AppEnv>()
     },
   )
 
-export const filesUploadApi = new Hono<AppEnv>()
-  .put('/api/uploads/:token', requireSession, requireFileBytes, async (c) => {
-    const { uploads } = c.var.app
-    const status = await uploads.receive(c.req.param('token'), c.var.session, c.req.raw)
-    return status === 204
-      ? c.body(null, 204)
-      : c.json({ error: status === 404 ? 'Upload expired' : 'Upload failed' }, status)
-  })
-  .post('/api/notes/:note/files', requireSession, requireFileBytes, async (c) => {
+export const filesUploadApi = new Hono<AppEnv>().post(
+  '/api/notes/:note/files',
+  requireSession,
+  requireFileBytes,
+  async (c) => {
     const { store, assets } = c.var.app
     const noteId = c.req.param('note')
     if (store.automation.noteHeld(noteId))
@@ -88,4 +84,5 @@ export const filesUploadApi = new Hono<AppEnv>()
       }),
       201,
     )
-  })
+  },
+)

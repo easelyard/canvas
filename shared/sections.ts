@@ -4,10 +4,8 @@ export const sectionText = (content: string) => content.replaceAll(divider, '---
 
 export const sectionBreaks = (content: string) => [...content.matchAll(/^\uFFFC---\uFFFC$/gmu)]
 
-export function sectionAt(content: string, offset: number) {
+export function sectionByIndex(content: string, index: number) {
   const separators = sectionBreaks(content)
-  let index = 0
-  while (index < separators.length && separators[index]!.index < offset) index++
   const start = index
     ? Math.min(content.length, separators[index - 1]!.index + divider.length + 1)
     : 0
@@ -16,6 +14,15 @@ export function sectionAt(content: string, offset: number) {
     index < separators.length ? separators[index]!.index - 1 : content.length,
   )
   return { start, end, index, count: separators.length + 1, text: content.slice(start, end) }
+}
+
+export function sectionAt(content: string, offset: number) {
+  let index = 0
+  for (const separator of sectionBreaks(content)) {
+    if (separator.index >= offset) break
+    index++
+  }
+  return sectionByIndex(content, index)
 }
 
 /** Remove the sent section and one adjacent divider, preserving every other line. */

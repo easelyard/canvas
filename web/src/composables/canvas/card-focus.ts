@@ -57,7 +57,9 @@ function focusesItself(target: Element) {
   return (
     !!element &&
     (element.matches('input,textarea,select,[contenteditable="true"]') ||
-      !!element.closest('.card-content'))
+      !!element.closest('.card-content') ||
+      // A control that acts without taking the keyboard leaves focus where it was.
+      !!element.closest('[data-keep-focus]'))
   )
 }
 /** Whether focus is in the card's content, past a layer that waits for a first click. */

@@ -29,11 +29,10 @@ export class PacedPaste {
   paste(segments: readonly PasteSegment[]): Promise<void> {
     return this.enqueue(async () => {
       const deadline = Date.now() + PASTE_LIMIT_MS
-      for (const [index, { text, file }] of segments.entries()) {
+      for (const { text, file } of segments) {
         const refusal = this.target.refusal()
         if (refusal) throw new Error(refusal)
-        const last = index === segments.length - 1
-        const limit = file && !last ? Math.min(SETTLE_LIMIT_MS, deadline - Date.now()) : 0
+        const limit = file ? Math.min(SETTLE_LIMIT_MS, deadline - Date.now()) : 0
         const settled = limit > 0 ? this.settled(limit) : undefined
         // The surface the input router reads always has bracketed paste on.
         this.target.write(bracketedPaste(text))

@@ -1,7 +1,7 @@
 import { logIdentifier } from '../../../../shared/log-line.ts'
 import { TerminalView } from '../../utils/terminal/terminal-view.ts'
 import { CellMirror } from '../../../../shared/cell-wire.ts'
-import { apiFetch, isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
+import { api, apiUpload, isCurrentApi, segment, uuid, type ApiContext } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { TerminalClipboard } from '../clipboard.ts'
 import { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
@@ -13,7 +13,7 @@ import { bindTerminalTouch } from '../../utils/terminal/terminal-touch.ts'
 import { TerminalUploads } from '../../utils/terminal/uploads.ts'
 import { pendingWrites } from '../pending-writes.ts'
 import { CellPainter } from './cell-painter.ts'
-import { openTerminalLink } from './terminal-files.ts'
+import { openTerminalLink, windowPath } from './terminal-files.ts'
 import { canWrite, focusTerminal, sendInput } from './terminal-keys.ts'
 import {
   schedulePresentation,
@@ -23,7 +23,6 @@ import {
 } from './terminal-presentation.ts'
 import { finishTerminalReadGesture, refreshReadFocus } from './terminal-read-focus.ts'
 import {
-  contentFocusable,
   initialStatus,
   inputActive,
   inputElement,
@@ -49,19 +48,20 @@ function uploadReadiness(
 ): 'unavailable' | 'waiting' | 'ready' {
   if (
     !isCurrentApi(context) ||
-    !session.host?.isConnected ||
-    !contentFocusable(session) ||
     session.state.status === 'closed' ||
-    session.state.status === 'disconnected' ||
+    maximizedElsewhere(session) ||
     (session.state.presentation?.maximized && !session.magnified)
   )
     return 'unavailable'
+  // A card that left, a hidden page, a lost link: the queue waits, nothing is dropped.
   if (
+    !session.host?.isConnected ||
     surface.ownerDocument.hidden ||
-    session.uploadUnverified ||
     session.resuming ||
     !session.state.screenReady ||
     !online(session) ||
+    session.state.readOnly ||
+    !navigator.onLine ||
     (session.magnified && (!session.state.focusResize?.owned || maximizedElsewhere(session)))
   )
     return 'waiting'
@@ -71,11 +71,9 @@ function uploadReadiness(
 function uploadUnavailableReason(session: Session) {
   return session.state.status === 'closed'
     ? t('terminal.closed')
-    : maximizedElsewhere(session)
+    : maximizedElsewhere(session) || session.state.presentation?.maximized
       ? t('terminal.maximized')
-      : session.state.status === 'disconnected'
-        ? t('terminal.upload.disconnected')
-        : t('terminal.upload.targetChanged')
+      : t('terminal.upload.targetChanged')
 }
 
 function clipboardVisible(session: Session) {
@@ -86,6 +84,51 @@ function clipboardVisible(session: Session) {
       (!session.state.presentation.owned || !session.magnified)
     )
   )
+}
+
+/** The queue's three operations: one file into the inbox, one stored attachment, one paste. */
+function terminalUploads(
+  session: () => Session,
+  surface: HTMLElement,
+  context: ApiContext,
+  transfer: string,
+): TerminalUploads {
+  return new TerminalUploads({
+    readiness: () => uploadReadiness(session(), surface, context),
+    unavailableReason: () => uploadUnavailableReason(session()),
+    focus: () => focusTerminal(session()),
+    uploadFile: async (file, signal, loaded) =>
+      (
+        await apiUpload<{ path: string }>(
+          `${windowPath(session().target)}/inbox?name=${segment(file.name)}&size=${file.size}`,
+          file,
+          loaded,
+          signal,
+          context,
+        )
+      ).path,
+    uploadAsset: async (assetId, signal) =>
+      (
+        await api<{ path: string }>(
+          `${windowPath(session().target)}/inbox/asset`,
+          { method: 'POST', body: JSON.stringify({ assetId }), signal },
+          context,
+        )
+      ).path,
+    paste: async (text, file, signal) => {
+      await api(
+        `${windowPath(session().target)}/paste`,
+        { method: 'POST', body: JSON.stringify({ text, file }), signal },
+        context,
+      )
+    },
+    changed: (upload) => {
+      if (upload && upload.state !== 'failed') pendingWrites.start(transfer, 'upload')
+      else pendingWrites.stop(transfer, 'upload')
+      // Last: a change of state may begin the next step, which reports here again.
+      setState(session(), { upload })
+    },
+  })
 }
 
 /** A session with its screen, pointer devices and transfers; a card mounts it and adds a keyboard. */
@@ -215,28 +258,7 @@ export function createSession(
       },
       timeout: () => connectionFailed(session, t('terminal.connection.timeout')),
     }),
-    uploads: new TerminalUploads({
-      readiness: () => uploadReadiness(session, surface, context),
-      unavailableReason: () => uploadUnavailableReason(session),
-      focus: () => focusTerminal(session),
-      send: (message) => !!session.connection?.send(message),
-      put: async (path, file, signal) => {
-        const headers = { 'Content-Type': 'application/octet-stream' }
-        const response = await apiFetch(
-          path,
-          { method: 'PUT', body: file, headers, signal },
-          context,
-        )
-        if (!response.ok) throw new Error('Upload failed')
-      },
-      changed: (upload) => {
-        if (upload && ['waiting', 'preparing', 'uploading'].includes(upload.state))
-          pendingWrites.start(transfer, 'upload')
-        else pendingWrites.stop(transfer, 'upload')
-        // Last: a change of state may begin the next upload, which reports here again.
-        setState(session, { upload })
-      },
-    }),
+    uploads: terminalUploads(() => session, surface, context, transfer),
   }
   return session
 }

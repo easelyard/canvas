@@ -1,6 +1,6 @@
 import { t } from '../../plugins/i18n.ts'
 import { hasFileTransfer, readFileTransfer } from '../browser-file-input.ts'
-import type { TerminalUploads } from './uploads.ts'
+import { fileSteps, type TerminalUploads } from './uploads.ts'
 
 export function preventFileNavigation(event: DragEvent) {
   if (!hasFileTransfer(event.dataTransfer)) return
@@ -23,7 +23,7 @@ export function bindFileInput(
           error === 'folders' ? 'terminal.upload.foldersUnsupported' : 'terminal.upload.unreadable',
         ),
       )
-    else uploads.enqueue(files)
+    else uploads.enqueue(fileSteps(files))
   }
   const receivePaste = (event: Event, data: DataTransfer | null) => {
     const mixed = !!data && mixedPaste(data)

@@ -60,11 +60,15 @@ const limitJson = (maxSize: number) =>
 
 const ordinary = limitJson(1024 * 1024)
 const editor = limitJson(3 * 1024 * 1024) // Two 200k-character texts, including JSON escapes.
+/** A whole terminal paste can be a megabyte before JSON escaping. */
+const paste = limitJson(4 * 1024 * 1024)
 export const jsonBodyLimit: MiddlewareHandler = (c, next) =>
-  (c.req.method === 'PATCH' &&
-    /^\/api\/(?:notes\/[^/]+|terminals\/[^/]+\/composer)$/u.test(c.req.path)
-    ? editor
-    : ordinary)(c, next)
+  (c.req.method === 'POST' && /^\/api\/terminals\/[^/]+\/paste$/u.test(c.req.path)
+    ? paste
+    : c.req.method === 'PATCH' &&
+        /^\/api\/(?:notes\/[^/]+|terminals\/[^/]+\/composer)$/u.test(c.req.path)
+      ? editor
+      : ordinary)(c, next)
 
 export const validateTerminalParams = zValidator(
   'param',

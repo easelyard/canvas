@@ -61,7 +61,6 @@ async function fixture(t: TestContext) {
         return channel && { channel, isCurrent: () => channel.readyState === 1 }
       },
     } as never,
-    uploads: { disconnected: () => ended.push('uploads') } as never,
     references: {
       received: (kind: string, id: string, _channel: unknown, session: string) =>
         ended.push(`${kind} ${id} ${session}`),
@@ -116,5 +115,4 @@ test('a window opens files in the browser in control of it, until that browser s
   store.access.removeSession('session')
   assert.deepEqual(ws.closed, [1008, 'Session expired'])
   assert.equal(recipient.isCurrent(), false)
-  assert.equal(ended.at(-1), 'uploads')
 })

@@ -9,6 +9,7 @@ import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-d
 import { readWindowText } from '../../utils/terminal/scan/window.ts'
 import { sameTerminalGrid, type TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import { bindFileInput } from '../../utils/terminal/file-input.ts'
+import { fileSteps, type UploadStep } from '../../utils/terminal/uploads.ts'
 import type { TouchpadControl } from '../../utils/terminal/touchpad-gesture.ts'
 import { errorMessage } from '../notify.ts'
 import { createSession } from './terminal-create.ts'
@@ -47,7 +48,7 @@ import {
   type TerminalStatus,
 } from './terminal-session.ts'
 import type { TerminalSettings } from './terminal-settings.ts'
-import { disconnect, refreshUploads, setContentHidden, windowRemoved } from './terminal-stream.ts'
+import { disconnect, setContentHidden, windowRemoved } from './terminal-stream.ts'
 
 /** A composer send holds terminal input at most this long, so a stalled delivery never freezes typing. */
 const COMPOSER_INPUT_HOLD_MS = 5000
@@ -288,9 +289,7 @@ function prepareFilesFor(session: Session, host: HTMLElement) {
       const valid = session.host === host && revision === session.selectionRevision
       finishKeyboard?.(valid)
       if (!valid || !files.length) return
-      session.uploadUnverified = true
-      session.uploads.enqueue(files)
-      refreshUploads(session)
+      session.uploads.enqueue(fileSteps(files))
     },
     dispose() {
       selected = true
@@ -317,49 +316,30 @@ function cancelMaximizedOn(session: Session, mine: () => boolean) {
 function sendComposerDraft(
   session: Session,
   holdInput: () => () => void,
-  composer: string,
-  version: number,
-  offset: number,
-  files: string[],
+  steps: UploadStep[],
+  done: (complete: boolean) => void,
 ) {
-  if (session.state.composerSending) return
-  setState(session, { composerSending: true, composerError: undefined })
-  const name =
-    files.length === 1
-      ? files[0]!
-      : files.length
-        ? t('terminal.upload.files', { count: files.length })
-        : ''
   // Keystrokes typed while the send runs follow its paste. The hold starts only when the send
-  // itself starts (not while it waits behind another upload) and never outlasts a few seconds.
-  let release: (() => void) | undefined, limit: ReturnType<typeof setTimeout> | undefined
+  // itself starts and never outlasts a few seconds.
+  const release = holdInput(),
+    limit = setTimeout(release, COMPOSER_INPUT_HOLD_MS)
   const settle = () => {
     clearTimeout(limit)
-    release?.()
-    release = undefined
+    release()
   }
-  session.uploads.enqueueStored(
-    { type: 'composer-send', composer, version, offset },
-    {
-      name,
-      fileCount: files.length,
-      started: () => {
-        release = holdInput()
-        limit = setTimeout(settle, COMPOSER_INPUT_HOLD_MS)
-      },
-      done: (error) => {
-        settle()
-        setState(session, { composerSending: false, composerError: error })
-      },
+  session.uploads.enqueue(
+    steps,
+    (complete) => {
+      settle()
+      done(complete)
     },
+    false,
   )
 }
 
 function disposeMount(session: Session) {
   session.releaseHost?.()
   session.selectionRevision++
-  session.uploads.invalidate(t('terminal.upload.targetChanged'))
-  session.uploadUnverified = false
   session.pasteChoice?.abort()
   endFocusSize(session)
   session.keyboard?.blur()
@@ -512,20 +492,21 @@ export function mountTerminal(
     cancelUpload() {
       session.uploads.cancel()
     },
+    retryUpload() {
+      session.uploads.retry()
+    },
+    skipUpload() {
+      session.uploads.skip()
+    },
     holdInput,
-    /** Deliver the stored draft version the user saw; Canvas streams its files to the native inbox. */
-    sendComposer(composer: string, version: number, offset: number, files: string[]) {
-      sendComposerDraft(session, holdInput, composer, version, offset, files)
+    /** Send a composer section's text and files in order; `done` hears how the queue settled. */
+    sendComposer(steps: UploadStep[], done: (complete: boolean) => void) {
+      sendComposerDraft(session, holdInput, steps, done)
     },
     /** The window is gone. */
     closed: () => session.state.status === 'closed',
-    /** An edited draft leaves the failure of the last send behind. */
-    composerEdited() {
-      if (session.state.composerError) setState(session, { composerError: undefined })
-    },
     reconnect() {
-      disconnect(session)
-      session.reconnect.restart()
+      session.reconnect.manual()
     },
     dispose() {
       if (session.host === host) disposeMount(session)

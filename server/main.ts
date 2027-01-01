@@ -37,7 +37,6 @@ import { Store } from './state.ts'
 import { serveCanvasStatic } from './static.ts'
 import { TerminalManager } from './terminals.ts'
 import { terminalMode } from './transport.ts'
-import { UploadService } from './uploads.ts'
 import { UrlForwardService } from './url-forward.ts'
 import { WindowFileService } from './window-files.ts'
 
@@ -116,7 +115,6 @@ const live = new LiveService({
   terminals,
   recorded: (terminalId) => !!recordings.current(terminalId),
 })
-const uploads = new UploadService(terminals, store)
 // A session holding a window locks every browser's input to it, and its recording marks that.
 const automation = new AutomationService({
   store,
@@ -134,7 +132,6 @@ const browsers = new BrowserSockets({
   store,
   assets,
   terminals,
-  uploads,
   references,
 })
 const commands = new CommandSockets({
@@ -164,7 +161,6 @@ const app = createApp({
   originPreviews,
   recordings,
   terminals,
-  uploads,
   urlForwards,
   watchers,
   windowFiles,
@@ -173,7 +169,6 @@ const app = createApp({
     // Retire the foreground, command and stream sockets together, including pending handshakes.
     machineSockets.closeConnection(id)
     releaseConnection(id)
-    uploads.closeConnection(id)
     windowFiles.closeConnection(id)
     urlForwards.closeConnection(id)
     captures.closeConnection(id)
@@ -293,7 +288,6 @@ async function stop() {
     captures.close()
     originPreviews.close()
     urlForwards.close()
-    await uploads.closeAll()
     // A stream ends before its window does, so the server is told it finished rather than lost.
     await live.close()
     // Before the windows close: a recording is saved while its window is still there to hold it.

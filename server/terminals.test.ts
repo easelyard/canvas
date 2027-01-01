@@ -1039,10 +1039,10 @@ test('a browser starts from a frame, then takes patches at the revisions the win
   assert.deepEqual(kinds(client), [
     'resume',
     'capture',
+    'status',
     'pane-focus',
     'FRAME',
     'presentation',
-    'status',
     'focus-resize',
   ])
   assert.deepEqual([client.mirror.revision, mirrorText(client.mirror)[0]], [1, 'one'])
@@ -1337,7 +1337,7 @@ test('a new size drops the old grid and every browser waits for a frame of the n
   assert.deepEqual(f.sizes, [{ cols: 10, rows: 3 }])
   f.terminal.join(late.socket)
   assert.deepEqual(cells(late.received), [])
-  assert.deepEqual(kinds(late), ['resume', 'capture', 'pane-focus', 'status', 'focus-resize'])
+  assert.deepEqual(kinds(late), ['resume', 'capture', 'status', 'pane-focus', 'focus-resize'])
   f.show('new', 10, 3)
   await tick()
   for (const viewer of [client, late]) {

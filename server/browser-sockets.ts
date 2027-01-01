@@ -1,6 +1,6 @@
 // The sockets browsers open at `/api/terminal`. Each signs in with its session, then carries a
 // channel for every window its page shows (terminal-channels.ts). The window's live terminal
-// answers most of what a channel says; uploads, drafts and received references are answered here.
+// answers most of what a channel says; drafts and received references are answered here.
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { WebSocket } from 'ws'
@@ -8,9 +8,7 @@ import { logIdentifier } from '../shared/log-line.ts'
 import type { AssetStore } from './assets.ts'
 import { buildInfo } from './build-info.ts'
 import { captureAddress } from './capture-address.ts'
-import { sendComposer } from './composer-send.ts'
 import { log } from './log.ts'
-import { connectionKey } from './model.ts'
 import type { ReferenceService } from './references.ts'
 import type { Store } from './state.ts'
 import {
@@ -20,7 +18,6 @@ import {
   type TerminalChannel,
 } from './terminal-channels.ts'
 import type { TerminalManager } from './terminals.ts'
-import type { UploadService } from './uploads.ts'
 import { authenticateWebSocket } from './websocket-auth.ts'
 
 /** Who a socket's channels speak for. */
@@ -36,7 +33,6 @@ export class BrowserSockets {
     store: Store
     assets: AssetStore
     terminals: TerminalManager
-    uploads: UploadService
     references: ReferenceService
   }) {
     this.services = services
@@ -94,7 +90,7 @@ export class BrowserSockets {
 
   /** Attaches a window to a new channel. */
   private open(channel: TerminalChannel, terminalId: string, browser: Browser) {
-    const { store, assets, terminals, uploads, references } = this.services
+    const { store, terminals, references } = this.services
     const { session } = browser
     // A tab left open may name a runtime that is gone: it is told so, and the server goes on.
     const resolve = () => {
@@ -107,43 +103,12 @@ export class BrowserSockets {
       channel.close()
       return
     }
-    const { connection, runtime } = resolved
-    const current = () => {
-      const now = resolve()
-      return !!now && connectionKey(now.connection) === connectionKey(connection)
-    }
     this.browsers.set(channel, browser)
-    channel.once('close', () => uploads.disconnected(channel))
     channel.on('message', (message) => {
       if (!store.access.hasSession(session)) return
       const { type, id } = message
-      if (type === 'upload-begin') {
-        const { files, parts } = message
-        if (current())
-          void uploads.begin(connection, runtime, terminalId, channel, session, {
-            id,
-            files,
-            parts,
-          })
-      } else if (type === 'composer-send') {
-        const { composer, version, offset } = message
-        if (current())
-          void sendComposer(
-            store,
-            assets,
-            uploads,
-            { terminalId, socket: channel, session },
-            {
-              id,
-              composer,
-              version,
-              offset,
-            },
-          )
-      } else if (typeof id !== 'string') return
-      else if (type === 'upload-cancel') uploads.cancel(channel, id)
-      else if (type === 'upload-failed') uploads.failed(channel, id)
-      else if (type === 'directory-received') references.received('directory', id, channel, session)
+      if (typeof id !== 'string') return
+      if (type === 'directory-received') references.received('directory', id, channel, session)
       else if (type === 'url-received') references.received('url', id, channel, session)
     })
     channel.send({ type: 'status', status: 'connecting' })

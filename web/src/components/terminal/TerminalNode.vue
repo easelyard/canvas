@@ -498,6 +498,8 @@ function keepKeyboard(event: PointerEvent) {
         :status="status"
         :preview="mobilePreview"
         @cancel-upload="terminal?.cancelUpload()"
+        @retry-upload="terminal?.retryUpload()"
+        @skip-upload="terminal?.skipUpload()"
       />
       <TerminalState
         :state="state"

@@ -9,8 +9,7 @@ export type PastePart =
 
 import { attachmentTokens } from './attachment.ts'
 
-// Keep the complete begin message comfortably below the 128 KiB socket limit.
-export const MAX_UPLOAD_BEGIN_BYTES = 120 * 1024
+export const MAX_UPLOAD_FILES = 64
 export const MAX_PASTE_PARTS = 2048
 export const MAX_TERMINAL_PASTE_BYTES = 1024 * 1024
 
@@ -53,7 +52,7 @@ export function renderPasteSegments(
       if (typeof part === 'string') return { text: part, file: false }
       const path = paths[part.file]
       if (path === undefined || path.includes('\0')) throw new Error('Invalid paste file reference')
-      if (part.format === 'path') return { text: quotePath(path), file: true }
+      if (part.format === 'path') return { text: `${quotePath(path)} `, file: true }
       const label = (part.label ?? '').replace(/[\r\n]+/gu, ' ').replace(/[\\[\]*_`<>&]/gu, '\\$&')
       return { text: `${part.image ? '!' : ''}[${label}](${markdownPath(path)})`, file: true }
     })
@@ -62,9 +61,7 @@ export function renderPasteSegments(
 
 /** Uploaded files without surrounding text are separated like a native multi-file drop. */
 export function filePasteParts(count: number): PastePart[] {
-  return Array.from({ length: count }, (_, file): PastePart[] =>
-    file ? [' ', { file, format: 'path' }] : [{ file, format: 'path' }],
-  ).flat()
+  return Array.from({ length: count }, (_, file) => ({ file, format: 'path' as const }))
 }
 
 /** Preview text and delivered segments concatenate to exactly the same content. */
@@ -95,11 +92,6 @@ export function noteContentPaste(content: string): { files: string[]; parts: Pas
   }
   text(content.slice(offset))
   if (files.length && parts.every((part) => typeof part !== 'string' || !part.trim()))
-    return {
-      files,
-      parts: parts
-        .filter((part) => typeof part !== 'string')
-        .flatMap((part, index): PastePart[] => (index ? [' ', part] : [part])),
-    }
+    return { files, parts: parts.filter((part) => typeof part !== 'string') }
   return { files, parts }
 }

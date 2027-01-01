@@ -36,7 +36,16 @@ import { api, apiContext, apiRevision } from '../../api/api.ts'
 /** A manual refresh also gives exhausted sessions another retry budget. */
 export function retryTerminal(target: Session['target']) {
   const session = sessions.get(target.terminalId)
-  if (session?.state.status === 'disconnected') session.reconnect.restart()
+  if (session?.state.status === 'disconnected') session.reconnect.manual()
+}
+
+/** A fresh signal from this browser: every disconnected window makes one silent attempt. */
+export function signalTerminals() {
+  for (const session of sessions.values()) {
+    session.reconnect.signal()
+    // A queue that waited for the browser's link starts again now.
+    session.uploads.next()
+  }
 }
 
 export function hasLiveTerminal(terminalId: string): boolean {
@@ -119,7 +128,7 @@ export function acknowledgeTerminalMetadata(
     if (!isReachable(listed)) {
       if (session.state.status !== 'connected' && session.state.status !== 'closed') {
         disconnect(session)
-        session.reconnect.resetBudget()
+        session.reconnect.offline()
         setState(session, { status: 'disconnected', error: undefined, retryAttempt: undefined })
       }
       continue
@@ -129,7 +138,7 @@ export function acknowledgeTerminalMetadata(
       space.terminals.some((window) => window.id === session.target.terminalId),
     )
     if (present) {
-      if (recovered.has(listed.id)) session.reconnect.recovered()
+      if (recovered.has(listed.id)) session.reconnect.signal()
     } else if (!next.has(key)) windowRemoved(session, listed.readAt)
   }
 }
@@ -143,6 +152,7 @@ export function useTerminalWindow(view: Window) {
       if (session.host?.ownerDocument === page) session.painter.refreshMetrics()
   })
   useEventListener(page, ['dragover', 'drop'], preventFileNavigation)
+  useEventListener(view, 'online', signalTerminals)
   useEventListener(page, 'visibilitychange', () => {
     if (!page.hidden) terminalSocketsShown()
     for (const session of sessions.values()) {

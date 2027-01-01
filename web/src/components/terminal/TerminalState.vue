@@ -87,6 +87,8 @@ useMicaCover(loadingCover, () => firstFrame)
         icon="i-lucide-refresh-cw"
         class="terminal-reconnect shrink-0"
         :label="t('terminal.connection.reconnect')"
+        data-keep-focus
+        @pointerdown.prevent
         @click.stop="emit('reconnect')"
       />
     </div>

@@ -1,7 +1,7 @@
 import { onScopeDispose, watch } from 'vue'
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
-import { sectionAt, withoutSection } from '../../../../shared/sections.ts'
+import { sectionAt, sectionByIndex, withoutSection } from '../../../../shared/sections.ts'
 import { noteOffset, serializeNote } from '../../utils/notes/note-document.ts'
 import { replaceNoteDocument } from '../../utils/notes/note-editing.ts'
 import { sectionSent } from '../../utils/notes/section-motion.ts'
@@ -27,7 +27,7 @@ export function useNoteSync(
    */
   let base = content()
   /** The composer's text before and after its section at `index` is sent. */
-  let clearing: { index: number; before: string; after: string } | undefined
+  let clearing: { index: number; before: string; after: string; text: string } | undefined
   let compositionTimer: ReturnType<typeof setTimeout> | undefined
   onScopeDispose(() => clearTimeout(compositionTimer))
 
@@ -43,12 +43,25 @@ export function useNoteSync(
   function reconcile() {
     const current = editor()
     if (!current) return
-    const stored = content(),
-      local = textOf(current)
-    const sent = clearing?.before === local && clearing.after === stored
+    const stored = content()
+    let local = textOf(current)
+    let sent = clearing?.before === local && clearing.after === stored
+    if (clearing && !sent && !current.view.composing) {
+      // Text edited in another section kept the sent one in the document: remove it here too.
+      const section = sectionByIndex(local, clearing.index)
+      const was = sectionByIndex(base, clearing.index)
+      if (section.text === clearing.text && was.text === clearing.text) {
+        local = withoutSection(local, section)
+        base = withoutSection(base, was)
+        const tr = replaceNoteDocument(current.state, local).setMeta('preventUpdate', true)
+        current.view.dispatch(closeHistory(tr).setMeta(sectionSent, true))
+        clearing = undefined
+        sent = true
+      }
+    }
     // A stored text replaces the DOM, which would break off an active composition. Only the
     // removal of a sent section may do that, when the word being composed is in it.
-    if (current.view.composing && !(sent && caretSection(current, local) === clearing!.index))
+    if (current.view.composing && !(sent && caretSection(current, local) === clearing?.index))
       return
     if (current.isEditable && local !== base) return publish()
     clearing = undefined
@@ -90,6 +103,7 @@ export function useNoteSync(
         index: section.index,
         before: content(),
         after: withoutSection(content(), section),
+        text: section.text,
       }
     },
   }

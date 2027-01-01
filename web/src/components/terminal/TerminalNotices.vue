@@ -7,26 +7,22 @@ import type { TerminalStatus } from '../../composables/terminal/terminal-session
 
 // What a terminal says about files and text on their way into it.
 const { status } = defineProps<{ status: TerminalStatus; preview: boolean }>()
-const emit = defineEmits<{ cancelUpload: [] }>()
+const emit = defineEmits<{ cancelUpload: []; retryUpload: []; skipUpload: [] }>()
 const { t } = useI18n()
-const uploadName = computed(() => {
-  const { name = '', fileCount = 1 } = status.upload ?? {}
-  return fileCount > 1 ? t('terminal.upload.files', { count: fileCount }) : name
-})
 const uploadLabel = computed(() => {
   const { upload } = status
   if (!upload) return ''
-  if (upload.cancelling) return t('terminal.upload.cancelling')
   switch (upload.state) {
     case 'uploading':
-      return `${upload.total ? Math.min(100, Math.floor((upload.transferred / upload.total) * 100)) : 0}%`
-    case 'completed':
-      if (upload.kind === 'send') return t('terminal.upload.sent')
-      return t(`terminal.upload.${(upload.fileCount ?? 1) > 1 ? 'pathsInserted' : 'pathInserted'}`)
+      return upload.total
+        ? `${Math.min(100, Math.floor((upload.transferred / upload.total) * 100))}%`
+        : t('terminal.upload.uploading')
+    case 'pasting':
+      return t('terminal.upload.pasting')
     case 'failed':
       return upload.error || t('terminal.upload.failed')
     default:
-      return t(`terminal.upload.${upload.state}`)
+      return t('terminal.upload.waiting')
   }
 })
 </script>
@@ -45,22 +41,22 @@ const uploadLabel = computed(() => {
     {{ t(`terminal.clipboard.${status.clipboardError}`) }}
   </CardNotice>
   <UploadProgress
-    v-if="status.upload && !status.upload.hidden"
+    v-if="status.upload"
     class="terminal-upload"
     :inert="preview || undefined"
     :aria-hidden="preview || undefined"
-    :data-upload-id="status.upload.id"
     :data-upload-state="status.upload.state"
-    :name="uploadName"
+    :name="status.upload.name"
     :status="uploadLabel"
     :transferred="status.upload.transferred"
     :total="status.upload.total"
-    :active="['waiting', 'preparing', 'uploading'].includes(status.upload.state)"
-    :queued="status.upload.queued"
-    :cancelling="status.upload.cancelling"
+    :active="status.upload.state !== 'failed'"
+    :queued="status.upload.queued || undefined"
     :failed="status.upload.state === 'failed'"
-    :completed="status.upload.state === 'completed'"
+    :retryable="status.upload.retryable"
     @cancel="emit('cancelUpload')"
+    @retry="emit('retryUpload')"
+    @skip="emit('skipUpload')"
   />
 </template>
 
@@ -82,5 +78,13 @@ const uploadLabel = computed(() => {
   top: 0.5rem;
   left: 0.5rem;
   right: 0.5rem;
+}
+/* What dropped down over the terminal stays readable; a full one keeps its buttons free too. */
+.terminal-drop-down ~ .terminal-upload {
+  top: auto;
+  bottom: 0.5rem;
+}
+.terminal-drop-down.full ~ .terminal-upload {
+  bottom: 4rem;
 }
 </style>

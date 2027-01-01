@@ -23,7 +23,7 @@ test('files are rendered in place as Markdown images, links or quoted paths', ()
       ],
       ['/uploaded/before.png', '/uploaded/Report.pdf'],
     ),
-    "Compare **before**\n![before.png](/uploaded/before.png)\nWith [Report.pdf](/uploaded/Report.pdf)\ncat '/uploaded/Report.pdf'\n",
+    "Compare **before**\n![before.png](/uploaded/before.png)\nWith [Report.pdf](/uploaded/Report.pdf)\ncat '/uploaded/Report.pdf' \n",
   )
 })
 
@@ -52,7 +52,7 @@ test('Markdown escapes filenames without losing readable Unicode or interpreting
 test('path format quotes apostrophes and keeps filenames literal', () => {
   assert.equal(
     renderPasteParts(['cat ', { file: 0, format: 'path' }], ["/uploaded/O'Brien $price.txt"]),
-    "cat '/uploaded/O'\\''Brien $price.txt'",
+    "cat '/uploaded/O'\\''Brien $price.txt' ",
   )
   assert.throws(
     () => renderPasteParts([{ file: 1, format: 'path' }], ['/file']),
@@ -79,23 +79,23 @@ test('every attachment is a separate paste segment without changing text or whit
   const segments = renderPasteSegments(parts, paths)
   assert.deepEqual(segments, [
     { text: 'Read\n', file: false },
-    { text: "'/inbox/O'\\''Brien image.png'", file: true },
+    { text: "'/inbox/O'\\''Brien image.png' ", file: true },
     { text: ' then ', file: false },
     { text: '![after.png](/inbox/after.png)', file: true },
-    { text: "'/inbox/O'\\''Brien image.png'", file: true },
+    { text: "'/inbox/O'\\''Brien image.png' ", file: true },
     { text: '\n', file: false },
   ])
   assert.equal(segments.map((segment) => segment.text).join(''), renderPasteParts(parts, paths))
 })
 
-test('plain file lists keep shell spacing between separate path segments', () => {
+test('every plain file leaves a trailing space after its quoted path', () => {
   assert.equal(
     renderPasteParts(filePasteParts(3), ['/a b', '/c', "/O'd"]),
-    "'/a b' '/c' '/O'\\''d'",
+    "'/a b' '/c' '/O'\\''d' ",
   )
   assert.deepEqual(
     renderPasteSegments(filePasteParts(2), ['/a', '/b']).map((segment) => segment.file),
-    [true, false, true],
+    [true, true],
   )
 })
 
@@ -109,7 +109,10 @@ test('note content becomes paste parts with each attachment delivered once', () 
   })
   assert.deepEqual(noteContentPaste(`${token(a)} \n ${token(b)}`), {
     files: [a, b],
-    parts: [{ file: 0, format: 'path' }, ' ', { file: 1, format: 'path' }],
+    parts: [
+      { file: 0, format: 'path' },
+      { file: 1, format: 'path' },
+    ],
   })
   assert.deepEqual(noteContentPaste('plain'), { files: [], parts: ['plain'] })
 })

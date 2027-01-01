@@ -13,7 +13,11 @@ import {
   type RichPasteOptions,
 } from '../../utils/terminal/rich-paste'
 import { sectionBreaks, splitRules } from '../../../../shared/sections'
-import { MAX_PASTE_PARTS, MAX_UPLOAD_BEGIN_BYTES } from '../../../../shared/paste'
+import {
+  MAX_PASTE_PARTS,
+  MAX_TERMINAL_PASTE_BYTES,
+  MAX_UPLOAD_FILES,
+} from '../../../../shared/paste'
 
 const NoteRenderer = defineAsyncComponent(() => import('../notes/NoteRenderer.vue'))
 const { room, paste } = defineProps<{
@@ -63,17 +67,14 @@ const error = computed(() => {
   if (value.missing)
     return t(inNote ? 'terminal.richPaste.missingEditor' : 'terminal.richPaste.missing')
   if (room !== undefined) return preview.value.length > room ? t('panels.note.tooLong') : ''
-  const message = {
-    type: 'upload-begin',
-    id: '00000000-0000-0000-0000-000000000000',
-    files: value.files.map((file) => ({ name: file.name, size: file.size })),
-    parts: value.parts,
-  }
-  return value.parts.length > MAX_PASTE_PARTS ||
-    value.files.length > 64 ||
-    new TextEncoder().encode(JSON.stringify(message)).length > MAX_UPLOAD_BEGIN_BYTES
-    ? t('terminal.richPaste.tooLarge')
-    : ''
+  const encoder = new TextEncoder()
+  const tooLarge =
+    value.parts.length > MAX_PASTE_PARTS ||
+    value.files.length > MAX_UPLOAD_FILES ||
+    value.parts.some(
+      (part) => typeof part === 'string' && encoder.encode(part).length > MAX_TERMINAL_PASTE_BYTES,
+    )
+  return tooLarge ? t('terminal.richPaste.tooLarge') : ''
 })
 function confirm() {
   emit('close', {

@@ -1,4 +1,5 @@
 import { sectionText } from '../../../../shared/sections.ts'
+import { fileSteps, pasteSteps } from '../../utils/terminal/uploads.ts'
 import { apiContext, isCurrentApi, segment, uuid } from '../../api/api.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 import { t } from '../../plugins/i18n.ts'
@@ -58,7 +59,9 @@ async function pasteNote(session: Session, note: NoteClipboard) {
     if (!files.length) return pasteText(session, parts.join(''))
     // File-only clipboard selections retain separate path pastes for agents.
     const paste = terminalNoteClipboard({ files, parts })
-    session.uploads.enqueue(paste.files, paste.parts)
+    session.uploads.enqueue(
+      paste.parts ? pasteSteps(paste.files, paste.parts) : fileSteps(paste.files),
+    )
   } catch (reason) {
     if (!isCurrentApi(context) || controller.signal.aborted) return
     session.uploads.reject(errorMessage(reason))
@@ -109,7 +112,7 @@ async function pasteRich(session: Session, paste: RichPaste, usable: () => boole
   if (!chosen) return
   if (session.connection !== connection || !usable())
     session.uploads.reject(t('terminal.upload.disconnected'))
-  else if (chosen.files.length) session.uploads.enqueue(chosen.files, chosen.parts)
+  else if (chosen.files.length) session.uploads.enqueue(pasteSteps(chosen.files, chosen.parts))
   else pasteText(session, chosen.preview)
 }
 

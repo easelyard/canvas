@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TerminalRef } from '../../../../shared/ids'
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
-import { sectionAt } from '../../../../shared/sections'
+import { sectionAt, sectionByIndex, withoutSection } from '../../../../shared/sections'
 import { useI18n } from 'vue-i18n'
 import NoteEditor from '../notes/NoteEditor.vue'
 import EditorActions from '../notes/EditorActions.vue'
@@ -17,7 +17,8 @@ import {
 } from '../../composables/terminal/composers'
 import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
-import { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
+import { composerHasContent } from '../../utils/terminal/composer-content'
+import { composerSteps } from '../../utils/terminal/uploads'
 import { notify } from '../../composables/notify'
 
 const { target, status, canSend, readOnly, mobile, touchKeyboard, terminal } = defineProps<{
@@ -37,8 +38,10 @@ const owner = computed(() => composerOwner(target))
 const editor = useTemplateRef<InstanceType<typeof NoteEditor>>('editor')
 const dropDown = useTemplateRef<InstanceType<typeof TerminalDropDown>>('dropDown')
 const storing = ref(false)
-/** This draft is being stored or sent. */
-const busy = computed(() => storing.value || status.composerSending)
+/** The sent section is still in the queue, so it cannot be sent a second time. */
+const sending = ref(false)
+/** This draft is being stored or is still on its way. */
+const busy = computed(() => storing.value || sending.value)
 const ready = computed(() => canSend && !readOnly && !busy.value && !editor.value?.pending)
 // The terminal's touch keyboard moves the system IME into the editor in place;
 // a tap on the editor asks for it again after it was refused.
@@ -53,7 +56,6 @@ function change(content: string, base: string) {
   // The word an editor still composes when its window closes has nowhere to go.
   if (terminal?.closed()) return
   editComposer(target, content, base)
-  terminal?.composerEdited()
 }
 async function send(offset: number) {
   if (!ready.value) return
@@ -62,8 +64,9 @@ async function send(offset: number) {
   const content = composer.value.content,
     selected = sectionAt(content, offset)
   if (!composerHasContent(selected.text)) return
-  const release = terminal?.holdInput()
+  sending.value = true
   storing.value = true
+  let queued = false
   try {
     const view = await flushComposer(target)
     if (!editor.value || readOnly || !canSend) return
@@ -71,27 +74,28 @@ async function send(offset: number) {
       notify.error(t('terminal.upload.errors.draftChanged'))
       return
     }
-    editor.value.expectClear(selected)
-    terminal?.sendComposer(
-      view.id,
-      view.version,
-      selected.start,
-      sentFiles(selected.text, view.attachments),
-    )
+    if (!terminal) return
+    queued = true
+    // Once the sent section drains, remove it with the same versioned save; a newer draft stays.
+    terminal.sendComposer(composerSteps(selected.text, view.attachments ?? []), (complete) => {
+      sending.value = false
+      if (!complete) return
+      // Clear the section the draft still holds: text composed elsewhere in the meantime stays.
+      const current = composer.value.content,
+        section = sectionByIndex(current, selected.index)
+      if (section.text !== selected.text) return
+      editor.value?.expectClear(section)
+      editComposer(target, withoutSection(current, section), content)
+      saveComposer(target)
+    })
     dropDown.value?.revealTerminal()
   } catch (error) {
     notify.error(error)
   } finally {
     storing.value = false
-    release?.()
+    if (!queued) sending.value = false
   }
 }
-watch(
-  () => status.composerError,
-  (error) => {
-    if (error) editor.value?.expectClear()
-  },
-)
 watch(
   () => readOnly,
   (held) => {
@@ -152,9 +156,6 @@ defineExpose({
         @flush="saveComposer(target)"
       />
     </div>
-    <p v-if="status.composerError" class="terminal-composer-error" role="alert">
-      {{ status.composerError }}
-    </p>
     <EditorActions
       :read-only="readOnly"
       class="terminal-composer-actions"
@@ -172,11 +173,5 @@ defineExpose({
   position: relative;
   flex: 1;
   min-height: 0;
-}
-.terminal-composer-error {
-  margin: 0;
-  padding: 0 0.75rem 0.25rem;
-  color: var(--ui-error);
-  font-size: var(--text-sm);
 }
 </style>

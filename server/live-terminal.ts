@@ -61,8 +61,8 @@
 //   completion-fence  { generation }, completion-read { generation, paneId, bootId, sequence }
 //   ping              { id }
 //
-// Uploads and what `canvas open` sends the browser put their own JSON messages on this channel
-// (uploads.ts, downloads.ts, references.ts).
+// What `canvas open` sends the browser puts its own JSON messages on this channel
+// (downloads.ts, references.ts).
 import type { CompletionReads } from './completion-reads.ts'
 import type { CompletionToken } from '../shared/completion.ts'
 import type { TerminalGraphics } from '../shared/terminal-graphics.ts'
@@ -434,6 +434,12 @@ export class LiveTerminal {
       ? ws
       : undefined
   }
+  /** Types pasted text into the window at its reader's pace, whoever asked. */
+  paste(segments: readonly PasteSegment[]): Promise<void> {
+    if (this.closed) throw new Error('windowClosed')
+    if (this.locked) throw new Error('takenOver')
+    return this.typing.paste(segments)
+  }
   captureFilePaste(
     ws: TerminalChannel,
   ): ((segments: readonly PasteSegment[]) => Promise<void>) | undefined {
@@ -574,8 +580,8 @@ export class LiveTerminal {
     this.sendMetadata(ws)
     if (this.mouseAreas !== '[]') this.sendMouseAreas(ws)
     for (const state of this.options.states ?? []) ws.send(state.message(this.terminalId))
-    this.snapshot(ws)
     this.status()
+    this.snapshot(ws)
     ws.send(this.geometry.state(record))
     ws.on('message', (message) => {
       if (this.closed || ws.readyState !== 1 || !this.clients.has(ws)) return

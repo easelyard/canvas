@@ -1,3 +1,4 @@
+import { fileSteps } from '../../utils/terminal/uploads.ts'
 import { bindDesktopInput } from './desktop-input.ts'
 import { bindMobileInput } from './mobile-input.ts'
 import { bindMobileKeyboard, type MobileKeyboardState } from './mobile-keyboard.ts'
@@ -48,7 +49,7 @@ export function bindKeyboard(session: Session) {
       sendInput(session, text)
     },
     paste: (text) => pasteText(session, text),
-    files: (files) => session.uploads.enqueue(files),
+    files: (files) => session.uploads.enqueue(fileSteps(files)),
     key: (event) => handleKey(session, event),
     special: (key) => void sendTerminalKey(session, key, session.state.modifiers),
     composing: () => {
