@@ -110,7 +110,7 @@ export function windowRemoved(session: Session, at?: unknown) {
     disconnect(session)
     session.fileRead?.abort()
     session.fileRead = undefined
-    session.uploads.clear()
+    session.uploads.cancel()
     session.keyboard?.blur()
     session.desktopInput?.element.blur()
     // Before the cards close their composers, which would store what is left in them.

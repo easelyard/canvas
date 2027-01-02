@@ -1,4 +1,4 @@
-// Files Canvas places on the machine for a terminal to read, and their cleanup.
+// Files Canvas places on the machine for a terminal to read.
 import { isAbsolutePath } from '../shared/machine-path.ts'
 import { writable } from '../shared/stream.ts'
 import { LineSplitter } from './lines.ts'

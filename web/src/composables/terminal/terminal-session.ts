@@ -184,7 +184,7 @@ export function clearClosedViews() {
 /** Ends a session for good: its devices, transfers and connection. */
 export function disposeSession(session: Session) {
   session.fileRead?.abort()
-  session.uploads.clear()
+  session.uploads.cancel()
   session.releaseHost?.()
   session.host = undefined
   session.touch.dispose()

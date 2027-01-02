@@ -13,6 +13,15 @@ export const MAX_UPLOAD_FILES = 64
 export const MAX_PASTE_PARTS = 2048
 export const MAX_TERMINAL_PASTE_BYTES = 1024 * 1024
 
+/** Whether a paste or queue carries more files, parts or text than one submission may take. */
+export function pasteTooLarge(files: number, parts: readonly PastePart[]): boolean {
+  if (files > MAX_UPLOAD_FILES || parts.length > MAX_PASTE_PARTS) return true
+  return parts.some(
+    (part) =>
+      typeof part === 'string' && new TextEncoder().encode(part).length > MAX_TERMINAL_PASTE_BYTES,
+  )
+}
+
 function quotePath(path: string): string {
   if (path.includes('\0')) throw new Error('Invalid paste path')
   return `'${path.replaceAll("'", "'\\''")}'`

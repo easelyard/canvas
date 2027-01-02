@@ -96,8 +96,6 @@ export type MachineRequest =
   | { operation: 'start-runtime'; runtime: 'hc' | 'herdr'; session?: string; socket?: string }
   /** Which candidate paths exist as regular files: one [candidate, choice] pair per hit. */
   | { operation: 'check-files'; candidates: string[][] }
-  /** Remove Canvas's private inbox files. */
-  | { operation: 'inbox-remove'; paths: string[] }
   /** Serve a file's directory for a browser preview; the machine names the port and URL path. */
   | { operation: 'preview-start'; file: string }
   | { operation: 'preview-stop'; id: string }

@@ -1522,7 +1522,7 @@ test('keys typed during a paced paste follow it, and text after a file waits for
   const f = fakeWindow(),
     client = new Client()
   f.terminal.join(client.socket)
-  const pasting = f.terminal.captureFilePaste(client.socket)!([
+  const pasting = f.terminal.paste([
     { text: 'one.png', file: true },
     { text: ' after', file: false },
   ])
@@ -1676,26 +1676,19 @@ test('a takeover makes the window read-only for every browser, keys, pastes and 
       .at(-1)?.readOnly
   client.command({ type: 'input', data: 'a' })
   assert.equal(readOnly(), false)
-  const paste = f.terminal.captureFilePaste(client.socket)!
   locked = true
   f.terminal.publishState({ type: 'automation' })
   assert.equal(readOnly(), true, 'every viewer is told at once')
   client.command({ type: 'input', data: 'b' })
   client.command({ type: 'focus' })
   client.command({ type: 'input', data: 'c' })
-  assert.throws(() => f.terminal.captureFilePaste(client.socket), /takenOver/u)
-  await assert.rejects(
-    paste([{ text: 'pasted', file: false }]),
-    /takenOver/u,
-    'a paste begun before it waits',
-  )
+  assert.throws(() => f.terminal.paste([{ text: 'pasted', file: false }]), /takenOver/u)
   locked = false
   f.terminal.publishState({ type: 'automation' })
   assert.equal(readOnly(), false)
   client.command({ type: 'input', data: 'd' })
   // Keys held behind a paste are checked when they are typed, not when they came.
-  const second = f.terminal.captureFilePaste(client.socket)!
-  const pasting = second([
+  const pasting = f.terminal.paste([
     { text: 'one', file: true },
     { text: 'two', file: false },
   ])

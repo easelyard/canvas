@@ -3,34 +3,17 @@ import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { CanvasError } from '../errors.ts'
 import { owned, sealed } from './ownership.ts'
 
 export const inboxDirectory = () => join(homedir(), '.local/share/canvas/inbox')
 
 /** A private directory owned by this account, created if missing. */
-export async function privateDirectory(path: string, refusal: string) {
+async function privateDirectory(path: string, refusal: string) {
   await mkdir(path, { recursive: true, mode: 0o700 })
   const info = await lstat(path)
   if (!info.isDirectory() || !owned(info) || !sealed(info, 0o077)) throw new CanvasError(refusal)
-}
-
-/** Removes files this protocol wrote; anything else is refused. */
-export async function removeInboxFiles(paths: string[]) {
-  const base = inboxDirectory()
-  await privateDirectory(base, 'Unsafe inbox')
-  for (const path of paths) {
-    if (dirname(path) !== base || !/^[a-f0-9]{8}_[^/]+$/u.test(basename(path)))
-      throw new CanvasError('Invalid inbox path')
-    try {
-      const info = await lstat(path)
-      if (!info.isFile() || !owned(info)) throw new CanvasError('Unsafe inbox file')
-      await unlink(path)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-  }
 }
 
 /**

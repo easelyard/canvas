@@ -22,7 +22,7 @@ import type { ConnectConfig } from '../config.ts'
 import { quoteSegment, serveStatic } from '../static-server.ts'
 import { CanvasError } from '../errors.ts'
 import { readFileTo, regularFiles } from './files.ts'
-import { removeInboxFiles, writeInboxFile } from './inbox.ts'
+import { writeInboxFile } from './inbox.ts'
 import { dialStream, send } from './socket.ts'
 import { startLocalRuntime } from './start-runtime.ts'
 
@@ -86,8 +86,6 @@ function operate(request: MachineRequest): Promise<unknown> {
       return startLocalRuntime(request)
     case 'check-files':
       return regularFiles(request.candidates)
-    case 'inbox-remove':
-      return removeInboxFiles(request.paths)
     case 'preview-start':
       return startPreview(request.file)
     case 'preview-stop':

@@ -71,7 +71,11 @@ test('an answered request and an opened stream leave nothing on their signal', a
   service.register('cvr_1', foreground)
   const sentId = () => JSON.parse(foreground.sent.at(-1)!).id as string
 
-  const answered = service.request('cvr_1', { operation: 'inbox-remove', paths: [] }, { signal })
+  const answered = service.request(
+    'cvr_1',
+    { operation: 'preview-stop', id: 'fixture' },
+    { signal },
+  )
   assert.equal(getEventListeners(signal, 'abort').length, 1)
   foreground.emit(
     'message',
@@ -114,7 +118,7 @@ test('replacing a foreground fails its pending requests at once', async () => {
   const foreground = socket(),
     replacement = socket()
   service.register('cvr_1', foreground)
-  const pending = service.request('cvr_1', { operation: 'inbox-remove', paths: [] })
+  const pending = service.request('cvr_1', { operation: 'preview-stop', id: 'fixture' })
   service.register('cvr_1', replacement)
   await assert.rejects(pending, /Connection offline/)
   assert.deepEqual(foreground.closed, ['4001 Connection replaced'])
@@ -125,7 +129,7 @@ test('disconnecting a foreground fails its pending streams and requests at once'
   const service = new ConnectService()
   const foreground = socket()
   service.register('cvr_1', foreground)
-  const request = service.request('cvr_1', { operation: 'inbox-remove', paths: [] })
+  const request = service.request('cvr_1', { operation: 'preview-stop', id: 'fixture' })
   const stream = service.openStream('cvr_1', { kind: 'socket', path: '/tmp/socket' })
   service.disconnect('cvr_1')
   await assert.rejects(request, /Connection offline/)
@@ -137,7 +141,7 @@ test('a request on a foreground socket fails when that socket closes', async () 
   const service = new ConnectService()
   const foreground = socket()
   service.register('cvr_1', foreground)
-  const pending = service.request('cvr_1', { operation: 'inbox-remove', paths: [] })
+  const pending = service.request('cvr_1', { operation: 'preview-stop', id: 'fixture' })
   foreground.close()
   await assert.rejects(pending, /Connection offline/)
   service.close()

@@ -16,7 +16,7 @@ const session = (terminalId: string, runtimeId = 'one', called?: string[]) => {
     target: { runtimeId, terminalId },
     lastName: 'shell',
     surface: { remove: record('surface') },
-    uploads: { clear: record('uploads') },
+    uploads: { cancel: record('uploads') },
     touch: { dispose: record('touch') },
     touchpad: { dispose: record('touchpad') },
     mouse: { dispose: record('mouse') },

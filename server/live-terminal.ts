@@ -440,22 +440,6 @@ export class LiveTerminal {
     if (this.locked) throw new Error('takenOver')
     return this.typing.paste(segments)
   }
-  captureFilePaste(
-    ws: TerminalChannel,
-  ): ((segments: readonly PasteSegment[]) => Promise<void>) | undefined {
-    if (this.locked) throw new Error('takenOver')
-    if (
-      this.closed ||
-      this.controller !== ws ||
-      !this.clients.has(ws) ||
-      ws.readyState !== 1 ||
-      (this.maximized && this.maximized.owner !== ws)
-    )
-      return
-    // A file drop authorizes this window at its start. Canvas navigation and
-    // native pane selection do not redirect its eventual paste.
-    return (segments) => this.typing.paste(segments)
-  }
   private presentation(ws: TerminalChannel) {
     ws.send({
       type: 'presentation',

@@ -38,8 +38,6 @@ export class TerminalReconnect {
   private phase: ReconnectPhase = 'disconnected'
   /** Retries spent: 0 on the first connection, 1..retryDelays.length afterwards. */
   private attempt = 0
-  /** The current attempt is silent: the card keeps showing its disconnected state. */
-  private silent = false
   /** A signal arrived while no view was shown; it probes once a view returns. */
   private pending = false
   private started = false
@@ -57,9 +55,9 @@ export class TerminalReconnect {
   get current(): ReconnectPhase {
     return this.phase
   }
-  /** A silent attempt is under way: nothing may show until it succeeds. */
+  /** A silent probe is under way: the card stays as it was until it succeeds. */
   get quiet(): boolean {
-    return this.silent && this.handshakeTimer !== undefined
+    return this.phase === 'disconnected' && this.handshakeTimer !== undefined
   }
 
   private clearTimers() {
@@ -73,7 +71,7 @@ export class TerminalReconnect {
     this.stableTimer = undefined
   }
 
-  /** One connection attempt, visible or silent. */
+  /** One connection attempt; `visible` announces it, `announce` false when `waiting` was told. */
   private connect(visible: number | undefined, announce = true) {
     this.clearTimers()
     this.pending = false
@@ -88,7 +86,7 @@ export class TerminalReconnect {
     this.options.connect(probe)
   }
 
-  /** The first mount of a session, or a later one with no connection. */
+  /** A view shows the session, first or again, with no connection of its own. */
   resume(windowPresent = false) {
     if (this.stopped === 'removed' && windowPresent) {
       this.stopped = undefined
@@ -100,7 +98,6 @@ export class TerminalReconnect {
     if (!this.started) {
       this.phase = 'reconnecting'
       this.attempt = 0
-      this.silent = false
       this.connect(0)
       return
     }
@@ -108,7 +105,6 @@ export class TerminalReconnect {
     if (this.phase === 'connected') {
       // No connection reaches a view that returns: the link ended while it was away.
       this.phase = 'grace'
-      this.silent = false
       return this.armGrace()
     }
     if (this.phase === 'grace') return this.armGrace()
@@ -134,7 +130,6 @@ export class TerminalReconnect {
     }
     if (this.phase === 'reconnecting') {
       this.attempt = 1
-      this.silent = false
       this.connect(1)
       return
     }
@@ -159,7 +154,6 @@ export class TerminalReconnect {
     this.pending = false
     this.stopped = undefined
     this.attempt = 1
-    this.silent = false
     this.phase = 'reconnecting'
     this.connect(1)
   }
@@ -168,14 +162,12 @@ export class TerminalReconnect {
   offline() {
     this.clearTimers()
     this.pending = false
-    this.silent = false
     this.stopped = undefined
     this.attempt = 0
     this.phase = 'disconnected'
   }
 
   private probe() {
-    this.silent = true
     this.attempt = 0
     this.connect(undefined)
   }
@@ -189,19 +181,17 @@ export class TerminalReconnect {
       if (this.attempt >= retryDelays.length) return this.exhaust()
       this.attempt = this.attempt ? this.attempt + 1 : 1
       this.phase = 'reconnecting'
-      this.silent = false
       this.connect(this.attempt)
     }, graceMs)
   }
 
   private exhaust() {
     this.clearTimers()
-    this.silent = false
     this.phase = 'disconnected'
     this.options.failed()
   }
 
-  /** A visible connection attempt was established. */
+  /** A connection attempt was established. */
   connected() {
     clearTimeout(this.graceTimer)
     this.graceTimer = undefined
@@ -209,7 +199,6 @@ export class TerminalReconnect {
     this.retryTimer = undefined
     clearTimeout(this.handshakeTimer)
     this.handshakeTimer = undefined
-    this.silent = false
     this.phase = 'connected'
     if (this.stableTimer !== undefined || !this.options.active()) return
     this.stableTimer = setTimeout(() => {
@@ -218,23 +207,19 @@ export class TerminalReconnect {
     }, stableConnection)
   }
 
-  /** The link was lost while the view is shown. */
+  /** The link was lost. A view that is not shown records nothing; its return judges the link. */
   lost(retry = true) {
-    if (this.stopped) return
-    if (!this.options.active()) return
+    if (this.stopped || !this.options.active()) return
     if (this.phase === 'connected') {
       this.phase = 'grace'
-      this.silent = false
       this.armGrace()
       return
     }
     if (this.phase === 'grace') return this.armGrace()
     if (this.phase === 'disconnected') {
-      // A silent attempt failed and ended before it connected: the card stays as it was,
-      // now saying why the last try failed. No budget is spent.
+      // A silent probe ended before connecting: the card stays disconnected, saying why.
       const probing = this.handshakeTimer !== undefined
       this.clearTimers()
-      this.silent = false
       if (!probing) return
       if (!retry) this.stopped = 'refused'
       this.options.failed()
@@ -264,13 +249,11 @@ export class TerminalReconnect {
   stop() {
     this.pause()
     this.pending = false
-    this.silent = false
     this.stopped = 'removed'
   }
 
   /** Keeps the phase and stops all timers while the view is hidden or detached. */
   pause() {
     this.clearTimers()
-    this.silent = false
   }
 }

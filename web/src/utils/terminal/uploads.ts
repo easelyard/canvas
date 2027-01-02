@@ -2,11 +2,9 @@ import { t } from '../../plugins/i18n.ts'
 import { errorMessage } from '../../composables/notify.ts'
 import { transferError } from '../../api/transfer-error.ts'
 import {
-  MAX_PASTE_PARTS,
-  MAX_TERMINAL_PASTE_BYTES,
-  MAX_UPLOAD_FILES,
   filePasteParts,
   noteContentPaste,
+  pasteTooLarge,
   renderPasteSegments,
   type PastePart,
 } from '../../../../shared/paste.ts'
@@ -41,18 +39,17 @@ export interface UploadFileSource {
 }
 export type UploadStep = ({ kind: 'file' } & UploadFileSource) | { kind: 'text'; text: string }
 
-interface StepResult {
+type Step = UploadStep & {
+  focus: boolean
+  /** The inbox path once uploaded, so a retry pastes without uploading again. */
   path?: string
   error?: string
   group?: Group
-  /** The terminal keeps focus when this step belongs to a composer send. */
-  focus: boolean
 }
-type Step = UploadStep & StepResult
+/** A batch's steps; `done` hears `true` when all drained or `false` when cancelled or dropped. */
 interface Group {
   remaining: number
   done(complete: boolean): void
-  settled?: boolean
 }
 
 interface UploadOptions {
@@ -71,17 +68,8 @@ interface UploadOptions {
 
 const FAILURE_SHOWN_MS = 6000
 
-const encoder = new TextEncoder()
-const sizeOf = (text: string) => encoder.encode(text).length
-
-/** Bookkeeping for the steps a card shows. */
-function stepOf(step: UploadStep, focus: boolean): Step {
-  return { ...step, focus }
-}
 function settle(group: Group | undefined, complete: boolean) {
-  if (!group || group.settled) return
-  group.settled = true
-  group.done(complete)
+  group?.done(complete)
 }
 
 /** Files and text from a paste's parts: each string is a text step, each file a file step. */
@@ -137,6 +125,24 @@ export function composerSteps(
   return steps
 }
 
+const stateKeys = [
+  'name',
+  'state',
+  'transferred',
+  'total',
+  'error',
+  'queued',
+  'rejected',
+  'retryable',
+] as const
+function sameState(
+  a: TerminalUploadState | undefined,
+  b: TerminalUploadState | undefined,
+): boolean {
+  if (!a || !b) return a === b
+  return stateKeys.every((key) => a[key] === b[key])
+}
+
 /**
  * The text and files on their way into one window, whichever card shows it. The steps run one
  * at a time, only while the terminal is connected; each step is an upload and a paste or a plain
@@ -147,11 +153,12 @@ export class TerminalUploads {
   private phase: 'waiting' | 'uploading' | 'pasting' = 'waiting'
   private transferred = 0
   private total = 0
+  /** The running step's request; its presence means a step is under way. */
   private request?: AbortController
-  private running = false
   private rejected?: string
-  private outcome?: TerminalUploadState
   private dismissal?: ReturnType<typeof setTimeout>
+  /** What the card was told last, so an unchanged state is not reported again. */
+  private shown?: TerminalUploadState
   private readonly options
 
   constructor(options: UploadOptions) {
@@ -166,33 +173,49 @@ export class TerminalUploads {
     return this.phase === 'uploading' && !!this.request
   }
 
-  /** Tells the card what to show now. */
-  private publish() {
-    if (this.steps.length === 0) {
-      const rejected = this.rejected
-      this.outcome = rejected
-        ? { name: '', state: 'failed', transferred: 0, total: 0, error: rejected }
+  /** The current step, or why nothing was queued. */
+  private state(): TerminalUploadState | undefined {
+    const step = this.steps[0]
+    if (!step)
+      return this.rejected
+        ? {
+            name: '',
+            state: 'failed',
+            transferred: 0,
+            total: 0,
+            error: this.rejected,
+          }
         : undefined
-      this.options.changed(this.outcome)
-      if (rejected) this.showRejection()
-      return
-    }
-    const step = this.steps[0]!
-    const failed = step.error
-    this.options.changed({
+    const failed = !!step.error
+    return {
       name: step.kind === 'file' ? step.name : '',
       state: failed ? 'failed' : this.phase,
       transferred: failed ? 0 : this.transferred,
       total: failed ? 0 : this.total,
-      error: failed,
+      error: failed ? step.error : undefined,
       queued: this.steps.length - 1,
       rejected: this.rejected,
-      retryable: !!failed,
-    })
+      retryable: failed,
+    }
   }
-  /** Keeps a rejection in view for a moment once nothing else is in the queue. */
-  private showRejection() {
+
+  /** Tells the card what to show now. */
+  private publish() {
+    const next = this.state()
+    if (sameState(this.shown, next)) return
+    this.shown = next
+    this.options.changed(next)
+  }
+
+  /** Says why files or text were not taken, and lets the notice fade once nothing is queued. */
+  reject(error: string) {
+    this.rejected = error
+    this.publish()
+    this.dismiss()
+  }
+  private dismiss() {
     clearTimeout(this.dismissal)
+    this.dismissal = undefined
     if (!this.rejected || this.steps.length) return
     this.dismissal = setTimeout(() => {
       this.rejected = undefined
@@ -200,15 +223,7 @@ export class TerminalUploads {
     }, FAILURE_SHOWN_MS)
   }
 
-  /** Says why files or text were not taken. */
-  reject(error: string) {
-    this.rejected = error
-    this.publish()
-    clearTimeout(this.dismissal)
-    this.showRejection()
-  }
-
-  /** Queues steps; `done(false)` when they were cancelled or dropped, `done(true)` when they drained. */
+  /** Queues steps; `done(false)` when they were cancelled or dropped, `done(true)` when drained. */
   enqueue(steps: UploadStep[], done?: (complete: boolean) => void, focus = true) {
     if (!steps.length) return done?.(true)
     const error = this.check(steps)
@@ -221,39 +236,38 @@ export class TerminalUploads {
       return done?.(false)
     }
     clearTimeout(this.dismissal)
+    this.dismissal = undefined
     this.rejected = undefined
-    this.outcome = undefined
     const group: Group | undefined = done ? { remaining: steps.length, done } : undefined
-    for (const step of steps) this.steps.push({ ...stepOf(step, focus), group })
+    for (const step of steps) this.steps.push({ ...step, focus, group })
     this.publish()
     this.next()
   }
 
   private check(steps: readonly UploadStep[]): string | undefined {
+    for (const step of steps)
+      if (step.kind === 'file' && step.file?.webkitRelativePath)
+        return t('terminal.upload.foldersUnsupported')
+    // Count the queued steps too, so a long queue cannot exceed one paste's limits.
     let files = 0
-    for (const step of steps) {
+    const parts: PastePart[] = []
+    for (const step of [...this.steps, ...steps]) {
       if (step.kind === 'file') {
         files++
-        if (step.file?.webkitRelativePath) return t('terminal.upload.foldersUnsupported')
-      } else if (sizeOf(step.text) > MAX_TERMINAL_PASTE_BYTES) {
-        return t('terminal.richPaste.tooLarge')
-      }
+        parts.push({ file: 0, format: 'path' })
+      } else parts.push(step.text)
     }
-    if (files > MAX_UPLOAD_FILES || steps.length > MAX_PASTE_PARTS)
-      return t('terminal.richPaste.tooLarge')
-    return undefined
+    return pasteTooLarge(files, parts) ? t('terminal.richPaste.tooLarge') : undefined
   }
 
   /** Begins the next step if none is under way and the terminal is ready for it. */
   next() {
-    if (this.running) return
+    if (this.request) return
     const step = this.steps[0]
     if (!step || step.error) return
     const readiness = this.options.readiness()
     if (readiness === 'unavailable') return this.invalidate(this.options.unavailableReason())
     if (readiness === 'waiting') {
-      // Publishing asks the queue again, so only a change may publish.
-      if (this.phase === 'waiting' && !this.transferred && !this.total) return
       this.phase = 'waiting'
       this.transferred = 0
       this.total = 0
@@ -263,60 +277,45 @@ export class TerminalUploads {
     void this.run(step)
   }
 
-  private progress(controller: AbortController, loaded: number) {
-    if (this.request !== controller) return
-    this.transferred = loaded
-    this.publish()
-  }
-
   private async run(step: Step) {
     const controller = new AbortController()
     this.request = controller
-    this.running = true
     const { signal } = controller
     if (step.focus) this.options.focus()
     try {
-      let text: string, file: boolean
-      if (step.kind === 'file') {
-        if (!step.path) {
-          this.phase = 'uploading'
-          this.transferred = 0
-          this.total = step.file ? step.file.size : 0
-          this.publish()
-          step.path = step.file
-            ? await this.options.uploadFile(step.file, signal, (loaded) =>
-                this.progress(controller, loaded),
-              )
-            : await this.options.uploadAsset(step.assetId!, signal)
-          if (this.request !== controller) return
-          if (this.options.readiness() !== 'ready') {
-            // The link went down during the upload: pause before pasting, keeping the path.
-            this.running = false
-            this.request = undefined
-            this.next()
-            return
-          }
-        }
-        this.phase = 'pasting'
+      if (step.kind === 'file' && !step.path) {
+        this.phase = 'uploading'
         this.transferred = 0
-        this.total = 0
+        this.total = step.file ? step.file.size : 0
         this.publish()
+        step.path = step.file
+          ? await this.options.uploadFile(step.file, signal, (loaded) => {
+              if (this.request !== controller) return
+              this.transferred = loaded
+              this.publish()
+            })
+          : await this.options.uploadAsset(step.assetId!, signal)
+        if (this.request !== controller) return
+        if (this.options.readiness() !== 'ready') {
+          // The file is in the inbox; the link went down before its path was pasted.
+          this.request = undefined
+          this.next()
+          return
+        }
+      }
+      this.phase = 'pasting'
+      this.transferred = 0
+      this.total = 0
+      this.publish()
+      let text: string
+      if (step.kind === 'file')
         text = renderPasteSegments(
           [{ file: 0, format: step.format, label: step.label, image: step.image }],
-          [step.path],
+          [step.path!],
         )[0]!.text
-        file = true
-      } else {
-        this.phase = 'pasting'
-        this.transferred = 0
-        this.total = 0
-        this.publish()
-        text = step.text
-        file = false
-      }
-      await this.options.paste(text, file, signal)
+      else text = step.text
+      await this.options.paste(text, step.kind === 'file', signal)
       if (this.request !== controller) return
-      this.running = false
       this.request = undefined
       this.steps.shift()
       if (step.group && --step.group.remaining === 0) settle(step.group, true)
@@ -325,7 +324,6 @@ export class TerminalUploads {
       this.next()
     } catch (error) {
       if (this.request !== controller) return
-      this.running = false
       this.request = undefined
       if (signal.aborted) return
       this.fail(step, error)
@@ -336,10 +334,7 @@ export class TerminalUploads {
     const readiness = this.options.readiness()
     // A link that went down under the request waits for its return instead of failing.
     if (readiness === 'unavailable') return this.invalidate(this.options.unavailableReason())
-    if (readiness === 'waiting') {
-      this.next()
-      return
-    }
+    if (readiness === 'waiting') return this.next()
     step.error = transferError(errorMessage(error))
     this.publish()
   }
@@ -360,59 +355,35 @@ export class TerminalUploads {
     this.steps.shift()
     if (step.group && --step.group.remaining === 0) settle(step.group, true)
     this.publish()
+    this.dismiss()
     this.next()
   }
 
   /** Drops the queue for a window that will not take it. */
   invalidate(error: string) {
-    if (!this.steps.length) return
-    this.drop(error)
+    if (this.steps.length) this.drop(error)
   }
-  private drop(error: string) {
+
+  /** Cancels everything in the queue and dismisses whatever was shown. */
+  cancel() {
+    this.drop(undefined)
+  }
+
+  private drop(error: string | undefined) {
     this.abort()
     const steps = this.steps
     this.steps = []
-    const groups = new Set(steps.map((step) => step.group))
-    for (const group of groups) settle(group, false)
+    for (const group of new Set(steps.map((step) => step.group))) settle(group, false)
+    clearTimeout(this.dismissal)
+    this.dismissal = undefined
     this.rejected = error
     this.publish()
-    this.showRejection()
+    this.dismiss()
   }
+
   private abort() {
     const request = this.request
     this.request = undefined
-    this.running = false
     request?.abort()
-  }
-
-  /** Cancels everything in the queue, or dismisses what was left behind. */
-  cancel() {
-    if (!this.steps.length) {
-      clearTimeout(this.dismissal)
-      this.rejected = undefined
-      this.outcome = undefined
-      this.publish()
-      return
-    }
-    const steps = this.steps
-    this.steps = []
-    this.abort()
-    const groups = new Set(steps.map((step) => step.group))
-    for (const group of groups) settle(group, false)
-    this.rejected = undefined
-    this.publish()
-  }
-
-  /** Forgets the queue and its outcome. */
-  clear() {
-    clearTimeout(this.dismissal)
-    this.dismissal = undefined
-    const steps = this.steps
-    this.steps = []
-    this.abort()
-    for (const group of new Set(steps.map((step) => step.group))) settle(group, false)
-    this.rejected = undefined
-    this.outcome = undefined
-    this.publish()
   }
 }

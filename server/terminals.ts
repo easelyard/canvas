@@ -281,9 +281,6 @@ export class TerminalManager {
     if (!allowed()) throw new RequestError(409, 'takenOver')
     return (await this.paneClient(terminalId)).paneAction(context, action, allowed)
   }
-  async captureFilePaste(terminalId: string, ws: TerminalChannel) {
-    return (await this.entry(terminalId))?.captureFilePaste(ws)
-  }
   /** Pastes text into an open window through its paced input. */
   async paste(terminalId: string, segments: readonly PasteSegment[]) {
     const terminal = await this.entry(terminalId)

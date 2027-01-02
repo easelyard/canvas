@@ -1,14 +1,14 @@
 import { afterEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { duplexPair, type Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
-import { inboxDirectory, removeInboxFiles, writeInboxFile } from '../cli/internal/inbox.ts'
+import { inboxDirectory, writeInboxFile } from '../cli/internal/inbox.ts'
 import { CONNECT_PATH } from '../shared/connect.ts'
 import { setMachines, type Machines } from './machine.ts'
 import { writeInboxFile as sendInboxFile } from './inbox.ts'
@@ -44,8 +44,6 @@ test('inbox writes preserve quoted Unicode names, arbitrary bytes and private pe
   assert.equal((await stat(path)).mode & 0o777, 0o600)
   assert.equal((await stat(inbox)).mode & 0o777, 0o700)
   assert.deepEqual(await files(), [basename(path)])
-  await removeInboxFiles([path])
-  assert.deepEqual(await files(), [])
 })
 
 test('unsafe names, impossible sizes and streams of another length leave nothing behind', async (t) => {
@@ -74,7 +72,7 @@ test('unsafe names, impossible sizes and streams of another length leave nothing
   assert.deepEqual(await files(), [])
 })
 
-test('files of one name are kept apart, empty ones too, and removing them twice is safe', async (t) => {
+test('files of one name are kept apart, empty ones too', async (t) => {
   const { files } = await machineInbox(t)
   const paths: string[] = []
   for (const content of ['', 'first', 'second']) {
@@ -83,22 +81,7 @@ test('files of one name are kept apart, empty ones too, and removing them twice 
     assert.equal(await readFile(path, 'utf8'), content)
   }
   assert.equal(new Set(paths).size, 3)
-  await removeInboxFiles(paths)
-  await removeInboxFiles(paths)
-  assert.deepEqual(await files(), [])
-})
-
-test('inbox cleanup cannot target paths outside its private directory', async (t) => {
-  const { root, inbox } = await machineInbox(t)
-  const kept = await write('keep.txt', Buffer.alloc(0))
-  const outside = join(root, 'outside.txt')
-  await writeFile(outside, 'untouched')
-  await assert.rejects(removeInboxFiles([outside]))
-  const link = join(inbox, 'deadbeef_link.txt')
-  await symlink(outside, link)
-  await assert.rejects(removeInboxFiles([link]))
-  assert.equal(await readFile(outside, 'utf8'), 'untouched')
-  assert.equal((await stat(kept)).size, 0)
+  assert.deepEqual((await files()).sort(), paths.map((path) => path.split('/').pop()).sort())
 })
 
 test('an upload over a dial-back socket completes without a half-close', async (t) => {

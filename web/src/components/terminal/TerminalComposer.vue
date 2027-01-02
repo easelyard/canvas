@@ -37,11 +37,8 @@ const composer = useComposer(() => target)
 const owner = computed(() => composerOwner(target))
 const editor = useTemplateRef<InstanceType<typeof NoteEditor>>('editor')
 const dropDown = useTemplateRef<InstanceType<typeof TerminalDropDown>>('dropDown')
-const storing = ref(false)
-/** The sent section is still in the queue, so it cannot be sent a second time. */
-const sending = ref(false)
-/** This draft is being stored or is still on its way. */
-const busy = computed(() => storing.value || sending.value)
+/** This draft is being stored, or its sent section is still on its way. */
+const busy = ref(false)
 const ready = computed(() => canSend && !readOnly && !busy.value && !editor.value?.pending)
 // The terminal's touch keyboard moves the system IME into the editor in place;
 // a tap on the editor asks for it again after it was refused.
@@ -64,8 +61,7 @@ async function send(offset: number) {
   const content = composer.value.content,
     selected = sectionAt(content, offset)
   if (!composerHasContent(selected.text)) return
-  sending.value = true
-  storing.value = true
+  busy.value = true
   let queued = false
   try {
     const view = await flushComposer(target)
@@ -78,7 +74,7 @@ async function send(offset: number) {
     queued = true
     // Once the sent section drains, remove it with the same versioned save; a newer draft stays.
     terminal.sendComposer(composerSteps(selected.text, view.attachments ?? []), (complete) => {
-      sending.value = false
+      busy.value = false
       if (!complete) return
       // Clear the section the draft still holds: text composed elsewhere in the meantime stays.
       const current = composer.value.content,
@@ -92,8 +88,7 @@ async function send(offset: number) {
   } catch (error) {
     notify.error(error)
   } finally {
-    storing.value = false
-    if (!queued) sending.value = false
+    if (!queued) busy.value = false
   }
 }
 watch(
